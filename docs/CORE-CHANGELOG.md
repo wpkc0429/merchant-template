@@ -23,6 +23,10 @@ Design history, task T6 (decision D25 in docs/DECISIONS.md): the screenshot capt
 
 Design-layer action: none
 
+Storefront network scan, two false positives of the D24 scoped declarations removed (decision D26 in docs/DECISIONS.md, owner-approved; GUARD RULE change, independently reviewed; human-reviewed core change; no manifest changes, branch `core/d24-residual-fp`). `scripts/check-layers.mjs` step 5f: a method or object member named like a keyword (`delete(top) {}`, `new(self) {}`, `return(parent) {}`) and a computed-key method (`[Symbol.iterator](top) {}`, `static async [k](parent) {}`) now declare their parameters for the method body, so legal code that was refused is allowed. Nothing else is loosened (the independent review found and closed a class-heritage hole: `class A extends` newline `[k](top) {` / `new (top) {` / `mix(top) {` is an expression, never a member, now also for the named form that main accepted): the key expression of a computed method is outside the parameter scope, `delete (top)`, `class A` newline `extends (top) {`, calls, indexes and array literals are still not methods, and the block heads stay excluded. No change to `scripts/lib/html-scan.mjs`, `admin/scripts/check-design.mjs` or the admin scan.
+
+Design-layer action: none
+
 ## v0.5.0 (2026-11-28)
 
 Release summary. Everything below is a human-reviewed core change; every manifest was re-locked with the documented `--update` commands. From v0.4.1 a sync brings in two sections: v0.4.2 (D12, guard tightening, below) and this one (D13 to D23). Parts of this release only RESTRICT the design layer (D12, D17 to D20, D23): a design file that passed the v0.4.1 guard can be refused now, and a design layer that depends on a core module or a global that is now sealed can fail at run time. Read MIGRATION and "Known limits" first.

@@ -98,7 +98,7 @@ function canonicalSource(src, mask = 0) {
   const lastSig = () => { for (let q = out.length - 1; q >= 0; q--) { const k = out[q].search(/\S\s*$/); if (k >= 0) return out[q][k]; } return ''; };
   const n = src.length, out = [], braces = [], parens = [];
   const LT = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
-  const KW = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'yield', 'await', 'instanceof']);
+  const KW = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'yield', 'await', 'instanceof', 'extends']);
   const STMT = new Set(['if', 'while', 'for', 'with']);
   const IDP = /[\p{ID_Continue}$\u200c\u200d]/u;
   let i = 0, regexOk = true, word = '', afterDot = false;
@@ -184,7 +184,7 @@ function canonicalSource(src, mask = 0) {
       const close = regexClose(i + 1);
       let j = close + 1;
       const closed = close >= 0;
-      if (closed) { j++; while (j < n && IDP.test(src[j])) j++; const sure = mask && (KW.has(word) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
+      if (closed) { while (j < n && IDP.test(src[j])) j++; const sure = mask && (KW.has(word) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
       out.push(sure ? blank(src.slice(i, j)) : decodeRange(i, j)); i = j; regexOk = false; word = ''; afterDot = false; continue; }
     }
     if (c === '?' && src[i + 1] === '.' && !/[0-9]/.test(src[i + 2] || '')) { out.push('?.'); i += 2; regexOk = true; word = ''; afterDot = true; continue; }
@@ -508,8 +508,10 @@ function valueText(s, from, call) {
 // expression body: to the end of the expression). Binding names come from a pattern parser (a destructured KEY, a default value or a call argument is not a binding).
 // the words whose parenthesis is followed by a block that is NOT a function body (D24 review M1: everything else with `) {` is a function: `function () {`, `x.delete(a) {`...)
 const BLOCK_HEADS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'await']);
-// words that cannot be a method name (a statement head or an operator)
-const CONTROL_WORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'await', 'return', 'typeof', 'else', 'do', 'function', 'yield', 'void', 'delete', 'new', 'throw', 'case', 'extends', 'in', 'of', 'instanceof']);
+// words that cannot start a method definition because `word (...) {` on one line is something else: the block heads, an anonymous `function (...) {` (its
+// parameters are taken from the `function` itself, step 2) and `extends (...) {` after a class name. D26: every OTHER word is a legal method name
+// (`delete(top) {}`, `new(self) {}`, `return(a) {}` ...) and `word (...) {` with such a word in front is a syntax error anywhere else, so it is a method.
+const CONTROL_WORDS = new Set([...BLOCK_HEADS, 'function', 'extends']);
 function declaredNames(masked) {
   const len = masked.length;
   const closeOf = new Map(), openOf = new Map(), groups = [];
@@ -622,15 +624,62 @@ function declaredNames(masked) {
       if (po >= 0 && closeOf.has(po)) { const end = bodyAfter(closeOf.get(po)); if (end >= 0) add(params(po), [po, end]); }
     }
   }
+  // Is the member that starts at idx (modifiers included) NOT provably a member? (D26 review: a class heritage is an expression, so
+  // `class A extends a` newline `[k](top) {` / `new (top) {` / `mix(top) {` is a call, not a member; three review rounds broke every attempt to recognise
+  // the heritage itself.) Positive rule instead: walking BACKWARDS, the member is accepted only when the previous token is '{', ';' or ',' (the start of a member list),
+  // or the closing '}' of the body of a PREVIOUS MEMBER that is itself accepted by the same rule (a name or a computed key + parameter list + body; modifiers
+  // async / static / get / set / * allowed; never a control head or a function expression). Everything else (a word, ')', ']', a quote, the file start, a field without ';')
+  // is refused: fail closed. A field without a semicolon in front of a method therefore no longer declares the method's parameters (rename or add the ';').
+  const inHeritage = (idx) => {
+    let pos = idx;
+    for (let hops = 0; hops < 300; hops++) {
+      let k = pos - 1; while (k >= 0 && /\s/.test(masked[k])) k--;
+      if (k < 0) return true;
+      const c = masked[k];
+      if (c === '{' || c === ';' || c === ',') return false;
+      if (c !== '}') return true;
+      const o = openOf.get(k); if (o === undefined) return true;
+      let q = o - 1; while (q >= 0 && /\s/.test(masked[q])) q--;
+      if (masked[q] !== ')') return true;
+      const po = openOf.get(q); if (po === undefined) return true;
+      let t = po - 1; while (t >= 0 && /\s/.test(masked[t])) t--;
+      let h;
+      if (masked[t] === ']') { const ob = openOf.get(t); if (ob === undefined) return true; h = ob; }
+      else {
+        let j = t; while (j >= 0 && /[\w$]/.test(masked[j])) j--;
+        const w = masked.slice(j + 1, t + 1); if (!w || /^\d/.test(w) || CONTROL_WORDS.has(w) || masked[j] === '.') return true;
+        h = j + 1;
+      }
+      for (;;) {   // modifiers in front of the name or key
+        let u = h - 1; while (u >= 0 && /\s/.test(masked[u])) u--;
+        if (masked[u] === '*') { h = u; continue; }
+        let j = u; while (j >= 0 && /[\w$]/.test(masked[j])) j--;
+        const mw = masked.slice(j + 1, u + 1);
+        if (/^(?:async|static|get|set)$/.test(mw) && masked[j] !== '.') { h = j + 1; continue; }
+        break;
+      }
+      pos = h;
+    }
+    return true;
+  };
   // 3. method definitions: name(params) { ... }  (not a control statement head, not "extends mix(x) {", not a property call)
   for (const m of masked.matchAll(/(?<![\w$.])((?:async\s+|static\s+|get\s+|set\s+|\*\s*)*)([\w$]+)\s*\(/g)) {
     if (CONTROL_WORDS.has(m[2])) continue;
     const po = m.index + m[0].length - 1, close = closeOf.get(po); if (close === undefined) continue;
     const end = bodyAfter(close); if (end < 0) continue;
     if (/^[ \t]*\{/.exec(masked.slice(close + 1, close + 40)) === null) continue;   // `foo(top)\n{` is a call and a block, not a method (D24 review M2)
-    const before = masked.slice(0, m.index).trimEnd();
-    const newlineBefore = /\n\s*$/.test(masked.slice(Math.max(0, m.index - 40), m.index));
-    if (before !== '' && !newlineBefore && !/[{},;]$/.test(before)) continue;   // not at the start of a class member / object member (e.g. `extends mix(top) {`, `new X(a) {`)
+    if (inHeritage(m.index)) continue;   // not provably a member of a class body / object literal (also `extends mix(top) {`, `new X(a) {`, a statement-level call followed by a block)
+    add(params(po), [po, end]);
+  }
+  // 3b. computed-key methods (D26): [expr](params) { ... }, also after static / async / get / set / *. The key expression is NOT inside the parameter scope
+  // (a use of top in the key still counts); same definition context and same-line `{` as step 3, so a call followed by a block on the next line, or `x = [f](top) {`, stays a call.
+  for (const m of masked.matchAll(/((?:async\s+|static\s+|get\s+|set\s+|\*\s*)*)\[/g)) {
+    const bo = m.index + m[0].length - 1, bc = closeOf.get(bo); if (bc === undefined) continue;
+    const pm = /^\s*\(/.exec(masked.slice(bc + 1, bc + 40)); if (!pm) continue;
+    const po = bc + pm[0].length, close = closeOf.get(po); if (close === undefined) continue;
+    const end = bodyAfter(close); if (end < 0) continue;
+    if (/^[ \t]*\{/.exec(masked.slice(close + 1, close + 40)) === null) continue;
+    if (inHeritage(m.index)) continue;
     add(params(po), [po, end]);
   }
   // 4. catch bindings
