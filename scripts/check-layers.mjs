@@ -100,6 +100,8 @@ function canonicalSource(src, mask = 0) {
   const LT = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
   const KW = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'yield', 'await', 'instanceof', 'extends']);
   const STMT = new Set(['if', 'while', 'for', 'with']);
+  // D27: `of`, `yield` and `await` are keywords only in some places (for-of head, generator, async function, module) and plain identifiers elsewhere (`var await = 1; await /fetch(u)/ 1` is a division and a call). A `/...` after them is read as a regex (regexOk) but is never BLANKED, so what may be code stays visible to the rules.
+  const AMBIGUOUS = new Set(['of', 'yield', 'await']);
   const IDP = /[\p{ID_Continue}$\u200c\u200d]/u;
   let i = 0, regexOk = true, word = '', afterDot = false;
   const esc = (j) => { // the decoded escape at src[j] (a backslash) as [text, next], or null when it is kept as written
@@ -184,7 +186,7 @@ function canonicalSource(src, mask = 0) {
       const close = regexClose(i + 1);
       let j = close + 1;
       const closed = close >= 0;
-      if (closed) { while (j < n && IDP.test(src[j])) j++; const sure = mask && (KW.has(word) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
+      if (closed) { while (j < n && IDP.test(src[j])) j++; const sure = mask && ((KW.has(word) && !AMBIGUOUS.has(word)) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
       out.push(sure ? blank(src.slice(i, j)) : decodeRange(i, j)); i = j; regexOk = false; word = ''; afterDot = false; continue; }
     }
     if (c === '?' && src[i + 1] === '.' && !/[0-9]/.test(src[i + 2] || '')) { out.push('?.'); i += 2; regexOk = true; word = ''; afterDot = true; continue; }
