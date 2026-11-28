@@ -526,7 +526,7 @@ function joinStringConcats(text) { // 'a' + 'b' -> 'ab' + padding (repeated; eac
   // are a grouping, never a call or an index: not after a word, ')', ']' or a quote (f('a') + 'b' stays a call).
   const groupRe = new RegExp(String.raw`\(\s*(["'\x60])((?:[^"'\x60\\\r\n]|\\.)*)\1\s*\)`, 'g');
   for (let k = 0; k < 64; k++) {
-    let next = text.replace(groupRe, (m, q, a, off, str) => /[\w$)\]"'\x60]\s*$/.test(str.slice(Math.max(0, off - 200), off)) ? m : (' ' + q + a + q).padEnd(m.length, ' '));
+    let next = text.replace(groupRe, (m, q, a, off, str) => ((pre) => /[\w$)\]"'\x60]\s*$/.test(pre) && !/(?<![\w$.])(?:await|return|typeof|void|in|of|case|delete|new|throw|yield|else|do|instanceof)\s*$/.test(pre))(str.slice(Math.max(0, off - 200), off)) ? m : (' ' + q + a + q).padEnd(m.length, ' '));
     next = next.replace(re, (m, q, a, q2, b) => (q + a + b + q).padEnd(m.length, ' '));   // same length: positions stay valid for declaredNames (D24)
     if (next === text) break;
     text = next;
@@ -765,7 +765,8 @@ function storefrontNetworkFindings(masked, withStrings, plain) {
     const after = masked.slice(end, end + 80);
     if (/(?:\?\.|\.)\s*$/.test(before) && !/\.\.\.\s*$/.test(before)) { // a property: only on a global receiver
       const r = /([\w$]+)\s*\)?\s*(?:\?\.|\.)\s*$/.exec(before);
-      if (r && NET_RECEIVERS.has(r[1])) found.push([idx, `${r[1]}.${name} (${why})`]);
+      const dataThis = r && r[1] === 'this' && /(?:(?<!\.)\.|\?\.)$/.test(before.slice(0, r.index).trimEnd());   // o.this.fetch: a member named `this` of another object is data
+      if (r && !dataThis && NET_RECEIVERS.has(r[1])) found.push([idx, `${r[1]}.${name} (${why})`]);
       continue;
     }
     const bt = before.trimEnd();

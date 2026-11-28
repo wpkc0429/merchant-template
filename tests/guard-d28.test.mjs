@@ -47,6 +47,8 @@ test('storefront scan (D28): escapes decoded as JavaScript does, parenthesised l
     R`self[('send') + 'Beacon'](u);`,
     R`self[('sen\d')+('Beacon')](u);`,
     R`self[('sendBeacon')](u);`,
+    R`(async () => { self[await ('send')+('Beacon')](u); })();`,
+    R`(async () => { self[await('send')+'Beacon'](u); })();`,
     // `this` at the top level of a script is the global object (a bare sloppy call too; refused in a class as well)
     R`this.sendBeacon(u);`,
     R`this?.sendBeacon(u);`,
@@ -68,6 +70,7 @@ test('storefront scan (D28): escapes decoded as JavaScript does, parenthesised l
     R`class K { constructor() { this.items = []; this.sendBeaconCount = 0; } count() { return this.sendBeaconCount + this.items.length; } }`,
     R`const o = { sendBeacon: 1 }; const n = o.sendBeacon + (o['x'] || 0);`,
     R`const t = 'sendBeacons'.length + ('Beacon').length;`,
+    R`var o = { this: { sendBeacon: 1 } }; const n = o.this.sendBeacon + o?.this.sendBeacon;`,
     R`function F() { this.a = 1; this.b = this.a + 1; } new F();`
   ];
   for (const code of good) { const r = withApp(d, code); assert.equal(r.status, 0, code + '\n' + r.out); }
