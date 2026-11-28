@@ -104,10 +104,11 @@ function canonicalSource(src, mask = 0, dec = [], info = null) {
   const AMBIGUOUS = new Set(['of', 'yield', 'await']);
   const IDP = /[\p{ID_Continue}$\u200c\u200d]/u;
   let i = 0, regexOk = true, word = '', prevWord = '', afterDot = false, amb = false, sites = 0;   // amb: a '/' here may be a regex or a division (D27): both readings are produced
+  const UESC = /\\u(?:([0-9a-fA-F]{4})|\{([0-9a-fA-F]+)\})/y;
   const esc = (j) => { // the decoded escape at src[j] (a backslash) as [text, next], or null when it is kept as written
     const d = src[j + 1];
     let m;
-    if (d === 'u') { m = /^\\u(?:([0-9a-fA-F]{4})|\{([0-9a-fA-F]{1,6})\})/.exec(src.slice(j, j + 12)); if (m && parseInt(m[1] || m[2], 16) <= 0x10ffff) return [String.fromCodePoint(parseInt(m[1] || m[2], 16)), j + m[0].length]; }
+    if (d === 'u') { UESC.lastIndex = j; m = UESC.exec(src); /* D28: any number of leading zeros in \u{...} */ if (m && parseInt(m[1] || m[2], 16) <= 0x10ffff) return [String.fromCodePoint(parseInt(m[1] || m[2], 16)), j + m[0].length]; }
     else if (d === 'x') { m = /^\\x([0-9a-fA-F]{2})/.exec(src.slice(j, j + 4)); if (m) return [String.fromCharCode(parseInt(m[1], 16)), j + 4]; }
     else if (d >= '0' && d <= '7') { m = /^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(src.slice(j, j + 5)); return [String.fromCharCode(parseInt(m[1], 8)), j + 1 + m[1].length]; }
     return null;
@@ -138,20 +139,36 @@ function canonicalSource(src, mask = 0, dec = [], info = null) {
     return p < n ? afterClass[p] : -1;
   };
   const keepEsc = (s) => '"\'`\\$'.includes(s) || LT(s);
+  let pendingNl = '';   // D28: line breaks of a line continuation, put back right after the literal so that the reported line numbers stay true
+  const flushNl = () => { if (pendingNl) { out.push(pendingNl); pendingNl = ''; } };
   const escape = () => { // inside a string or template, at a backslash
     const e = esc(i);
     if (e && !keepEsc(e[0])) { out.push(lit(e[0])); i = e[1]; return; }
-    const adv = src[i + 1] === '\r' && src[i + 2] === '\n' ? 3 : 2;
-    out.push(lit(src.slice(i, i + adv))); i += adv;
+    const d = src[i + 1];
+    if (d === undefined) { out.push(lit('\\')); i++; return; }
+    if (LT(d)) { // D28: a line continuation (backslash + line terminator) is nothing: 'fe\<newline>tch' IS 'fetch'
+      const adv = d === '\r' && src[i + 2] === '\n' ? 3 : 2;
+      if (lit === blank) out.push(lit(src.slice(i, i + adv))); else pendingNl += src.slice(i + 1, i + adv);
+      i += adv; return;
+    }
+    if (!e && d !== 'u' && d !== 'x') { // D28: every other escape: \b \t \v \f are control characters, a non-escape character stands for itself ('f\etch' IS 'fetch', '\8' is '8')
+      const ch = String.fromCodePoint(src.codePointAt(i + 1));
+      const val = ({ b: '\b', t: '\t', v: '\v', f: '\f' })[ch] ?? ch;
+      const adv = 1 + ch.length;
+      if (!keepEsc(val) && val !== '\n' && val !== '\r') out.push(lit(val)); else out.push(lit(src.slice(i, i + adv)));
+      i += adv; return;
+    }
+    out.push(lit(src.slice(i, i + 2))); i += 2;   // a malformed \u or \x (a SyntaxError in JavaScript), or an escape kept as written
   };
   const template = () => { // after a backtick or the "}" that closes a ${...}
     while (i < n) {
       const c = src[i];
       if (c === '\\') { escape(); continue; }
-      if (c === '`') { out.push(c); i++; regexOk = false; return; }
-      if (c === '$' && src[i + 1] === '{') { out.push('${'); i += 2; braces.push('tpl'); regexOk = true; amb = false; return; }
+      if (c === '`') { out.push(c); flushNl(); i++; regexOk = false; return; }
+      if (c === '$' && src[i + 1] === '{') { out.push('${'); flushNl(); i += 2; braces.push('tpl'); regexOk = true; amb = false; return; }
       out.push(lit(c)); i++;
     }
+    flushNl();
   };
   while (i < n) {
     const c = src[i];
@@ -165,6 +182,7 @@ function canonicalSource(src, mask = 0, dec = [], info = null) {
       out.push(c); i++;
       while (i < n && src[i] !== c && src[i] !== '\n' && src[i] !== '\r') { if (src[i] === '\\') escape(); else { out.push(lit(src[i])); i++; } }
       if (src[i] === c) { out.push(c); i++; }
+      flushNl();
       regexOk = false; amb = false; word = ''; afterDot = false; continue;
     }
     if (c === '`') { out.push(c); i++; template(); word = ''; afterDot = false; continue; }
@@ -499,12 +517,17 @@ for (const f of designFiles) for (const text of readingsOf(f)) {
 // Core files (public/commerce/**, config.js) are not design files and are exempt, exactly as for the rules above.
 const NET_NAMES = 'fetch|sendBeacon|WebSocket|EventSource|XMLHttpRequest';
 const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'top', 'parent', 'frames']);
-const NET_RECEIVERS = new Set([...GLOBAL_OBJECTS, 'navigator']);
+// D28: `this` is a receiver too: at the top level of a classic script it IS the global object (this.fetch), and so it is in a sloppy function called bare; refused everywhere, a class included
+const NET_RECEIVERS = new Set([...GLOBAL_OBJECTS, 'navigator', 'this']);
 const GLOBAL_RE = 'window|globalThis|self|top|parent|frames';
 function joinStringConcats(text) { // 'a' + 'b' -> 'ab' + padding (repeated; each pass removes a +, so it ends; the length is kept, D24)
   const re = new RegExp(String.raw`(["'\x60])((?:[^"'\x60\\\r\n]|\\.)*)\1\s*\+\s*(["'\x60])((?:[^"'\x60\\\r\n]|\\.)*)\3`, 'g');
+  // D28: a literal in parentheses is the same literal: ('fe') + ('tch') and ('fe' + 'tch') join too. The parentheses are blanked (same length) only where they
+  // are a grouping, never a call or an index: not after a word, ')', ']' or a quote (f('a') + 'b' stays a call).
+  const groupRe = new RegExp(String.raw`\(\s*(["'\x60])((?:[^"'\x60\\\r\n]|\\.)*)\1\s*\)`, 'g');
   for (let k = 0; k < 64; k++) {
-    const next = text.replace(re, (m, q, a, q2, b) => (q + a + b + q).padEnd(m.length, ' '));   // same length: positions stay valid for declaredNames (D24)
+    let next = text.replace(groupRe, (m, q, a, off, str) => /[\w$)\]"'\x60]\s*$/.test(str.slice(Math.max(0, off - 200), off)) ? m : (' ' + q + a + q).padEnd(m.length, ' '));
+    next = next.replace(re, (m, q, a, q2, b) => (q + a + b + q).padEnd(m.length, ' '));   // same length: positions stay valid for declaredNames (D24)
     if (next === text) break;
     text = next;
   }
@@ -749,7 +772,7 @@ function storefrontNetworkFindings(masked, withStrings, plain) {
     if (/[{,]$/.test(bt) && /^\s*(?::(?!:)|[,}])/.test(after)) {      // an object key or a destructuring name
       const ctx = keyContext(masked, end);
       const keyed = /^\s*:/.test(after);
-      if (ctx.pattern) { if (GLOBAL_OBJECTS.has(ctx.from)) found.push([idx, `${name} taken from ${ctx.from} (${why})`]); continue; }
+      if (ctx.pattern) { if (NET_RECEIVERS.has(ctx.from)) found.push([idx, `${name} taken from ${ctx.from} (${why})`]); continue; }
       if (keyed) continue;                                              // { fetch: 1 }: data
     }
     found.push([idx, `${name} (${why})`]);
@@ -762,7 +785,7 @@ function storefrontNetworkFindings(masked, withStrings, plain) {
     if (/^\s*:(?!:)/.test(after) && /\bcase$/.test(bt)) continue;       // case "fetch":
     if (/[{,]$/.test(bt) && /^\s*(?::(?!:)|[,}])/.test(after)) {         // { "fetch": 1 } / const { "fetch": f } = api
       const ctx = keyContext(joined, end);
-      if (ctx.pattern) { if (GLOBAL_OBJECTS.has(ctx.from)) found.push([idx, `the string "${m[2]}" taken from ${ctx.from}`]); continue; }
+      if (ctx.pattern) { if (NET_RECEIVERS.has(ctx.from)) found.push([idx, `the string "${m[2]}" taken from ${ctx.from}`]); continue; }
       if (/^\s*:/.test(after)) continue;
     }
     found.push([idx, `the string "${m[2]}" (a computed property name for a network API)`]);
