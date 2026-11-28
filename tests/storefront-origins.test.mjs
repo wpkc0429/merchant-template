@@ -812,11 +812,42 @@ test('storefront scan (D27): of / yield / await never hide code behind a "/": by
     "var await = 2; var r = await /1/ navigator.sendBeacon(u) / 2;",
     "var await = 1; await /'/ 1; new WebSocket(u); await /'/ 1;",
     "var \\u0061wait = 1; \\u0061wait /new WebSocket(u)/ 1;",
-    "var await = 1; await /[/]new WebSocket(u)/ 1;",
     "var await = 1; await /fetch(u)/ 1;",
-    "function* g() { yield 1; } new WebSocket(u);"
+    "function* g() { yield 1; } new WebSocket(u);",
+    // review: the lexer state, not only the blanking: a division misread as a regex swallows the opening quote of a real string (and the reverse)
+    "var await = 1; await / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "var yield = 1; yield / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "var of = 1; of / `/` + new WebSocket(u) + `/` / 2;",
+    "var o = {} / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "function f() {} / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "class K {} / '/' + new WebSocket(u) + '/' / 2;",
+    "var t = 1; t++ / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "var t = 1; t-- / '/' + navigator.sendBeacon(u) + '/' / 2;",
+    "var x = `${1}${ {} / \"/\" + navigator.sendBeacon(u) + \"/\" / 2 }`;",
+    "(async () => { for await (const x of [s]) /'/.test(x); navigator.sendBeacon(u); '' })();",
+    "(async () => { for await (const x of [s]) /\"/.test(x); new WebSocket(u); \"\" })();",
+    // more than four ambiguous places in a file: refused, never guessed (valid code, fail closed)
+    "var q = {} / 1 / 2; ".repeat(5),
+    // review 2: a #private name spelled like a keyword is a name, not a regex-start word
+    "new (class A { #new = 1; m() { return this.#new / '/' + navigator.sendBeacon(u) + '/' / 2; } })().m();",
+    "new (class A { #typeof = 1; m() { return this?.#typeof / \"/\" + new WebSocket(u) + \"/\" / 2; } })().m();",
+    // review 2: HTML-like comments and a hashbang are comments to the browser, not to the scan: the file is refused
+    "<!-- /*\nnavigator.sendBeacon(u);\n",
+    "x = 1;\n--> /*\nnavigator.sendBeacon(u);\n",
+    "<!-- `\nnavigator.sendBeacon(u);\n",
+    // review 3: other whitespace and a BOM before the line-leading --> or the #! (V8 and browsers read them as comments)
+    "x = 1;\n\f--> /*\nnavigator.sendBeacon(u);\n//*/\n",
+    "x = 1;\n\u00a0--> /*\nnavigator.sendBeacon(u);\n//*/\n",
+    "\uFEFF--> /*\nnavigator.sendBeacon(u);\n//*/\n",
+    // review 3: after the spread ... a keyword is a keyword, so a regex follows
+    "var a = [...typeof /[/*]/, 1];\nnavigator.sendBeacon(u);\n//*/",
+    "f(...void /[/*]/);\nnew WebSocket(u);\n//*/"
   ];
   for (const code of bad) { const r = withApp(d, code); assert.equal(r.status, 1, code + '\n' + r.out); }
+  { // a hashbang is a comment only at offset 0, also after a BOM
+    const orig = read(d, 'public/app.js');
+    try { for (const head of ['#!/*\nnavigator.sendBeacon(u);\n//*/\n', '\uFEFF#!/*\nnavigator.sendBeacon(u);\n//*/\n']) { write(d, 'public/app.js', head + orig); assert.equal(layers(d).status, 1, 'a hashbang first line is refused'); } } finally { write(d, 'public/app.js', orig); }
+  }
   const good = [
     "async function f(s) { const a = await /^[a-z]+$/.test(s); return a; }",
     "async function f(s) { return await /x+/.exec(s); }",
@@ -825,20 +856,27 @@ test('storefront scan (D27): of / yield / await never hide code behind a "/": by
     "async function f(a) { for (const x of [/a/, /b/]) { await /c/.test(x); } for await (const y of a) { /d/.test(y); } }",
     "const of = 4; const z = of / 2 / 3;",
     "async function f(await_) { const t = await Promise.resolve(4) / 2 / 3; return t; }",
-    "function* g() { const q = (yield 1) / 2; return q; }"
+    "function* g() { const q = (yield 1) / 2; return q; }",
+    "var o = { a: 1 }; var q = o.a / 2 / 3; var i = 0; var r = i++ / 2 / 1;",
+    "if (1) { var x = 1; } /'/.test('a'); var k = 'it';",
+    "function f() {} /'/.test('a'); var k = \"it's\";",
+    "async function f(a) { for await (const y of a) /'/.test(y); }",
+    "class A { #new = 1; m() { return this.#new / 2 / 3; } }",
+    "var n = 5; while (n --> 0) { n = n - 1; }",
+    "async function f(s) { return await /[/]a(u)/.test(s); }"
   ];
   for (const code of good) { const r = withApp(d, code); assert.equal(r.status, 0, code + '\n' + r.out); }
 });
 
-test('storefront scan (D27): mutation test - treating of / yield / await as plain regex-start words again lets the bypass through', () => {
+test('storefront scan (D27): mutation test - reading an ambiguous slash only one way lets the bypasses through', () => {
   const d = scanMerchant();
   const file = 'scripts/check-layers.mjs', orig = read(d, file);
-  const from = "const sure = mask && ((KW.has(word) && !AMBIGUOUS.has(word)) || ";
+  const from = "if (closed && amb) { const k = sites++; if (dec[k] === false) closed = false; }";
   assert.ok(orig.includes(from), 'mutation anchor present');
-  const code = "var await = 1; await /sendBeacon(u)/ 1;";
+  const codes = ["var await = 1; await /sendBeacon(u)/ 1;", "var await = 1; await / '/' + navigator.sendBeacon(u) + '/' / 2;", "var o = {} / '/' + navigator.sendBeacon(u) + '/' / 2;", "var t = 1; t++ / '/' + navigator.sendBeacon(u) + '/' / 2;"];
   try {
-    write(d, file, orig.replace(from, "const sure = mask && (KW.has(word) || "));
-    assert.equal(withApp(d, code).status, 0, 'the old guard lets the bypass through, so the test needs the fix');
+    write(d, file, orig.replace(from, "/* single reading */"));
+    for (const code of codes) assert.equal(withApp(d, code).status, 0, 'one reading only lets this through, so the test needs the rule: ' + code);
   } finally { write(d, file, orig); }
-  assert.equal(withApp(d, code).status, 1, 'restored guard refuses it');
+  for (const code of codes) assert.equal(withApp(d, code).status, 1, 'restored guard refuses ' + code);
 });
