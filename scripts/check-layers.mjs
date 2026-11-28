@@ -62,7 +62,7 @@ function walk(dir) {
 
 const api = JSON.parse(readFileSync(path.join(PUB, 'commerce', 'public-api.json'), 'utf8'));
 const errors = [];
-const fail = (m) => errors.push(m);
+const fail = (m) => { if (!errors.includes(m)) errors.push(m); };
 const warnings = [];
 
 // template.json decides whether this repo is the template (placeholder rule) or a merchant repo.
@@ -89,7 +89,7 @@ const designFiles = walk(PUB).filter((f) => f.endsWith('.js') && !isCommerce(f) 
 // admin/scripts/lib/design-scan.mjs. Where a `/` could start a regex or divide, a regex is read only when it closes on the same line (any length); nothing is
 // blanked inside it, and its text still gets its Unicode escapes decoded (the text may really be code: `{} / \u0066etch('/x') / 2` is a division), so a
 // wrong guess can only keep a comment or decode an escape that was regex text (over-report), never hide code.
-function canonicalSource(src, mask = 0) {
+function canonicalSource(src, mask = 0, dec = [], info = null) {
   // mask: the text of string and template literals (outside ${...}) becomes spaces (line breaks kept), so a rule on identifiers does
   // not fire on copy text such as 'we fetch your order'. Used by the storefront network scan (5f).
   // mask 1: string / template text and regex literals blanked; mask 2: regex literals only (strings kept, for exact-value rules).
@@ -100,10 +100,10 @@ function canonicalSource(src, mask = 0) {
   const LT = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
   const KW = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'yield', 'await', 'instanceof', 'extends']);
   const STMT = new Set(['if', 'while', 'for', 'with']);
-  // D27: `of`, `yield` and `await` are keywords only in some places (for-of head, generator, async function, module) and plain identifiers elsewhere (`var await = 1; await /fetch(u)/ 1` is a division and a call). A `/...` after them is read as a regex (regexOk) but is never BLANKED, so what may be code stays visible to the rules.
+  // D27: after `}`, after `++` / `--` and after `of` / `yield` / `await` a '/' may start a regex or divide (`var await = 1; await / '/' + f() + '/' / 2`). Each such place is read BOTH ways (dec[k] false = division), over every combination (canonicalReadings), so a wrong guess can never hide code.
   const AMBIGUOUS = new Set(['of', 'yield', 'await']);
   const IDP = /[\p{ID_Continue}$\u200c\u200d]/u;
-  let i = 0, regexOk = true, word = '', afterDot = false;
+  let i = 0, regexOk = true, word = '', prevWord = '', afterDot = false, amb = false, sites = 0;   // amb: a '/' here may be a regex or a division (D27): both readings are produced
   const esc = (j) => { // the decoded escape at src[j] (a backslash) as [text, next], or null when it is kept as written
     const d = src[j + 1];
     let m;
@@ -149,7 +149,7 @@ function canonicalSource(src, mask = 0) {
       const c = src[i];
       if (c === '\\') { escape(); continue; }
       if (c === '`') { out.push(c); i++; regexOk = false; return; }
-      if (c === '$' && src[i + 1] === '{') { out.push('${'); i += 2; braces.push('tpl'); regexOk = true; return; }
+      if (c === '$' && src[i + 1] === '{') { out.push('${'); i += 2; braces.push('tpl'); regexOk = true; amb = false; return; }
       out.push(lit(c)); i++;
     }
   };
@@ -165,7 +165,7 @@ function canonicalSource(src, mask = 0) {
       out.push(c); i++;
       while (i < n && src[i] !== c && src[i] !== '\n' && src[i] !== '\r') { if (src[i] === '\\') escape(); else { out.push(lit(src[i])); i++; } }
       if (src[i] === c) { out.push(c); i++; }
-      regexOk = false; word = ''; afterDot = false; continue;
+      regexOk = false; amb = false; word = ''; afterDot = false; continue;
     }
     if (c === '`') { out.push(c); i++; template(); word = ''; afterDot = false; continue; }
     if (/\s/.test(c)) { out.push(c); i++; continue; }
@@ -180,31 +180,64 @@ function canonicalSource(src, mask = 0) {
       }
       if (!w) { out.push(c); i++; continue; } // a lone backslash
       out.push(w);
-      regexOk = !afterDot && KW.has(w); word = afterDot ? '' : w; afterDot = false; continue;
+      regexOk = !afterDot && KW.has(w); amb = regexOk && AMBIGUOUS.has(w); prevWord = afterDot ? '' : word; word = afterDot ? '' : w; afterDot = false; continue;
     }
     if (c === '/' && regexOk) {
       const close = regexClose(i + 1);
       let j = close + 1;
-      const closed = close >= 0;
-      if (closed) { while (j < n && IDP.test(src[j])) j++; const sure = mask && ((KW.has(word) && !AMBIGUOUS.has(word)) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
-      out.push(sure ? blank(src.slice(i, j)) : decodeRange(i, j)); i = j; regexOk = false; word = ''; afterDot = false; continue; }
+      let closed = close >= 0;
+      if (closed && amb) { const k = sites++; if (dec[k] === false) closed = false; }   // the division reading of an ambiguous place
+      if (closed) { while (j < n && IDP.test(src[j])) j++; const sure = mask && (KW.has(word) || /^[(,=:\[!&|?;{]?$/.test(lastSig()));   // blank a regex literal only where it cannot be a division
+      out.push(sure ? blank(src.slice(i, j)) : decodeRange(i, j)); i = j; regexOk = false; amb = false; word = ''; afterDot = false; continue; }
     }
-    if (c === '?' && src[i + 1] === '.' && !/[0-9]/.test(src[i + 2] || '')) { out.push('?.'); i += 2; regexOk = true; word = ''; afterDot = true; continue; }
+    if (c === '#' && (IDP.test(src[i + 1] || '') || src[i + 1] === '\\')) { out.push(c); i++; regexOk = false; amb = false; word = ''; afterDot = true; continue; }   // a #private name is a name even when it is spelled like a keyword (this.#new / 2)
+    if (c === '?' && src[i + 1] === '.' && !/[0-9]/.test(src[i + 2] || '')) { out.push('?.'); i += 2; amb = false; regexOk = true; word = ''; afterDot = true; continue; }
     // punctuator
-    if (c === '(') { parens.push(STMT.has(word)); regexOk = true; }
+    amb = false;
+    if ((c === '+' || c === '-') && src[i + 1] === c) { out.push(c + c); i += 2; regexOk = true; amb = true; word = ''; afterDot = false; continue; }   // ++ / --: a++ / 2 divides, ++/re/.lastIndex a regex
+    if (c === '(') { parens.push(STMT.has(word) || (word === 'await' && prevWord === 'for')); regexOk = true; }
     else if (c === ')') { regexOk = Boolean(parens.pop()); }
     else if (c === ']') regexOk = false;
     else if (c === '{') { braces.push('{'); regexOk = true; }
     else if (c === '}') {
-      if (braces.pop() === 'tpl') { out.push(c); i++; template(); word = ''; afterDot = false; continue; }
-      regexOk = true; // a block end or an object end: a regex is read only if it closes on the line (see above)
+      if (braces.pop() === 'tpl') { out.push(c); i++; template(); amb = false; word = ''; afterDot = false; continue; }
+      regexOk = true; amb = true; // a block end or an object end: both readings (see above)
     } else regexOk = true;
-    afterDot = c === '.';
+    afterDot = c === '.' && src[i - 1] !== '.';   // not after the spread ...: `[...typeof /re/]` is a keyword, then a regex
     word = '';
     out.push(c); i++;
   }
+  if (info) info.sites = sites;
   return out.join('');
 }
+// Every reading of the ambiguous '/' places of one file (like lexAll in admin/scripts/lib/design-scan.mjs): the complete product of the choices for up to MAX_AMBIGUOUS_SLASHES places,
+// never a sample. More places than that: tooAmbiguous (the caller refuses the file). Every rule must run on each text.
+const MAX_AMBIGUOUS_SLASHES = 4;
+function canonicalReadings(src, mask = 0) {
+  const info = { sites: 0 };
+  const texts = [canonicalSource(src, mask, [], info)];
+  const todo = [{ prefix: [], sites: info.sites }];
+  while (todo.length) {
+    const { prefix, sites } = todo.shift();
+    if (sites > MAX_AMBIGUOUS_SLASHES) return { texts, tooAmbiguous: true };
+    for (let k = prefix.length; k < sites; k++) {
+      const next = prefix.concat(new Array(k - prefix.length).fill(true), [false]);
+      const inf = { sites: 0 };
+      texts.push(canonicalSource(src, mask, next, inf));
+      todo.push({ prefix: next, sites: inf.sites });
+    }
+  }
+  return { texts, tooAmbiguous: false };
+}
+
+const readingsOf = (f, mask = 0) => { // every reading of a design file; a file with too many ambiguous places is refused (never guessed)
+  const r = canonicalReadings(readFileSync(f, 'utf8'), mask);
+  if (r.tooAmbiguous) fail(`${rel(f)}: more than ${MAX_AMBIGUOUS_SLASHES} places where a "/" could start a regex or divide (after "}", after ++ / --, after of / yield / await): the scan cannot tell which, so it refuses the file. Add semicolons or parentheses so that each "/" is unambiguous`);
+  // V8 reads `<!--` and a line-leading `-->` as line comments in a classic script and `#!` at offset 0 as one too; this lexer does not, so a quote or comment opener after them would hide the code that follows. Refused, never guessed.
+  const raw = readFileSync(f, 'utf8');
+  if (/^\uFEFF?#!|<!--|(?:^|[\r\n\u2028\u2029]|\*\/)[\s\uFEFF]*-->/.test(raw)) fail(`${rel(f)}: an HTML-like comment ("<!--", a line-leading "-->") or a "#!" first line: a browser reads it as a comment, the scan does not, so it refuses the file. Remove it`);
+  return r.texts;
+};
 
 const FORBIDDEN = [
   [/\bapiBase\b/, 'apiBase'],
@@ -219,8 +252,7 @@ const FORBIDDEN = [
   [/^\s*import\s/m, 'import (design code must not import commerce modules)']
 ];
 
-for (const f of designFiles) {
-  const src = canonicalSource(readFileSync(f, 'utf8'));
+for (const f of designFiles) for (const src of readingsOf(f)) {
   for (const [re, label] of FORBIDDEN) if (re.test(src)) fail(`${rel(f)}: forbidden in design layer: ${label}`);
 
   // aliases of window.ShopCommerce
@@ -400,8 +432,7 @@ function checkCsp(headersText, indexHtml, tpl = true) {
 // new Function, document.write or createContextualFragment. Everything it renders from ShopCommerce.content goes
 // through esc() (text), content.text/richText/link/image. A heuristic scan, not a proof: the server sanitiser and the
 // CSP are the other lines of defence.
-for (const f of designFiles) {
-  const src = canonicalSource(readFileSync(f, 'utf8'));
+for (const f of designFiles) for (const src of readingsOf(f)) {
   if (/\b(eval|Function)\s*\(|\bdocument\.write(ln)?\s*\(|\bcreateContextualFragment\b/.test(src)) fail(`${rel(f)}: eval / new Function / document.write / createContextualFragment are forbidden in the design layer`);
   if (/(innerHTML|outerHTML)\s*[+]?=[^;\n]*\bcontent\.(get|all)\(|insertAdjacentHTML\([^;\n]*\bcontent\.(get|all)\(/.test(src)) fail(`${rel(f)}: content values must not be assigned to innerHTML; use ShopCommerce.content.text/richText/link/image or esc()`);
 }
@@ -436,11 +467,11 @@ const D12_RULES = [
   [/\bnew\s+(Mouse|Keyboard|Pointer|Input|Focus|Touch|Wheel|Custom|UI|Submit)?Event\b/, 'constructing a synthetic event (D12)', true],
   [/confirm-(yes|no|ok|cancel|warning|detail)\b/i, 'a core confirmation control id (D12)']
 ];
-for (const f of designFiles) {
+for (const f of designFiles) for (const text of readingsOf(f)) {
   // comments blanked with their newlines kept and escapes decoded (canonicalSource), so the reported line numbers are the real ones.
   // The call and constructor rules are matched on the whole text (x.click\n() and new\nMouseEvent are the same code as on one line); the
   // attribute rules stay per line (their [^>]* would otherwise run across unrelated lines).
-  const text = canonicalSource(readFileSync(f, 'utf8')), lines = text.split('\n');
+  const lines = text.split('\n');
   for (const [re, label, whole] of D12_RULES) {
     if (whole) { const m = re.exec(text); if (m) fail(`${rel(f)}:${text.slice(0, m.index).split('\n').length}: forbidden in design layer: ${label}`); }
     else lines.forEach((ln, i) => { if (re.test(ln)) fail(`${rel(f)}:${i + 1}: forbidden in design layer: ${label}`); });
@@ -700,11 +731,8 @@ function declaredNames(masked) {
   }
   return (name, pos) => out.some((d) => d.name === name && d.from <= pos && pos <= d.to);
 }
-function storefrontNetworkFindings(source) {
+function storefrontNetworkFindings(masked, withStrings, plain) {
   const found = [];
-  const masked = canonicalSource(source, 1);
-  const withStrings = canonicalSource(source, 2);
-  const plain = canonicalSource(source);
   const idRe = new RegExp(String.raw`(?<![\w$])(` + NET_NAMES + String.raw`)(?![\w$])`, 'g');
   const why = 'network access; every request goes through ShopCommerce';
   const declared = declaredNames(masked);   // (name, position) => is the name declared where it is used (D24: scoped)
@@ -803,7 +831,10 @@ function storefrontNetworkFindings(source) {
 for (const f of designFiles) {
   const raw = readFileSync(f, 'utf8');
   const seen = new Set();
-  for (const [idx, label] of storefrontNetworkFindings(raw)) {
+  // every combination of the ambiguous '/' places (D27): the three views are produced under the same choices
+  const r1 = canonicalReadings(raw, 1), r2 = canonicalReadings(raw, 2), r0 = canonicalReadings(raw, 0);
+  if (r1.tooAmbiguous) continue;   // already refused by readingsOf above
+  for (let k = 0; k < r1.texts.length; k++) for (const [idx, label] of storefrontNetworkFindings(r1.texts[k], r2.texts[k], r0.texts[k])) {
     if (seen.has(label)) continue; seen.add(label);
     fail(`${rel(f)}: forbidden in design layer (storefront network scan, D20): ${label}`);
   }
