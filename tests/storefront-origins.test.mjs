@@ -786,7 +786,7 @@ test('runtime: after the core scripts load, ShopCommerce has no _internal handle
 test('D20 is recorded (newest first) with the approvals, the mechanism, the scan additions, the analysis and the residual risks', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[5], 'D21'); assert.equal(ids[6], 'D20'); assert.equal(ids[7], 'D19');
+  assert.equal(ids[6], 'D21'); assert.equal(ids[7], 'D20'); assert.equal(ids[8], 'D19');
   const start = lines.findIndex((l) => l.startsWith('### D20.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -798,4 +798,47 @@ test('D20 is recorded (newest first) with the approvals, the mechanism, the scan
   assert.match(cl, /decision D20/); assert.match(cl, /merchant\.headers\.json/);
   assert.equal(JSON.parse(f('template.json')).version, V1, 'template.json carries the release version');
   for (const doc of ['README.md', 'docs/TEMPLATE-NOTES.md', '.claude/skills/storefront-design/SKILL.md', '.claude/skills/merchant-onboarding/SKILL.md', 'CLAUDE.md']) assert.match(f(doc), /merchant\.headers\.json/, doc);
+});
+
+test('storefront scan (D27): of / yield / await never hide code behind a "/": bypass fixtures are refused, real keyword uses with a regex literal still pass', () => {
+  const d = scanMerchant();
+  // names that only the storefront network scan knows (the plain rule for `fetch(` and `XMLHttpRequest` would refuse the fetch fixtures anyway)
+  const bad = [
+    "var await = 1; await /navigator.sendBeacon(u)/ 1;",
+    "var await = 1; await /sendBeacon(u)/ 1;",
+    "var yield = 1; yield /new WebSocket(u)/ 1;",
+    "var of = 1; of /new EventSource(u)/ 1;",
+    "var await = 1;\nawait /x/ 1; await /new WebSocket(u)/ 1;",
+    "var await = 2; var r = await /1/ navigator.sendBeacon(u) / 2;",
+    "var await = 1; await /'/ 1; new WebSocket(u); await /'/ 1;",
+    "var \\u0061wait = 1; \\u0061wait /new WebSocket(u)/ 1;",
+    "var await = 1; await /[/]new WebSocket(u)/ 1;",
+    "var await = 1; await /fetch(u)/ 1;",
+    "function* g() { yield 1; } new WebSocket(u);"
+  ];
+  for (const code of bad) { const r = withApp(d, code); assert.equal(r.status, 1, code + '\n' + r.out); }
+  const good = [
+    "async function f(s) { const a = await /^[a-z]+$/.test(s); return a; }",
+    "async function f(s) { return await /x+/.exec(s); }",
+    "function* g(s) { const m = yield /ab/g; return m; }",
+    "function* g() { yield /'/.test('a'); yield /\"/.test('b'); }",
+    "async function f(a) { for (const x of [/a/, /b/]) { await /c/.test(x); } for await (const y of a) { /d/.test(y); } }",
+    "const of = 4; const z = of / 2 / 3;",
+    "async function f(await_) { const t = await Promise.resolve(4) / 2 / 3; return t; }",
+    "function* g() { const q = (yield 1) / 2; return q; }"
+  ];
+  for (const code of good) { const r = withApp(d, code); assert.equal(r.status, 0, code + '\n' + r.out); }
+});
+
+test('storefront scan (D27): mutation test - treating of / yield / await as plain regex-start words again lets the bypass through', () => {
+  const d = scanMerchant();
+  const file = 'scripts/check-layers.mjs', orig = read(d, file);
+  const from = "const sure = mask && ((KW.has(word) && !AMBIGUOUS.has(word)) || ";
+  assert.ok(orig.includes(from), 'mutation anchor present');
+  const code = "var await = 1; await /sendBeacon(u)/ 1;";
+  try {
+    write(d, file, orig.replace(from, "const sure = mask && (KW.has(word) || "));
+    assert.equal(withApp(d, code).status, 0, 'the old guard lets the bypass through, so the test needs the fix');
+  } finally { write(d, file, orig); }
+  assert.equal(withApp(d, code).status, 1, 'restored guard refuses it');
 });

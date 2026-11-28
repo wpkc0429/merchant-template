@@ -27,6 +27,10 @@ Storefront network scan, two false positives of the D24 scoped declarations remo
 
 Design-layer action: none
 
+Storefront network scan, a fail-open lexer gap closed (decision D27 in docs/DECISIONS.md, owner-approved; GUARD RULE change, independently reviewed; human-reviewed core change; no manifest changes, branch `fix/lexer-await-yield-of`). `scripts/check-layers.mjs` `canonicalSource`: `of`, `yield` and `await` are keywords only in some places and plain identifiers elsewhere, so a `/` after them may be a regex or a division; the scan used to blank the text of such a regex for the network rules, so `var await = 1; await /fetch(u)/ 1;` (a division and a call) hid the `fetch(` (D26 known gap, same on main). The text after `of` / `yield` / `await` is no longer blanked, so every rule sees what may be code; it is still read as a regex for the lexer state. New fail-closed refusal of valid code: a regex literal right after `of` / `yield` / `await` whose text is itself a forbidden name (`await /fetch\(/.test(s)`) is refused. The admin scan (`admin/scripts/lib/design-scan.mjs`) already reads these words in every combination (`lexAll`), and `scripts/lib/html-scan.mjs` / `admin/scripts/check-design.mjs` have no such list: no change there.
+
+Design-layer action: only for a merchant whose storefront design file (`public/**/*.js` outside `public/commerce/`) has a regex literal directly after `of`, `yield` or `await` that contains a name such as `fetch(` or `XMLHttpRequest`: ``check-layers` now refuses it; match without the forbidden name in the pattern. None for any other design.
+
 ## v0.5.0 (2026-11-28)
 
 Release summary. Everything below is a human-reviewed core change; every manifest was re-locked with the documented `--update` commands. From v0.4.1 a sync brings in two sections: v0.4.2 (D12, guard tightening, below) and this one (D13 to D23). Parts of this release only RESTRICT the design layer (D12, D17 to D20, D23): a design file that passed the v0.4.1 guard can be refused now, and a design layer that depends on a core module or a global that is now sealed can fail at run time. Read MIGRATION and "Known limits" first.
