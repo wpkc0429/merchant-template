@@ -42,7 +42,7 @@ for (const f of [...js("core"), "app.js"]) {
 }
 // ── the settings modules (D31, O8) ──
 const SETTINGS_BANNED = new Set(["console", "localStorage", "sessionStorage", "indexedDB", "caches", "cookie", "cookieStore", "openDatabase", "eval", "Function", "fetch", "XMLHttpRequest", "sendBeacon",
-  "WebSocket", "EventSource", "BroadcastChannel", "postMessage", "history", "location", "URLSearchParams", "importScripts", "Worker", "SharedWorker", "Reflect", "Proxy"]);
+  "WebSocket", "EventSource", "BroadcastChannel", "postMessage", "history", "location", "URLSearchParams", "importScripts", "Worker", "SharedWorker", "Reflect", "Proxy", "constructor", "__proto__", "defaultView", "ownerDocument", "contentWindow", "Image", "open"]);
 const GLOBALS = new Set(["window", "globalThis", "self", "top", "parent", "frames"]);
 const settingsFiles = [...["core/settings.js", "lib/shop-settings.js", "lib/ecpay.js", "lib/publish-hook.js"], ...js("ui").map((f) => f.split(sep).join("/")).filter((f) => f.startsWith("ui/settings") && f.endsWith(".js"))]
   .filter((f) => existsSync(join(root, f)));

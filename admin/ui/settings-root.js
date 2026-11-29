@@ -10,7 +10,7 @@
 import { h, coreRoot } from "./kit.js";
 
 const hosts = new WeakSet();
-const SHIELDED = ["keydown", "keyup", "keypress", "beforeinput", "input", "paste", "copy", "cut", "compositionstart", "compositionupdate", "compositionend", "change", "select", "textInput"];
+const SHIELDED = ["keydown", "keyup", "keypress", "beforeinput", "input", "paste", "copy", "cut", "compositionstart", "compositionupdate", "compositionend", "change", "select", "textInput", "dragstart", "drag", "dragend", "drop"];
 const stop = (ev) => { if (hosts.has(ev.target)) ev.stopImmediatePropagation(); };
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") for (const type of SHIELDED) window.addEventListener(type, stop, true);
 
@@ -26,7 +26,7 @@ const ids = { n: 0 };
 export function secretField({ label, hint, type = "password", name, value = "", testid, maxLength, readonly = false }) {
   const n = ++ids.n;
   const iid = `sf-${n}`, hid = `sf-h-${n}`, eid = `sf-e-${n}`;
-  const input = h("input", { class: "input", id: iid, name, type, value, autocomplete: "off", spellcheck: "false", autocapitalize: "off", autocorrect: "off", "data-testid": testid,
+  const input = h("input", { class: "input", id: iid, name, type, value, autocomplete: type === "password" ? "new-password" : "off", "data-lpignore": "true", "data-1p-ignore": "true", spellcheck: "false", autocapitalize: "off", autocorrect: "off", "data-testid": testid,
     "aria-describedby": hint ? hid : null, maxlength: maxLength ? String(maxLength) : null, readonly, "aria-readonly": readonly ? "true" : null });
   const error = h("p", { class: "field__error", id: eid, role: "alert", "data-testid": testid ? `${testid}-error` : null });
   const wrap = h("div", { class: "field" }, h("label", { class: "field__label", for: iid }, label), input, hint ? h("p", { class: "field__hint", id: hid }, hint) : "", error);

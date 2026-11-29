@@ -41,6 +41,7 @@ export function paymentsPage(ctl) {
   function formCard(st, message, redraw) {
     const first = !(st.hashKeySet && st.hashIvSet);
     const panel = secretPanel();
+    if (!panel.closed) return { card: h("section", { class: "card" }, h("p", { class: "notice", "data-testid": "pay-unsupported" }, coreText("st.unsupported"))), mount() {} };
     const merchant = secretField({ label: coreText("st.pay.merchantId"), type: "text", name: "merchant_id", value: st.merchantId, testid: "pay-merchant-id" });
     const key = secretField({ label: coreText("st.pay.hashKey"), hint: first ? coreText("st.pay.secret.first") : coreText("st.pay.secret.help"), name: "hash_key", testid: "pay-hash-key" });
     const iv = secretField({ label: coreText("st.pay.hashIv"), hint: first ? coreText("st.pay.secret.first") : coreText("st.pay.secret.help"), name: "hash_iv", testid: "pay-hash-iv" });

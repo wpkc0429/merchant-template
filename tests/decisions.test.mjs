@@ -294,6 +294,7 @@ test('fixed warnings: every irreversible confirm in core/actions.js goes through
   const defaults = (await import('../admin/design-defaults/copy.js')).default;
   for (const id of ids) {
     const warned = WARNED_CONFIRM_IDS.includes(id);
+    if ((await import('../admin/lib/fixed-text.js')).CORE_CONFIRM_IDS.includes(id)) continue; // core-owned: title, buttons and wording are core text, no copy key at all
     assert.equal(`confirm.${id}.text` in defaults, warned, `${id}: .text exists exactly for warned confirms`);
     assert.equal(`confirm.${id}.message` in defaults, !warned, `${id}: .message exists exactly for plain confirms`);
     assert.ok(!Object.keys(defaults).some((k) => k.startsWith(`confirm.${id}.`) && /warn/i.test(k)), `${id}: no warning key in copy`);

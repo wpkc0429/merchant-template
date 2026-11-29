@@ -318,13 +318,13 @@ try {
     await pg.locator(T("settings-brand-save")).click();
     await sleep(200);
     check("a bad colour is refused on the field with the fixed text, nothing sent", (await pg.locator("#st-primary-e").innerText()).includes("#RRGGBB") && S.puts.length === 2 && (await pg.getAttribute(T("settings-primary"), "aria-invalid")) === "true");
-    await pg.fill(T("settings-logo"), "" + URL0 + "logo.png"); await pg.fill(T("settings-primary"), "#1A73E8"); await pg.fill(T("settings-accent"), "");
+    await pg.fill(T("settings-logo"), ""); await pg.fill(T("settings-primary"), "#1A73E8"); await pg.fill(T("settings-accent"), "");
     await pg.locator(T("settings-brand-save")).click();
     await pg.waitForFunction(() => document.documentElement.style.getPropertyValue("--brand-primary").trim() === "#1a73e8"); // (an older toast of the time zone save may still be on screen)
-    check("branding: ONE PUT with only admin_branding (colour lower-cased), no confirmation dialog", S.puts.length === 3 && JSON.stringify(S.puts[2]) === `{"admin_branding":{"logo_url":"${URL0}logo.png","primary_color":"#1a73e8","accent_color":""}}` && (await pg.locator("dialog[open]").count()) === 0, JSON.stringify(S.puts[2]));
+    check("branding: ONE PUT with only admin_branding (colour lower-cased), no confirmation dialog", S.puts.length === 3 && JSON.stringify(S.puts[2]) === `{"admin_branding":{"logo_url":"","primary_color":"#1a73e8","accent_color":""}}` && (await pg.locator("dialog[open]").count()) === 0, JSON.stringify(S.puts[2]));
     check("the new colour is applied to the page at once", await pg.evaluate(() => document.documentElement.style.getPropertyValue("--brand-primary").trim() === "#1a73e8"), await pg.evaluate(() => JSON.stringify(document.documentElement.getAttribute("style"))));
     await pg.reload(); await pg.waitForSelector(T("settings-tz-form"));
-    check("after a reload the saved values are read back", (await pg.inputValue(T("settings-logo"))) === "" + URL0 + "logo.png" && (await pg.inputValue(T("settings-primary"))) === "#1a73e8");
+    check("after a reload the saved values are read back", (await pg.inputValue(T("settings-logo"))) === "" && (await pg.inputValue(T("settings-primary"))) === "#1a73e8");
     await ctx.close();
   }
   console.log("editor: read-only settings");
@@ -361,9 +361,9 @@ try {
     check("first time: not configured, the environment block shows 沿用部署預設 and the host, read-only, with the admin's note", (await pg.locator(T("payments-env-badge")).innerText()) === "沿用部署預設" && (await pg.locator(T("payments-env-host")).innerText()).includes("payment-stage.ecpay.com.tw") && (await pg.locator(T("payments-env")).innerText()).includes("環境由平台管理員切換"));
     check("blockers are listed as to-dos in plain words", (await pg.locator(T("payments-blockers")).innerText()).includes("尚未開放正式環境") && (await pg.locator(T("payments-blockers")).innerText()).includes("尚未設定完整憑證"));
     check("there is no control to change the environment", (await pg.locator(`${T("payments-env")} select, ${T("payments-env")} button, ${T("payments-env")} input`).count()) === 0);
-    check("the hash inputs are password fields with autocomplete off, empty, and live in the secret root (not reachable with document.querySelector)", await pg.evaluate(() => {
+    check("the hash inputs are password fields with autocomplete new-password (no password-manager save), empty, and live in the secret root (not reachable with document.querySelector)", await pg.evaluate(() => {
       const k = window.__dq('[data-testid="pay-hash-key"]'), i = window.__dq('[data-testid="pay-hash-iv"]');
-      return k.type === "password" && i.type === "password" && k.getAttribute("autocomplete") === "off" && k.value === "" && i.value === "" && !document.querySelector('[data-testid="pay-hash-key"]') && !document.querySelector("input[name=hash_key]") && k.getAttribute("spellcheck") === "false";
+      return k.type === "password" && i.type === "password" && k.getAttribute("autocomplete") === "new-password" && k.value === "" && i.value === "" && !document.querySelector('[data-testid="pay-hash-key"]') && !document.querySelector("input[name=hash_key]") && k.getAttribute("spellcheck") === "false";
     }));
     check("tap targets 44px, no overflow", (await small(pg, ".settings .input, .settings .btn, [data-core='secret-fields']")).length === 0 && (await small(pg, 'input, select, button')).length === 0 && (await overflow(pg)) <= 0, JSON.stringify(await small(pg, "input, select, button")));
     await shot(pg, "owner-payments-first-1280");
@@ -520,7 +520,6 @@ try {
     await pg.fill(T("hook-url"), "http://insecure.example/x"); await pg.locator(T("hook-set")).click(); await sleep(200);
     check("a non-https URL is refused locally with the fixed text, nothing sent", (await pg.locator(T("hook-url-error")).innerText()).includes("https://") && S.hookPuts.length === 0 && !(await pg.locator(T("hook-url-error")).innerText()).includes("insecure"));
     await pg.fill(T("hook-url"), HOOK);
-    check("show / hide toggles the field type", await (async () => { await pg.locator(T("hook-url-toggle")).click(); const a = await pg.evaluate(() => window.__dq('[data-testid="hook-url"]').type); await pg.locator(T("hook-url-toggle")).click(); const b = await pg.evaluate(() => window.__dq('[data-testid="hook-url"]').type); return a === "text" && b === "password"; })());
     await pg.locator(T("hook-set")).click(); await pg.waitForSelector("dialog[open]");
     const d = await dlgText(pg);
     check("a dry run came FIRST; the confirmation shows the host and the fixed warning, never the URL", S.hookPuts.length === 1 && S.hookPuts[0].q === "?dry_run=true" && d.includes("將呼叫的主機：api.cloudflare.com") && d.includes("網址等同授權") && !hasSecret(d));

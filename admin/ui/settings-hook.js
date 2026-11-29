@@ -18,7 +18,7 @@ const EMPTY = Object.freeze({ configured: false, enabled: false, host: "", urlMa
 /** Shows the new signing secret ONCE. The text lives in this dialog only; closing it wipes it. */
 function showSecret(secret) {
   let text = secret;
-  const code = h("pre", { class: "dlg__detail mono", "data-testid": "hook-secret", tabindex: "0" }, text);
+  const code = h("pre", { class: "dlg__detail dlg__secret mono", "data-testid": "hook-secret", tabindex: "0" }, text);
   const msg = h("p", { class: "dlg__msg", role: "status", "data-testid": "hook-secret-status" });
   showCoreDialog({
     title: coreText("st.hook.secret.title"),
@@ -84,7 +84,7 @@ export function hookPage(ctl) {
         }),
         mk(coreText("st.hook.rotate"), "hook-rotate", async () => {
           const secret = await ctl.rotate();
-          if (!ctl.alive() || secret === null) return;
+          if (secret === null) return; // shown even when the route changed meanwhile: the old secret is already invalid and this is the only time the new one exists
           showSecret(secret);
         }),
         mk(coreText("st.hook.remove"), "hook-remove", async () => {
@@ -103,16 +103,10 @@ export function hookPage(ctl) {
 
   function formCard(st, redraw) {
     const panel = secretPanel();
+    if (!panel.closed) return { card: h("section", { class: "card" }, h("p", { class: "notice", "data-testid": "hook-unsupported" }, coreText("st.unsupported"))), mount() {} };
     const url = secretField({ label: coreText("st.hook.url.label"), hint: coreText("st.hook.url.help"), type: "password", name: "hook_url", testid: "hook-url" });
     const err = h("p", { class: "field__error", role: "alert", "data-testid": "hook-url-general" });
     const save = button(coreText("st.hook.set"), { kind: "primary", type: "submit", "data-testid": "hook-set" });
-    const show = button(coreText("st.hook.url.show"), { kind: "ghost", small: true, "data-testid": "hook-url-toggle", "aria-pressed": "false" });
-    show.addEventListener("click", () => {
-      const reveal = url.input.type === "password";
-      url.input.type = reveal ? "text" : "password";
-      show.textContent = reveal ? coreText("st.hook.url.hide") : coreText("st.hook.url.show");
-      show.setAttribute("aria-pressed", reveal ? "true" : "false");
-    });
     const form = h("form", { class: "sf", novalidate: true, autocomplete: "off", "data-testid": "hook-form", onsubmit: async (ev) => {
       ev.preventDefault();
       url.set(""); err.textContent = "";
@@ -131,7 +125,7 @@ export function hookPage(ctl) {
           if (p.fields["/url"]) { url.set(p.fields["/url"]); url.input.focus(); } else err.textContent = p.message;
         }
       });
-    } }, url.wrap, h("div", { class: "sf__row" }, show),
+    } }, url.wrap,
       err, h("div", { class: "sf__actions" }, save));
     panel.root.append(form);
     return { card: h("section", { class: "card", "data-testid": "hook-form-card" }), mount(parent) { panel.attach(parent); } };
