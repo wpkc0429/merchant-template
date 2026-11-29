@@ -283,7 +283,7 @@ test('the password is only sent in the request body: never in a URL, storage, or
 test('password reset: request maps 404 / 501 / 503 to unavailable, 202 to ok, others to reasons', async () => {
   const fx = platform(), t = tab(fx);
   assert.deepEqual(plain(await t.M.requestPasswordReset('a@example.test')), { ok: true });
-  for (const [status, reason] of [[404, 'unavailable'], [501, 'unavailable'], [503, 'unavailable'], [500, 'unavailable'], [429, 'rate_limited'], [422, 'invalid']]) {
+  for (const [status, reason] of [[404, 'unavailable'], [501, 'unavailable'], [503, 'unavailable'], [500, 'offline'], [429, 'rate_limited'], [422, 'invalid']]) {
     fx.resetStatus = status;
     assert.equal((await t.M.requestPasswordReset('a@example.test')).reason, reason, String(status));
   }
@@ -305,7 +305,7 @@ test('password reset: complete signs in (remember=false) when the email is known
   assert.equal((await t2.M.completePasswordReset({ token: 'tok2', password: 'another-new-pw' })).reason, 'invalid_token', 'replay');
   assert.equal((await t2.M.completePasswordReset({ token: 'x', password: 'short' })).reason, 'weak_password');
   assert.equal((await t2.M.completePasswordReset({ token: '', password: 'long-enough-pw' })).reason, 'invalid_token');
-  for (const status of [404, 501, 503]) { fx.confirmStatus = status; assert.equal((await t2.M.completePasswordReset({ token: 'x', password: 'long-enough-pw' })).reason, 'unavailable'); }
+  for (const [status, reason] of [[404, 'unavailable'], [501, 'unavailable'], [503, 'offline'], [502, 'offline']]) { fx.confirmStatus = status; assert.equal((await t2.M.completePasswordReset({ token: 'x', password: 'long-enough-pw' })).reason, reason, String(status)); }
   assert.ok(!fx.log.some((l) => l.url.includes('tok')), 'the token never goes into a URL');
 });
 
@@ -444,4 +444,39 @@ test('a refresh that is still in flight when the customer signs out does not bri
   assert.equal(st.signedIn, false);
   assert.equal(t2.M.status().signedIn, false);
   assert.equal(stored(t2), null, 'the rotated token was not written back');
+});
+
+test('review fixes: a private (sessionStorage) tab ignores another tab\'s logout; a stale refresh answer cannot overwrite or resurrect', async () => {
+  const fx = platform(), local = new Store();
+  const chans = [];
+  class Chan { constructor() { chans.push(this); } postMessage(m) { chans.filter((c) => c !== this).forEach((c) => c.onmessage && c.onmessage({ data: m })); } }
+  const a = tab(fx, { local, channel: Chan });
+  await a.M.login({ email: 'a@example.test', password: 'password1', remember: false });   // A: sessionStorage
+  const b = tab(fx, { local, channel: Chan });
+  await b.M.login({ email: 'a@example.test', password: 'password1', remember: true });
+  await b.M.logout();
+  assert.equal(a.M.status().signedIn, true, 'A keeps its own session');
+  assert.ok(a.session.getItem(KEY()));
+  // a restored session always takes its email from the platform (another tab switched user)
+  fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
+  const c = tab(fx, { local });
+  await c.M.login({ email: 'a@example.test', password: 'password1', remember: true });
+  const d = tab(fx, { local });
+  assert.equal((await d.M.ready()).email, 'a@example.test');
+  const e = tab(fx, { local: new Store() });
+  await e.M.login({ email: 'b@example.test', password: 'password2', remember: true });
+  const f = tab(fx, { local: e.local }); assert.equal((await f.M.ready()).email, 'b@example.test');
+});
+
+test('review fixes: a stuck memory-only session signs out; a payment url must be http(s)', async () => {
+  const fx = platform(), t = tab(fx);
+  await t.M.login({ email: 'a@example.test', password: 'password1', remember: false });
+  t.session.removeItem(KEY());   // the stored token vanished
+  t.sb.localStorage.removeItem(KEY());
+  fx.access.clear();
+  assert.equal((await t.M.listOrders()).reason, 'auth');
+  assert.equal(t.M.status().signedIn, false);
+  const orig = fx.fetch; fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/orders/5/payments') ? Promise.resolve(json(201, { redirect_url: 'javascript:alert(1)' })) : orig(u, i));
+  const t2 = tab(fx); await t2.M.login({ email: 'a@example.test', password: 'password1' });
+  assert.deepEqual(plain(await t2.M.startPayment(5)), { kind: 'failed' });
 });

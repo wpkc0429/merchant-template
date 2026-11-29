@@ -52,12 +52,13 @@
     listeners.slice().forEach(function (fn) { try { fn(s); } catch (e) { /* a listener must not break the session */ } });
   }
 
-  function setSession(a, expiresIn, mail) {
+  function setSession(a, expiresIn, mail, replaceEmail) {
     var was = signedIn + '|' + email;
     access = a;
     accessExp = Date.now() + (typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 900) * 1000;
     signedIn = true;
-    if (typeof mail === 'string' && mail) email = mail;
+    if (replaceEmail) email = typeof mail === 'string' ? mail : '';
+    else if (typeof mail === 'string' && mail) email = mail;
     if (was !== signedIn + '|' + email) notify();
   }
 
@@ -105,14 +106,17 @@
     return apiFetch('/api/v1/shop/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
       if (ep !== epoch) return 'auth';   // the customer signed out (or in again) while this was in flight: drop the answer
       if (r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token) {
-        if (typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
+        // Compare-and-set (we hold the lock): only write the rotated token back if storage still holds the one we used. If another tab
+        // signed out meanwhile (storage empty) the answer is dropped; if it signed in or rotated (a different value) its value wins.
+        var now = readStored();
+        if (!now.value) return 'auth';
+        if (now.value === tok.value && typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
         var a = r.data.access_token, ex = r.data.expires_in;
-        if (email) { setSession(a, ex); return 'ok'; }
-        // A restored session does not know the email yet (tokens do not carry it, and it is not kept in storage): ask the platform once,
-        // so status().email is right before the first screen and checkout can lock it. A failure leaves it empty; loadProfile fills it later.
+        // The email always comes from the platform (tokens do not carry it and it is not kept in storage), so a session restored after another
+        // tab switched user never keeps the previous user's email. A failure leaves it empty; loadProfile fills it later.
         return apiFetch('/api/v1/shop/me', { auth: a }).then(function (m) {
           if (ep !== epoch) return 'auth';
-          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : '');
+          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : '', true);
           return 'ok';
         });
       }
@@ -154,13 +158,20 @@
       return apiFetch(path, o);
     }
     return ensureAccess().then(function (ok) {
-      if (!ok) return { reason: readStored().value ? 'offline' : 'auth' };
+      if (!ok) {
+        if (readStored().value) return { reason: 'offline' };
+        if (signedIn) clearMemory();   // memory-only session whose token is gone: it cannot recover, so do not claim to be signed in
+        return { reason: 'auth' };
+      }
       return call().then(function (r) {
         if (r.status !== 401) return { r: r };
         access = ''; accessExp = 0;
         return refresh().then(function (res) {
-          if (res !== 'ok') return { reason: res === 'offline' ? 'offline' : 'auth' };
-          return call().then(function (r2) { return r2.status === 401 ? { reason: 'auth' } : { r: r2 }; });
+          if (res !== 'ok') { if (res === 'none') clearMemory(); return { reason: res === 'offline' ? 'offline' : 'auth' }; }
+          return call().then(function (r2) {
+            if (r2.status === 401) { clearMemory(); return { reason: 'auth' }; }   // a fresh token is refused too: signed out
+            return { r: r2 };
+          });
         });
       });
     });
@@ -246,7 +257,8 @@
       if (r.status === 0) return { ok: false, reason: 'offline' };
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status === 422 || r.status === 400) return { ok: false, reason: 'invalid' };
-      return { ok: false, reason: 'unavailable' };   // 404, 501, 503 and any other server trouble: the feature is not usable now
+      if (unavailable(r.status)) return { ok: false, reason: 'unavailable' };   // the platform has no reset (or no SMTP): hide the feature
+      return { ok: false, reason: 'offline' };   // any other server trouble is temporary: the design keeps the screen and lets the customer retry
     });
   }
 
@@ -268,7 +280,8 @@
       if (r.status === 422) return { ok: false, reason: 'weak_password' };
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status === 0) return { ok: false, reason: 'offline' };
-      return { ok: false, reason: unavailable(r.status) || r.status >= 500 ? 'unavailable' : 'invalid_token' };
+      if (r.status === 404 || r.status === 501) return { ok: false, reason: 'unavailable' };   // no such endpoint
+      return { ok: false, reason: r.status >= 500 ? 'offline' : 'invalid_token' };   // a temporary 5xx must not burn the one-time link: the design lets the customer retry
     });
   }
 
@@ -351,7 +364,7 @@
     return authed('/api/v1/shop/orders/' + n + '/payments', { method: 'POST' }).then(function (x) {
       var d = !x.reason && x.r.status === 201 && x.r.data;
       if (d && d.redirect_form) return { kind: 'form', form: d.redirect_form };
-      if (d && d.redirect_url) return { kind: 'url', url: d.redirect_url };
+      if (d && typeof d.redirect_url === 'string' && /^https?:\/\//i.test(d.redirect_url)) return { kind: 'url', url: d.redirect_url };
       return { kind: 'failed' };
     });
   }
@@ -374,7 +387,8 @@
     try {
       channel = new root.BroadcastChannel(CHANNEL);
       channel.onmessage = function (e) {
-        if (e && e.data === 'logout') { if (signedIn) clearMemory(); }
+        // only follow a sign-out when this tab has no session of its own left (a sessionStorage session is private to its tab)
+        if (e && e.data === 'logout') { if (signedIn && !readStored().value) clearMemory(); }
         else if (e && e.data === 'login') { if (!signedIn && readStored().value) refresh(); }
       };
     } catch (e) { channel = null; }
