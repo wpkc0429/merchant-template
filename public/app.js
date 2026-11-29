@@ -567,6 +567,7 @@
     if (prevRoute !== state.route) {
       state.auth.password = ''; state.auth.password2 = ''; state.auth.errors = {}; state.auth.error = '';
       if (prevRoute === 'reset') { state.reset.token = ''; state.reset.password = ''; state.reset.password2 = ''; state.reset.error = ''; }
+      if (prevRoute === 'login') state.auth.notice = '';
       if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
     }
     acctRouteEffects();
@@ -695,12 +696,19 @@
   }
 
   function onMemberChange(s) {
-    var was = state.acct.signedIn;
+    var was = state.acct.signedIn, prevEmail = state.acct.email;
     state.acct.signedIn = s.signedIn;
     state.acct.email = s.email;
     if (s.signedIn) state.form.email = s.email;
-    if (!s.signedIn) resetAcctData();
-    if (was !== s.signedIn) acctRouteEffects();
+    if (!s.signedIn) {
+      resetAcctData();
+      // nothing of the previous customer stays prefilled for the next person at this device
+      if (was) { state.form.email = ''; state.auth.email = ''; state.reset.email = ''; }
+    }
+    // another customer signed in from another tab: drop the previous one's cached data and reload the screen
+    var switched = was && s.signedIn && prevEmail && s.email && prevEmail !== s.email;
+    if (switched) resetAcctData();
+    if (was !== s.signedIn || switched) acctRouteEffects();
     render();
   }
 
