@@ -13,7 +13,7 @@ const f = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '
 test('D31 is recorded (newest first) with the owner approval, the secret handling, the one ctx name, the guard rule and what the design layer gets', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[0], 'D32'); assert.equal(ids[1], 'D31'); assert.equal(ids[2], 'D30'); assert.equal(ids[3], 'D29');
+  assert.equal(ids[0], 'D33'); assert.equal(ids[1], 'D32'); assert.equal(ids[2], 'D31'); assert.equal(ids[3], 'D30'); assert.equal(ids[4], 'D29');
   const start = lines.findIndex((l) => l.startsWith('### D31.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
