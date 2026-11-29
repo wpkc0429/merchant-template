@@ -111,11 +111,15 @@
     var list = axisList(skus), sel = cleanSelection(selection);
     var complete = list.every(function (ax) { return sel[ax.key] !== undefined; });
     if (!complete) return { sku: null, complete: false };
+    // the first SKU with this combination; when twins share it, a sellable one wins over a sold-out one
+    var found = null;
     for (var i = 0; i < skus.length; i++) {
       var m = valueMap(skus[i].options);
-      if (list.every(function (ax) { return m[ax.key] === sel[ax.key]; })) return { sku: skus[i], complete: true };
+      if (!list.every(function (ax) { return m[ax.key] === sel[ax.key]; })) continue;
+      if (sellable(skus[i])) return { sku: skus[i], complete: true };
+      if (!found) found = skus[i];
     }
-    return { sku: null, complete: true };
+    return { sku: found, complete: true };
   }
 
   // Position of a SKU in display order (compares axis by axis).

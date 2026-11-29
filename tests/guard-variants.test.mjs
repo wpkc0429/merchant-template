@@ -90,3 +90,19 @@ test('check-layers: the design layer still cannot reach storage or the network t
     assert.equal(layers(d).status, 1, bad);
   }
 });
+
+test('check-layers: variants.js must come after api.js, and no commerce script may be async, deferred or a module', () => {
+  const m = fresh().dir;
+  const orig = read(m, 'public/index.html');
+  const tag = '<script src="commerce/variants.js"></script>\n';
+  write(m, 'public/index.html', orig.replace(/<!-- variants\.js[^>]*-->\n/, '').replace(tag, '').replace('<script src="commerce/api.js"></script>', tag + '<script src="commerce/api.js"></script>'));
+  let r = layers(m); assert.equal(r.status, 1); assert.match(r.out, /before commerce\/api\.js/);
+  for (const attr of ['async', 'defer', 'type="module"']) {
+    write(m, 'public/index.html', orig.replace('<script src="commerce/variants.js">', `<script ${attr} src="commerce/variants.js">`));
+    r = layers(m); assert.equal(r.status, 1, attr); assert.match(r.out, /plain blocking classic script/, attr);
+  }
+  write(m, 'public/index.html', orig.replace('<script src="commerce/cart.js">', '<script async src="commerce/cart.js">'));
+  r = layers(m); assert.equal(r.status, 1); assert.match(r.out, /commerce\/cart\.js must be a plain/);
+  write(m, 'public/index.html', orig.replace('<script src="commerce/variants.js">', '<script type="text/javascript" src="commerce/variants.js">'));
+  r = layers(m); assert.equal(r.status, 0, r.out);
+});

@@ -355,9 +355,12 @@
   // Text of a SKU's / cart line's / order item's `options` object: size first, then the other axes in their order, joined by " / ".
   function optionsText(options) {
     if (!options || typeof options !== 'object') return '';
-    var keys = Object.keys(options).filter(function (k) { return typeof options[k] === 'string' && options[k] !== ''; });
+    var keys = Object.keys(options).filter(function (k) {
+      var v = options[k];
+      return k !== '__proto__' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && String(v).trim() !== '';
+    });
     keys.sort(function (a, b) { return (a === 'size' ? 0 : 1) - (b === 'size' ? 0 : 1); });
-    return keys.map(function (k) { return valueLabel(k, options[k]); }).join(' / ');
+    return keys.map(function (k) { return valueLabel(k, String(options[k])); }).join(' / ');
   }
 
   // The complete choice for a product: what the shopper picked (state.sel) where it is still valid, the default otherwise.

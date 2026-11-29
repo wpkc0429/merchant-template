@@ -239,3 +239,12 @@ test('reconcile saves the refreshed lines (an old cart gains options / variant i
   const saved = JSON.parse(store.get(KEY));
   assert.equal(saved.length, 1); assert.deepEqual(saved[0].options, { size: 'M', color: '紅' }); assert.equal(saved[0].variant, 'M / 紅');
 });
+
+test('addFromOrder: a sku_code that now belongs to ANOTHER product is not a match while the item\'s own product is still in the catalogue', () => {
+  const mine = { id: 21, sku_code: 'OLD', options: {}, price_amount: 100, stock_qty: 9, is_active: true };
+  const other = { id: 31, sku_code: 'REUSED', options: {}, price_amount: 200, stock_qty: 9, is_active: true };
+  const cat = [prod(1, 'A', mine), prod(2, 'B', other)];
+  const { C } = loadCore();
+  const r = plain(C.cart.addFromOrder(ORDER([item({ sku_id: null, sku_code: 'REUSED', product_id: 1 })]), cat));
+  assert.deepEqual(r.skipped.map((x) => x.reason), ['gone']); assert.ok(C.cart.isEmpty());
+});
