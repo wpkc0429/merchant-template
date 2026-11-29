@@ -1200,14 +1200,16 @@ button { cursor: pointer; }
 .m-pdp__body h1 { margin: 12px 0 0; font-size: 28px; font-weight: 500; }
 .m-pdp__price { font-family: var(--f-mono); font-size: 14px; margin-top: 10px; }
 .m-pdp__body .lede { margin: 16px 0 0; font-size: 13.5px; }
-.m-sizes { display: flex; gap: 10px; margin-top: 22px; }
+.m-sizes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.m-opt { margin-top: 22px; }
+.m-opt__cap { font-family: var(--f-mono); font-size: 11px; letter-spacing: .2em; color: var(--muted); }
 .m-size {
-  flex: 1;
+  flex: 1 1 auto;
   border-radius: 100px;
   border: 1px solid var(--line-6);
   background: transparent;
   color: var(--ink);
-  padding: 11px 0;
+  padding: 11px 16px;
   font-family: var(--f-sans);
   font-size: 13px;
 }
@@ -1463,3 +1465,11 @@ button { cursor: pointer; }
 /* Content preview banner (ShopCommerce.content, v0.3.0). The locked core creates #shop-preview-banner when the page was
    opened with ?content_preview=<token> and gives it a baseline inline style; restyle it here (use !important to override). */
 .shop-preview-banner { letter-spacing: .02em; }
+
+/* ---------- Order items (order status screen, v0.6.0): title, option text, quantity, line total ---------- */
+.order-items { margin-top: 20px; border-top: 1px solid var(--line-6); }
+.order-item { display: flex; align-items: baseline; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line-6); font-size: 13.5px; }
+.order-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.order-item__opt { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.order-item__qty { color: var(--muted); white-space: nowrap; }
+.order-item__amt { white-space: nowrap; }

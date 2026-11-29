@@ -44,16 +44,9 @@
 
   /* ---------- Display logic ---------- */
 
-  // The template assumes the variant option key is `size` (S / M / L). Each
-  // size is a literal platform SKU with an absolute price (SKU.options.size +
-  // SKU.price_amount). This list only drives display order and labels;
-  // productSizeKeys()/skuFor() derive what actually exists per-product from
-  // the SKUs the API returns. Any other value of options.size (e.g. "Free",
-  // "XL", "500ml") is still listed, after S/M/L, labelled with the raw value.
-  // See docs/TEMPLATE-NOTES.md, known limitations.
-  var SIZE_ORDER = ['S', 'M', 'L'];
-  var SIZE_LABELS = { S: 'S · 小', M: 'M · 標準', L: 'L · 加大' };
-
+  // Variants (v0.6.0): a product may have any option axes (size, color, volume, ...). ShopCommerce.variants derives the axes and
+  // the SKU from the SKUs the API returns; this file only draws them. Axis names and value texts are the design constants
+  // `optionLabels` in content.js (nothing found there: the raw key / value is shown). Prices on cards use the range of the SKUs.
   var SORTS = CONTENT.sorts;
 
   var TABS = [
@@ -74,7 +67,7 @@
     cartOpen: false,
     fav: [],
     qty: 1,
-    size: 'M',
+    sel: null,   // chosen option values { axisKey: value } for the open product; null = the default choice
     pImg: 0,
     msg: '',
     faq: null,
@@ -342,54 +335,97 @@
 
   function productHref(p) { return p ? '#/product/' + encodeURIComponent(p.slug) : '#/shop'; }
 
-  // Sizes present on a given product, in the S/M/L display order first, derived
-  // from the SKUs the API actually returned (never assumes S/M/L all exist).
-  function productSizeKeys(p) {
-    var present = {};
-    ((p && p.skus) || []).forEach(function (sku) {
-      if (sku.options && sku.options.size) present[sku.options.size] = true;
+  var HAS = Object.prototype.hasOwnProperty;
+  function optionEntry(key) {
+    var L = DEFAULTS.optionLabels;
+    return L && HAS.call(L, key) ? L[key] : null;
+  }
+  // Display name of an axis: optionLabels[key] (a string, or { label, values }); the raw key when there is none.
+  function axisLabel(key) {
+    var e = optionEntry(key);
+    if (typeof e === 'string') return e;
+    return e && typeof e.label === 'string' && e.label ? e.label : key;
+  }
+  // Display text of one value of an axis; the raw value when there is no text for it.
+  function valueLabel(key, value) {
+    var e = optionEntry(key);
+    var vs = e && typeof e === 'object' ? e.values : null;
+    return vs && HAS.call(vs, value) && typeof vs[value] === 'string' ? vs[value] : value;
+  }
+  // Text of a SKU's / cart line's / order item's `options` object: size first, then the other axes in their order, joined by " / ".
+  function optionsText(options) {
+    if (!options || typeof options !== 'object') return '';
+    var keys = Object.keys(options).filter(function (k) { return typeof options[k] === 'string' && options[k] !== ''; });
+    keys.sort(function (a, b) { return (a === 'size' ? 0 : 1) - (b === 'size' ? 0 : 1); });
+    return keys.map(function (k) { return valueLabel(k, options[k]); }).join(' / ');
+  }
+
+  // The complete choice for a product: what the shopper picked (state.sel) where it is still valid, the default otherwise.
+  // A choice that no longer resolves to something buyable falls back to the default (which prefers a sellable SKU).
+  function currentSel(p) {
+    var def = Commerce.variants.defaultSelection(p), chosen = state.sel || {}, sel = {};
+    Commerce.variants.axes(p, {}).forEach(function (ax) {
+      var ok = ax.values.some(function (v) { return v.value === chosen[ax.key]; });
+      sel[ax.key] = ok ? chosen[ax.key] : def[ax.key];
     });
-    var keys = SIZE_ORDER.filter(function (k) { return present[k]; });
-    Object.keys(present).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
-    return keys;
+    var r = Commerce.variants.resolve(p, sel);
+    if (!r.sku || !Commerce.isSkuSellable(r.sku)) return def;
+    return sel;
   }
 
-  function sizeLabel(k) { return SIZE_LABELS[k] || k; }
+  // The SKU the product page currently stands on (may be sold out when everything is).
+  function currentSku(p) { return p ? Commerce.variants.resolve(p, currentSel(p)).sku : null; }
 
-  function skuFor(p, sizeKey) {
-    return find((p && p.skus) || [], function (s) { return s.options && s.options.size === sizeKey; });
+  // Shopper picks value j of axis i. Other axes keep their value when it still has a sellable SKU together with the new one,
+  // otherwise move to their first value that does.
+  function chooseOption(p, i, j) {
+    var sel = currentSel(p), axs = Commerce.variants.axes(p, sel), ax = axs[i];
+    var v = ax && ax.values[j];
+    if (!v || !v.available) return;
+    var next = {};
+    next[ax.key] = v.value;
+    axs.forEach(function (o) {
+      if (o.key === ax.key) return;
+      var here = Commerce.variants.axes(p, next).filter(function (x) { return x.key === o.key; })[0];
+      if (!here) return;
+      var keep = here.values.filter(function (x) { return x.value === sel[o.key] && x.available; })[0];
+      var any = here.values.filter(function (x) { return x.available; })[0];
+      var pick = keep || any;
+      if (pick) next[o.key] = pick.value;
+    });
+    state.sel = next;
   }
 
-  function sizeSellable(p, k) { return Commerce.isSkuSellable(skuFor(p, k)); }
+  // One group of chips per axis (desktop and mobile share it; the classes differ).
+  function optionGroups(p, kind) {
+    var sel = currentSel(p);
+    return Commerce.variants.axes(p, sel).map(function (ax, i) {
+      var chips = ax.values.map(function (v, j) {
+        var on = sel[ax.key] === v.value;
+        return '<button class="' + cls(kind === 'm' ? 'm-size' : 'size-btn', on && 'is-on') + '" ' +
+          'data-act="setOpt" data-a="' + i + '.' + j + '" aria-pressed="' + on + '"' + (v.available ? '' : ' disabled') + '>' +
+          esc(valueLabel(ax.key, v.value)) + (v.available ? '' : ' · 售完') + '</button>';
+      }).join('');
+      return kind === 'm'
+        ? '<div class="m-opt"><div class="m-opt__cap">' + esc(axisLabel(ax.key)) + '</div><div class="m-sizes">' + chips + '</div></div>'
+        : '<div class="pdp__group"><div class="field-cap">' + esc(axisLabel(ax.key)) + '</div><div class="size-row">' + chips + '</div></div>';
+    }).join('');
+  }
 
   function anySellable(p) {
     return ((p && p.skus) || []).some(function (s) { return Commerce.isSkuSellable(s); });
   }
 
-  function firstSellableSize(p) {
-    var keys = productSizeKeys(p);
-    for (var i = 0; i < keys.length; i++) if (sizeSellable(p, keys[i])) return keys[i];
-    return null;
-  }
-
-  // Chosen size, falling back to the first size that exists, then to a size
-  // that can actually be bought (sold-out sizes are disabled in the UI).
-  function pickSize(p) {
-    var keys = productSizeKeys(p);
-    var cand = keys.indexOf(state.size) >= 0 ? state.size : (keys[0] || state.size);
-    if (keys.length && !sizeSellable(p, cand)) return firstSellableSize(p) || cand;
-    return cand;
-  }
-
+  // Lowest price among the buyable SKUs (all SKUs when none is); null when the product has no SKU.
   function cardPrice(p) {
-    var sku = skuFor(p, 'M') || ((p && p.skus && p.skus[0]) || null);
-    return sku ? sku.price_amount : null;
+    return p && p.skus && p.skus.length ? Commerce.variants.priceRange(p).min : null;
   }
 
   function priceOf(p) {
     if (!CONFIG.showPrices) return '—';
     var amt = cardPrice(p);
-    return amt == null ? '—' : money(amt);
+    if (amt == null) return '—';
+    return money(amt) + (Commerce.variants.priceRange(p).varies ? ' 起' : '');
   }
 
   /* ---------- Derived values ---------- */
@@ -419,6 +455,12 @@
 
   // Cart lines are self-contained snapshots owned by the commerce layer
   // (Commerce.cart): rendering the cart never depends on the catalogue.
+  // Lines saved before v0.6.0 have no `options`: their `size` string is a size value.
+  function lineOptions(l) {
+    var t = optionsText(l.options);
+    return t || (l.size ? valueLabel('size', l.size) : '');
+  }
+
   function cartLines() {
     return Commerce.cart.lines().map(function (l) {
       return {
@@ -426,7 +468,7 @@
         name: l.name,
         img: l.img,
         qty: l.qty,
-        meta: sizeLabel(l.size) + ' · ' + money(l.unitPrice),
+        meta: (lineOptions(l) ? lineOptions(l) + ' · ' : '') + money(l.unitPrice),
         lineText: money(l.unitPrice * l.qty)
       };
     });
@@ -480,7 +522,7 @@
     // Opening a product resets its configurator, as in the prototype.
     if (state.route === 'product' && (prevRoute !== 'product' || prevSlug !== state.pslug)) {
       state.qty = 1;
-      state.size = 'M';
+      state.sel = null;
       state.msg = '';
       state.pinfo = null;
       state.pImg = 0;
@@ -509,11 +551,11 @@
 
   // Persistence, merge keys and stock limits are the commerce layer's job.
   // Returns true when the line was added.
-  function addToCart(p, qty, sizeKey, msg) {
-    var r = Commerce.cart.add(p, skuFor(p, sizeKey), sizeKey, qty, msg, thumbOf(p));
+  function addToCart(p, qty, sku, msg) {
+    var r = Commerce.cart.add(p, sku, '', qty, msg, thumbOf(p));
     if (!r.ok) {
-      flash(r.reason === 'sold_out' ? '這個尺寸已售完'
-        : r.reason === 'stock_limit' ? '已達庫存上限' : '這個尺寸目前無法購買');
+      flash(r.reason === 'sold_out' ? '這個選項已售完'
+        : r.reason === 'stock_limit' ? '已達庫存上限' : '這個選項目前無法購買');
       return false;
     }
     flash('已加入購物袋 · ' + p.title);
@@ -738,9 +780,7 @@
     var imgs = productImages(p);
     var thumbs = imgs.length ? imgs : [null];
     var mainImg = imgUrl(thumbs[state.pImg] || thumbs[0], 'large');
-    var sizeKeys = productSizeKeys(p);
-    var activeSize = pickSize(p);
-    var sku = skuFor(p, activeSize);
+    var sku = currentSku(p);
     var u = sku ? sku.price_amount : null;
     var canBuy = !!sku && Commerce.isSkuSellable(sku);
     var related = state.catalog.products.filter(function (x) { return x.id !== p.id; }).slice(0, 3);
@@ -765,18 +805,7 @@
           '<div class="pdp__price">' + esc(CONFIG.showPrices && u != null ? money(u) : '—') + '</div>' +
           '<p class="lede">' + esc(p.description) + '</p>' +
 
-          (sizeKeys.length
-            ? '<div class="pdp__group"><div class="field-cap">SIZE</div>' +
-                '<div class="size-row">' +
-                  sizeKeys.map(function (k) {
-                    return '<button class="' + cls('size-btn', activeSize === k && 'is-on') + '" ' +
-                      'data-act="setSize" data-a="' + esc(k) + '" aria-pressed="' + (activeSize === k) + '"' +
-                      (sizeSellable(p, k) ? '' : ' disabled') + '>' +
-                      esc(sizeLabel(k)) + (sizeSellable(p, k) ? '' : ' · 售完') + '</button>';
-                  }).join('') +
-                '</div>' +
-              '</div>'
-            : '') +
+          optionGroups(p, 'd') +
 
           '<div class="pdp__group--tight" style="margin-top:28px">' +
             '<div class="field-cap">NOTE</div>' +
@@ -1030,6 +1059,22 @@
   var PAY_LABELS = ['未付款', '已付款', '已退款', '部分退款'];
   var FULFILL_LABELS = ['未出貨', '已出貨', '已送達', '已退回'];
 
+  // Items of an order: the platform's permanent snapshot (title, options, quantity, line total). `options` is null on orders
+  // placed before the platform recorded them: no option text is shown for those.
+  function orderItemsHtml(o) {
+    var items = Array.isArray(o.items) ? o.items : [];
+    if (!items.length) return '';
+    return '<div class="order-items">' + items.map(function (it) {
+      var opt = optionsText(it.options);
+      return '<div class="order-item">' +
+        '<div class="order-item__main"><span class="order-item__name">' + esc(it.product_title) + '</span>' +
+          (opt ? '<span class="order-item__opt">' + esc(opt) + '</span>' : '') + '</div>' +
+        '<div class="order-item__qty">× ' + esc(it.quantity) + '</div>' +
+        '<div class="order-item__amt mono">' + esc(money(it.line_total)) + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
   function orderStatusView() {
     var s = state.orderStatus;
     if (s.status !== 'ready') {
@@ -1051,6 +1096,7 @@
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
+        orderItemsHtml(o) +
         '<a class="rule-link" style="margin-top:24px" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
@@ -1145,9 +1191,7 @@
     var p = productBySlug(state.pslug);
     if (!p) return '<div class="m-empty">找不到這項商品，可能已下架。</div>';
 
-    var sizeKeys = productSizeKeys(p);
-    var activeSize = pickSize(p);
-    var sku = skuFor(p, activeSize);
+    var sku = currentSku(p);
     var u = sku ? sku.price_amount : null;
 
     return '<div class="m-pdp__img" style="' + imgCss(largeOf(p)) + '"></div>' +
@@ -1156,16 +1200,7 @@
         '<h1>' + esc(p.title) + '</h1>' +
         '<div class="m-pdp__price">' + esc(CONFIG.showPrices && u != null ? money(u) : '—') + '</div>' +
         '<p class="lede">' + esc(p.description) + '</p>' +
-        (sizeKeys.length
-          ? '<div class="m-sizes">' +
-              sizeKeys.map(function (s) {
-                return '<button class="' + cls('m-size', activeSize === s && 'is-on') + '" ' +
-                  'data-act="setSize" data-a="' + esc(s) + '" aria-pressed="' + (activeSize === s) + '"' +
-                  (sizeSellable(p, s) ? '' : ' disabled') + '>' +
-                  esc(sizeLabel(s)) + (sizeSellable(p, s) ? '' : ' · 售完') + '</button>';
-              }).join('') +
-            '</div>'
-          : '') +
+        optionGroups(p, 'm') +
         '<div class="m-pdp__pad"></div>' +
       '</div>';
   }
@@ -1272,7 +1307,7 @@
 
   function currentCanBuy() {
     var p = productBySlug(state.pslug);
-    return !!p && Commerce.isSkuSellable(skuFor(p, pickSize(p)));
+    return !!p && Commerce.isSkuSellable(currentSku(p));
   }
 
   function mobilePage() {
@@ -1649,7 +1684,12 @@
     pickCat: function () { state.q = ''; render(); },
 
     setSort: function (s) { state.sort = s; render(); },
-    setSize: function (k) { state.size = k; render(); },
+    setOpt: function (ref) {
+      var p = productBySlug(state.pslug), ij = String(ref).split('.');
+      if (!p || ij.length !== 2) return;
+      chooseOption(p, parseInt(ij[0], 10), parseInt(ij[1], 10));
+      render();
+    },
     setPImg: function (i) { state.pImg = parseInt(i, 10) || 0; render(); },
     setShip: function (id) { state.ship = parseInt(id, 10); render(); },
 
@@ -1669,16 +1709,19 @@
     quickAdd: function (slug) {
       var p = productBySlug(slug);
       if (!p) return;
-      var size = firstSellableSize(p);
-      if (!size) { flash('這項商品目前已售完'); return; }
-      addToCart(p, 1, size, '');
+      // A product whose choice is more than a size goes to its page: a silent default colour would be a guess.
+      var axs = Commerce.variants.axes(p, {});
+      if (axs.length > 1 || (axs.length === 1 && axs[0].key !== 'size')) { go(productHref(p)); return; }
+      var sku = Commerce.variants.resolve(p, Commerce.variants.defaultSelection(p)).sku;
+      if (!sku || !Commerce.isSkuSellable(sku)) { flash('這項商品目前已售完'); return; }
+      addToCart(p, 1, sku, '');
       render();
     },
 
     addCurrent: function () {
       var p = productBySlug(state.pslug);
       if (!p) return;
-      var added = addToCart(p, state.qty, pickSize(p), state.msg);
+      var added = addToCart(p, state.qty, currentSku(p), state.msg);
       state.cartOpen = added && state.mode === 'desktop';
       render();
     },

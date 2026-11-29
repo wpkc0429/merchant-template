@@ -283,8 +283,8 @@ for (const f of designFiles) for (const src of readingsOf(f)) {
       const before = src.slice(Math.max(0, m.index - 20), m.index);
       if (/window\.$/.test(before)) continue;                      // the declaration itself
       if (first === undefined) { fail(`${rel(f)}: bare "${a}" (use only documented members)`); continue; }
-      if (first === 'cart' || first === 'checkout' || first === 'content') {
-        const allowed = api[`ShopCommerce.${first}`];
+      if (first === 'cart' || first === 'checkout' || first === 'content' || first === 'variants') {
+        const allowed = api[`ShopCommerce.${first}`] || [];
         if (second === undefined) fail(`${rel(f)}: bare ${a}.${first} (call a documented function)`);
         else if (!allowed.includes(second)) fail(`${rel(f)}: ${a}.${first}.${second} is not in commerce/public-api.json`);
       } else if (!api.ShopCommerce.includes(first)) {
@@ -315,17 +315,19 @@ for (const f of designFiles) for (const src of readingsOf(f)) {
   sandbox.SHOP_CONFIG = { apiBase: 'x', publishableKey: 'k', showPrices: true, featuredCategory: 'f' };
   vm.createContext(sandbox);
   try {
-    for (const n of ['api.js', 'cart.js', 'content-allowlist.js', 'content.js', 'checkout.js']) {
+    for (const n of ['api.js', 'cart.js', 'variants.js', 'content-allowlist.js', 'content.js', 'checkout.js']) {
       vm.runInContext(readFileSync(path.join(PUB, 'commerce', n), 'utf8'), sandbox, { filename: n });
     }
     const C = sandbox.ShopCommerce;
     const pub = (obj) => Object.keys(obj).filter((k) => !k.startsWith('_')).sort();
-    const top = pub(C).filter((k) => k !== 'cart' && k !== 'checkout' && k !== 'content');
+    const top = pub(C).filter((k) => k !== 'cart' && k !== 'checkout' && k !== 'content' && k !== 'variants');
     const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
     if (!same(top, api.ShopCommerce)) fail(`public-api.json ShopCommerce [${api.ShopCommerce}] != exports [${top}]`);
     if (!same(pub(C.cart), api['ShopCommerce.cart'])) fail(`public-api.json cart != exports [${pub(C.cart)}]`);
     if (!same(pub(C.checkout), api['ShopCommerce.checkout'])) fail(`public-api.json checkout != exports [${pub(C.checkout)}]`);
     if (!same(pub(C.content || {}), api['ShopCommerce.content'] || [])) fail(`public-api.json content != exports [${pub(C.content || {})}]`);
+    if (!same(pub(C.variants || {}), api['ShopCommerce.variants'] || [])) fail(`public-api.json variants != exports [${pub(C.variants || {})}]`);
+    if (C.variants && !Object.isFrozen(C.variants)) fail('ShopCommerce.variants must be frozen by checkout.js');
   } catch (e) {
     fail('could not load commerce scripts in the sandbox: ' + e.message);
   }
@@ -440,6 +442,13 @@ function checkCsp(headersText, indexHtml, tpl = true) {
       if (i < 0) { (isTemplate ? fail : (m) => warnings.push(m))(`public/index.html does not load ${s} (v0.3.0 content store, an error in the template and a warning in a merchant repo until its design layer adopts it: load commerce/api.js, cart.js, content-allowlist.js, content.js and checkout.js (checkout.js freezes ShopCommerce, so it comes last), then content.js and app.js)`); continue; }
       if (i < last) fail(`public/index.html loads ${s} out of order (expected: ${order.join(', ')})`);
       last = Math.max(last, i);
+    }
+    // v0.6.0: commerce/variants.js anywhere before commerce/checkout.js (which freezes ShopCommerce). An error in the template; in a merchant repo a
+    // warning until its design layer adopts it, so a sync-core can pass its check before the design layer is updated (cart.js copes without it).
+    {
+      const vi = srcs.indexOf('commerce/variants.js'), ci = srcs.indexOf('commerce/checkout.js');
+      if (vi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/variants.js (v0.6.0 generic variants: add <script src="commerce/variants.js"></script> before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
+      else if (ci >= 0 && vi > ci) fail('public/index.html loads commerce/variants.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
     }
   }
 }

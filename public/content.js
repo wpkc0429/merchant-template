@@ -87,6 +87,17 @@ window.SHOP_CONTENT = {
 
   sorts: ['推薦', '價格低→高', '價格高→低'],
 
+  // Names of the option axes products are sold in and the texts of their values (v0.6.0 generic variants). A design constant
+  // like `sorts`, never platform content. The key is the SKU option key the merchant uses (size, color, ...); the value is either
+  // the axis name as a string, or { label: axis name, values: { <raw value>: <shown text> } }. An axis or value that is not
+  // listed is shown as it is (a key `material` shows "material"), so add the ones your catalogue uses.
+  optionLabels: {
+    size: { label: '尺寸', values: { S: 'S · 小', M: 'M · 標準', L: 'L · 加大' } },
+    color: '顏色',
+    volume: '容量',
+    material: '材質'
+  },
+
   faq: [
     { q: '配送與到貨時間', a: '這裡填寫配送範圍與預計到貨時間。' },
     { q: '退換貨說明', a: '這裡填寫退換貨條件與流程。' },

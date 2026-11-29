@@ -766,7 +766,7 @@ function loadCore(config) {
   };
   sb.window = sb; sb.SHOP_CONFIG = config;
   vm.createContext(sb);
-  for (const n of ['api.js', 'cart.js', 'content-allowlist.js', 'content.js', 'checkout.js']) vm.runInContext(f('public/commerce/' + n), sb, { filename: n });
+  for (const n of ['api.js', 'variants.js', 'cart.js', 'content-allowlist.js', 'content.js', 'checkout.js']) vm.runInContext(f('public/commerce/' + n), sb, { filename: n });
   return sb;
 }
 test('runtime: after the core scripts load, ShopCommerce has no _internal handle and SHOP_CONFIG is frozen (the design layer cannot call apiFetch or repoint the API)', () => {
@@ -775,7 +775,7 @@ test('runtime: after the core scripts load, ShopCommerce has no _internal handle
   const C = sb.ShopCommerce;
   assert.equal(C._internal, undefined);
   assert.ok(!Object.getOwnPropertyNames(C).includes('_internal'));
-  assert.ok(Object.isFrozen(C) && Object.isFrozen(C.cart) && Object.isFrozen(C.checkout));
+  assert.ok(Object.isFrozen(C) && Object.isFrozen(C.cart) && Object.isFrozen(C.checkout) && Object.isFrozen(C.variants));
   assert.ok(Object.isFrozen(sb.SHOP_CONFIG));
   assert.throws(() => { 'use strict'; sb.SHOP_CONFIG.apiBase = 'https://evil.example.test'; }, TypeError);
   assert.equal(typeof C.loadCatalog, 'function');   // the public surface still works (the closures kept what they need)
@@ -786,7 +786,7 @@ test('runtime: after the core scripts load, ShopCommerce has no _internal handle
 test('D20 is recorded (newest first) with the approvals, the mechanism, the scan additions, the analysis and the residual risks', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[7], 'D21'); assert.equal(ids[8], 'D20'); assert.equal(ids[9], 'D19');
+  assert.equal(ids[8], 'D21'); assert.equal(ids[9], 'D20'); assert.equal(ids[10], 'D19');
   const start = lines.findIndex((l) => l.startsWith('### D20.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');

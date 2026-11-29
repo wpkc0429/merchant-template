@@ -30,6 +30,10 @@ Allowed: read `sku.stock_qty` from the product in `state.catalog` and show copy 
 
 Static text: `content.js` (the template already keeps `PINFO`-style product info there), render in both product views, style with tokens. If the merchant wants it per product, it must come from the product `description` or a platform field; do not map slugs to text in the design layer.
 
+## 7b. "We sell colours / volumes too, not only sizes" (variants, v0.6.0)
+
+No core change: the commerce layer already handles any option axes. In `content.js` add the axis to `optionLabels` (`color: '顏色'`, or `{ label: '容量', values: { '500': '500 ml' } }`); `app.js` draws one chooser per axis from `Commerce.variants.axes()` (`optionGroups()` in the template, desktop and mobile), the price and the buy button come from `Commerce.variants.resolve()`, cards show `Commerce.variants.priceRange()`, and the cart, checkout and order screens show the options (`optionsText()`). A design that still reads `sku.options.size` keeps working for size-only products but cannot sell products with other keys: move it to `variants`. Creating such SKUs is not possible in the admin product editor yet (S / M / L only): use `scripts/import-catalog.mjs` or the platform admin.
+
 ## 8. "Reorder or restyle the checkout steps"
 
 Allowed: layout, labels, step order of the presentation, field-level error wording (the commerce layer returns `details[{pointer,message}]`; mapping pointers to field messages is design-layer work). Required: keep `submitLocked()` on every input and button, keep `data-k` on inputs, keep the stale-response check by `submit.key`, keep the order-created-then-payment sequence, keep the no-token message. The checkout is `DESKTOP_ONLY`: edit the desktop tree.

@@ -20,6 +20,7 @@ export const SUITES = [
   ['admin/e2e/design-history.mjs', 77],
   ['admin/e2e/design-review.mjs', 148],
   ['tests/e2e/content-storefront.mjs', 25],
+  ['tests/e2e/variants-storefront.mjs', 31],     // v0.6.0 (D29): generic variants against a fake API, 39 checks when written
   ['tests/e2e/html-scan-differential.mjs', 1],   // D24: the index.html tokenizer against the real browser (prints one ok line; a mismatch exits non-zero)
 ];
 
