@@ -18,9 +18,9 @@ Legend: [Q] taken from a standard (Material token source, HIG page, WCAG); [P] o
 | `--c-success` | (new) `--ok` | #2e7d4f (4.83) | #7fd6a0 (10.72) | yes |
 | `--c-warning` | (new) `--warn` | #8a6a1f (4.83) | #e0bd6a (10.39) | yes |
 | `--c-primary` / `--c-on-primary` | `--brand-primary` | #1c1c1e on #ffffff (17.01) | #f2f2f4 on #121214 (16.74) | button text pair |
-| `--c-outline` | `--line-3` and up | solid #8a8a8e (3.29 on #fafafa) when a 3:1 control border is needed | rgba(242,242,244,.38) | border only |
+| `--c-outline` | `--line-3` and up | solid #8a8a8e (3.29 on #fafafa; the old `--muted-4` value, kept here as the 3:1 outline example) when a 3:1 control border is needed | rgba(242,242,244,.38) | border only |
 
-Ratios in brackets are computed against `--c-surface` of the same scheme (WCAG relative luminance). Values below 4.5:1 are NOT text colours: the default storefront `--muted-3`, `--muted-4`, `--muted-5` (3.12, 3.29, 3.47:1 on #fafafa) are decoration or 3:1 UI only. Dark values are [P] and were checked pair by pair on paper, not on a device. The dark block goes inside `@media (prefers-color-scheme: dark)` on the admin; on the storefront it is defined but kept out of the active stylesheet (or behind an owner-approved switch) until the owner turns storefront dark mode on.
+Ratios in brackets are computed against `--c-surface` of the same scheme (WCAG relative luminance). Values below 4.5:1 are NOT text colours: the default storefront `--muted-3`, `--muted-4`, `--muted-5` were 3.12, 3.29 and 3.47:1 on #fafafa and are now #727277, #707075 and #6f6f74 (4.58, 4.72, 4.79:1; decision D33 update), so they are text colours on #fafafa and white; on #ececee (band, map) they are 4.06, 4.17 and 4.24:1 and are NOT text there. Dark values are [P] and were checked pair by pair on paper, not on a device. The dark block goes inside `@media (prefers-color-scheme: dark)` on the admin; on the storefront it is defined but kept out of the active stylesheet until the owner turns storefront dark mode on (there is no in-page theme switch).
 
 ## Type scale (rem; px at 16 px root) [Q numbers, P selection]
 

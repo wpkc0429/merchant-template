@@ -5,10 +5,10 @@ Use the General rows on every screen, then the screen's own row. A row is machin
 ## General (G1 to G7), every screen, light and (where it exists) dark
 
 - G1 Every tappable element at least 44x44 CSS px (primary actions at least 48 px high); neighbours at least 8 px apart. Needs a browser to measure.
-- G2 Text contrast at least 4.5:1; large text, meaningful icons, input borders and focus rings at least 3:1. Computable from the colour values.
+- G2 Text contrast at least 4.5:1; large text (at least 24 px regular or 18.66 px bold), meaningful icons, input borders and focus rings at least 3:1. Computable from the colour values.
 - G3 Body at least 16 px, any text at least 12 px; no horizontal scroll at 375 px; nothing clipped at 200 % text size.
 - G4 Layout shift at most 0.1: images have width and height or an aspect ratio; the first (LCP) image is not lazy.
-- G5 Chinese paragraphs at most about 40 characters per line (`max-width` at most 40em), line height at least 1.6 (1.7 proposed).
+- G5 Chinese paragraphs at most about 40 characters per line (`max-width` at most 40em), line height 1.7 for body (the SKILL.md rule 12 value).
 - G6 Every control reachable by keyboard with a visible focus ring (3:1 against its neighbour); icon-only buttons have `aria-label`.
 - G7 Under `prefers-reduced-motion: reduce` there is no movement; no single animation longer than 400 ms.
 
