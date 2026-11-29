@@ -11,8 +11,10 @@ The route is a blend: Material 3 structure (named colour roles, state layers, mo
 
 ## MUST (hard rules; a violation is a defect, report it, do not ship it)
 
+Scope: the MUSTs bind what you add or touch. Violations that already exist elsewhere are reported in your table, not rewritten (storefront-design step 3, the smallest change, still applies).
+
 1. **Touch targets.** Every tappable element is at least 44x44 CSS px (visual box plus padding, or an invisible hit area). The primary action of a screen (add to bag, checkout, place order, save, sign in) is at least 48 px high. Dense admin table rows may be 40 px high only if the whole row is the hit area and that area is at least 44 px. Neighbouring targets are at least 8 px apart.
-2. **Contrast (WCAG AA, hard).** Text below 18 px (or below 24 px non-bold) at least 4.5:1 against its real background; large text, icons that carry meaning, input borders and focus rings at least 3:1. Check every text and surface pair you add or touch, for light and, where it exists, dark. Text on photos needs a scrim or a solid plate that makes the pair pass. A colour that is not allowed as text (see the tokens reference) is decoration only. If a merchant accent or brand colour fails, adjust it only along lightness until it passes and say so; never lower the rule.
+2. **Contrast (WCAG AA, hard).** Text that is not large (large = at least 24 px regular or at least 18.66 px bold, the WCAG definition) at least 4.5:1 against its real background; large text, icons that carry meaning, input borders and focus rings at least 3:1. Check every text and surface pair you add or touch, for light and, where it exists, dark. Text on photos needs a scrim or a solid plate that makes the pair pass. A colour that is not allowed as text (see the tokens reference) is decoration only. If a merchant accent or brand colour fails, adjust it only along lightness until it passes and say so; never lower the rule.
 3. **Never colour alone.** Status, selection, error and required are also shown by text, an icon, a shape or a check mark.
 4. **Type.** Body text at least 16 px, nothing readable below 12 px, sizes in `rem` so the page survives 200 % text zoom with no clipped or overlapping content and no horizontal scroll at 375 px width. Take sizes from the scale, not ad hoc values.
 5. **Colours and sizes from tokens.** No hard-coded colour, radius, shadow, duration or spacing in components: use the `:root` variables (storefront `public/styles.css`, admin `admin/design/tokens.css`). A new value means a new token.
@@ -33,6 +35,7 @@ The route is a blend: Material 3 structure (named colour roles, state layers, mo
 
 ## Escalate (say so and stop; do not work around)
 
+- Locked admin CSS that blocks a correct dark mode (`admin/styles.css` hard-codes colours, for example `#fff` at about lines 158 and 198 and badge colours at about lines 102-103): escalate to the owner; never ship half a dark mode.
 - A rule that needs a locked file: a new check or guard, a change to `admin/styles.css`, to core dialogs, to `public/_headers` or `merchant.headers.json`.
 - A request that conflicts with a MUST (for example "make the grey text lighter", "smaller buttons", "remove the focus ring"): explain the rule, offer a passing alternative, and let the owner decide the policy.
 - Fonts or assets from another origin (CSP is human-owned).

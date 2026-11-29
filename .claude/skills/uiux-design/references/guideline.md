@@ -60,7 +60,7 @@ Adding or changing anything under `scripts/` or `admin/scripts/` is a human-revi
 | Browser measurement (extend the real-browser tests / `design-capture`) | medium | measure target boxes, horizontal scroll at 375 px, 200 % zoom clipping, layout shift, per fixed view and colour scheme |
 | Not automatable | n/a | tone of voice, when to confirm, validation timing: stay in the checklist and the review |
 
-First measurement while writing this guideline (computed, not a guard result): in the default storefront palette `--muted-3` (#8e8e93), `--muted-4` (#8a8a8e) and `--muted-5` (#86868b) on `--paper` (#fafafa) are 3.12, 3.29 and 3.47:1, which fail AA as text (they pass as 3:1 UI decoration only). Check where they are used before treating them as text colours. This change does not edit them (the owner decides when to retune the default palette).
+First measurement while writing this guideline (computed, not a guard result): in the default storefront palette `--muted-3` (#8e8e93), `--muted-4` (#8a8a8e) and `--muted-5` (#86868b) on `--paper` (#fafafa) are 3.12, 3.29 and 3.47:1, which failed AA as text. Follow-up (D33 update): retuned to #727277, #707075 and #6f6f74 (4.58, 4.72, 4.79:1 on #fafafa).
 
 ## 6. Limits
 
