@@ -1,4 +1,4 @@
-// Guard tests for ShopCommerce.member (v0.7.0): what scripts/check-layers.mjs enforces about the customer-account surface.
+// Guard tests for ShopCommerce.member (v0.6.0): what scripts/check-layers.mjs enforces about the customer-account surface.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';

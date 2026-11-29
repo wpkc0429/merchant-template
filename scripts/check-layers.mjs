@@ -454,10 +454,10 @@ function checkCsp(headersText, indexHtml, tpl = true) {
       else if (ci >= 0 && vi > ci) fail('public/index.html loads commerce/variants.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
       else if (ai >= 0 && vi < ai) fail('public/index.html loads commerce/variants.js before commerce/api.js (api.js creates ShopCommerce: variants.js must come after it)');
     }
-    // v0.7.0: commerce/member.js after commerce/api.js and before commerce/checkout.js (it holds the customer session and blocks native form submits). Same severity rule as variants.js.
+    // v0.6.0: commerce/member.js after commerce/api.js and before commerce/checkout.js (it holds the customer session and blocks native form submits). Same severity rule as variants.js.
     {
       const mi = srcs.indexOf('commerce/member.js'), ci = srcs.indexOf('commerce/checkout.js'), ai = srcs.indexOf('commerce/api.js');
-      if (mi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/member.js (v0.7.0 customer accounts: add <script src="commerce/member.js"></script> before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
+      if (mi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/member.js (v0.6.0 customer accounts: add <script src="commerce/member.js"></script> before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
       else if (ci >= 0 && mi > ci) fail('public/index.html loads commerce/member.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
       else if (ai >= 0 && mi < ai) fail('public/index.html loads commerce/member.js before commerce/api.js (api.js creates ShopCommerce: member.js must come after it)');
     }

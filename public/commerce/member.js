@@ -1,7 +1,7 @@
 /* ============================================================
    commerce/member.js — LOCKED COMMERCE LAYER (do not edit from design work).
 
-   Customer accounts (v0.7.0, D30). The ONLY place that holds a customer session:
+   Customer accounts (v0.6.0, D30). The ONLY place that holds a customer session:
      * access token: closure memory only, never stored, never returned;
      * refresh token: one-time (the platform rotates it on every refresh), persisted under
        'shopcommerce:member:<shopSuffix>' in localStorage ("remember me") or sessionStorage.

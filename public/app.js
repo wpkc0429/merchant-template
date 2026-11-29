@@ -96,7 +96,7 @@
     catalog: { status: 'idle', products: [], shippingMethods: [], categories: [], featuredSlugs: [], error: '' },
     // Populated by loadOrderStatus() for the #/order-status route.
     orderStatus: { status: 'idle', order: null, error: '' },
-    // Customer account (v0.7.0): the session itself lives in ShopCommerce.member; this is only what the screens show.
+    // Customer account (v0.6.0): the session itself lives in ShopCommerce.member; this is only what the screens show.
     acct: { ready: false, signedIn: false, email: '', profile: null, recent: null, list: null, order: null, points: null },
     auth: { email: '', password: '', password2: '', remember: false, status: 'idle', error: '', errors: {}, notice: '' },
     reset: { email: '', token: '', password: '', password2: '', status: 'idle', error: '', sent: false, unavailable: false },
@@ -582,7 +582,7 @@
   }
 
   /* ============================================================
-     Customer account (v0.7.0). Everything about the session and the account data comes from ShopCommerce.member; this file only draws
+     Customer account (v0.6.0). Everything about the session and the account data comes from ShopCommerce.member; this file only draws
      it. No token, storage key or request is visible here: status() is {signedIn, email}. Passwords exist only in state.auth / state.reset
      while the customer types and are emptied the moment a form is sent; they never enter a URL, a hash or any storage.
      Every string from the platform (email, order and product text, reasons) reaches the page through esc().
@@ -1310,7 +1310,7 @@
     '</div>';
   }
 
-  /* ---------- Customer account screens (v0.7.0). One responsive tree: these routes are DESKTOP_ONLY like checkout. ---------- */
+  /* ---------- Customer account screens (v0.6.0). One responsive tree: these routes are DESKTOP_ONLY like checkout. ---------- */
 
   function authField(scope, label, key, opts) {
     opts = opts || {};
@@ -2245,7 +2245,7 @@
       submitOrder();
     },
 
-    /* ---- customer account (v0.7.0) ---- */
+    /* ---- customer account (v0.6.0) ---- */
 
     doLogin: function () {
       var a = state.auth;

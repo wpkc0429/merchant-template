@@ -27,7 +27,7 @@ A product can have any option axes (`size`, `color`, `volume`, ...): read them o
 
 Rules for a design: render one chooser per axis from `axes()` (desktop and mobile trees both); on a click keep the other axes' choices when they still have a sellable SKU with the new value, else move them to a value that has one (the template's `chooseOption`); price and buy button come from `resolve(...).sku`; pass `''` as `sizeKey`. Order items (`order.items[].options`) can be `null` on old orders: show nothing then. Always `esc()` option text (values are merchant data). Axis names and value texts belong in `content.js` `optionLabels`; show the raw key when there is none.
 
-## `Commerce.member` (v0.7.0, customer accounts; never throws, never returns a token)
+## `Commerce.member` (v0.6.0, customer accounts; never throws, never returns a token)
 
 The session (access token in memory, one-time refresh token in the core's own storage key) belongs to the locked `member.js`; the design only draws screens. `status()` is `{signedIn, email}`.
 

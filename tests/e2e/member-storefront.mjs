@@ -5,7 +5,7 @@
 //
 //   E2E_OUT=<screenshot dir> node tests/e2e/member-storefront.mjs
 //
-// Covers (v0.7.0, D30): register and login by Enter, reload keeps the session (one-time refresh rotated), remember me vs session storage,
+// Covers (v0.6.0, D30): register and login by Enter, reload keeps the session (one-time refresh rotated), remember me vs session storage,
 // two tabs reloading at once, a bare <form> + Enter never putting anything in the URL, logout (cart kept, storage cleared), the route guard and
 // return-after-login, my account / order list / order detail / points, rebuy with a removed item, paying an unpaid order, checkout with the
 // locked account email and the discount estimate, "already have an account" at checkout, forgot password (available and 404 = hidden), the
