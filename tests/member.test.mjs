@@ -1,4 +1,4 @@
-// ShopCommerce.member (v0.7.0, D30): session handling against a fake platform (login, register, one-time refresh rotation, 401 retry,
+// ShopCommerce.member (v0.6.0, D30): session handling against a fake platform (login, register, one-time refresh rotation, 401 retry,
 // remember me, offline, logout, multi-tab races with and without Web Locks, password reset incl. "endpoint missing", account data),
 // the capture-phase submit guard, the signed-in email lock in checkout.placeOrder, and that no token is reachable from the page.
 import { test } from 'node:test';

@@ -24,15 +24,19 @@ test('D31 is recorded (newest first) with the owner approval, the secret handlin
   for (const l of body.split('\n')) assert.ok(l === '' || /^[A-Z0-9*\-|`#>(\[]/.test(l), 'a line starts mid-sentence: ' + l.slice(0, 50));
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /The settings screens \(decision D31/);
   assert.match(f('README.md'), /D31/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.5.1', 'template.json carries the release version: this is an UNRELEASED section');
+  assert.equal(JSON.parse(f('template.json')).version, '0.6.0', 'template.json carries the release version');
 });
 
-test('the changelog has an UNRELEASED v0.8.0 section with exactly the four Design-layer actions of the OpenSpec change', () => {
+test('the v0.6.0 changelog section carries the four Design-layer actions of the OpenSpec change (D31) among the six of the release', async () => {
   const cl = f('docs/CORE-CHANGELOG.md');
-  const i = cl.indexOf('## v0.8.0 (UNRELEASED');
-  assert.ok(i > 0 && i < cl.indexOf('## v0.7.0 (UNRELEASED'), 'v0.8.0 sits above v0.7.0');
-  const section = cl.slice(i, cl.indexOf('\n## v0.7.0 (UNRELEASED'));
-  const actions = section.split('\n').filter((l) => /^Design-layer action:/.test(l));
+  const i = cl.indexOf('## v0.6.0 (2026-11-29)');
+  assert.ok(i > 0 && i < cl.indexOf('## v0.5.1 (2026-11-29)'), 'v0.6.0 sits above v0.5.1');
+  const section = cl.slice(i, cl.indexOf('\n## v0.5.1 (2026-11-29)'));
+  const all = section.split('\n').filter((l) => /^Design-layer action:/.test(l));
+  assert.equal(all.length, 6, 'variants 1, accounts 1, settings 4');
+  const { designActions } = await import('../scripts/sync-core.mjs');
+  assert.equal(designActions({ fromVersion: '0.5.1', toVersion: '0.6.0', changelogText: cl, apiPairs: [] }).length, 6, 'sync-core lists all six');
+  const actions = all.slice(2);
   assert.equal(actions.length, 4);
   assert.match(actions[0], /adjustMemberPoints/); assert.match(actions[0], /member\.points\.adjust/);
   assert.match(actions[1], /settings item/); assert.match(actions[1], /TAB_KEYS/);

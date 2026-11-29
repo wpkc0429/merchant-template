@@ -463,7 +463,7 @@ Your modules are loaded from `/design/`. The page carries an import map (`index.
 - The console shows one 404 for `/deny/lib/canary/target.js` on every load: that is the start-up check, expected.
 - Not isolation: a module can still read the page and call whatever `ctx` gives it. Firefox and Safari are unverified; there the check fails closed (design off) if the map is not enforced.
 
-### The settings screens (decision D31, v0.8.0)
+### The settings screens (decision D31, v0.6.0)
 
 Shop settings (time zone, admin branding), the ECPay credentials and the content publish hook live on three CORE pages: `#/settings` (the home of the area; the editor sees it read only), `#/settings/payments` and `#/settings/publish-hook` (owner only). You do not draw, replace or call them: they are not route ids (an entry for them in `routes.js` is ignored with a warning), their wording has no copy key, and there is deliberately NO `ctx` function for ECPay, hooks or shop settings, so no secret (HashKey, HashIV, the hook URL, the signing secret) ever passes through code you can call. What you can see: one more item `settings` in `ctx.nav.items` (`{key: "settings", icon: "settings", href: "#/settings"}`, listed only for people with `shop.view`; a shell that hard-codes its navigation must add it; the label is the copy key `nav.settings`), one more icon name (`settings`), and the theme tokens, which colour those pages like the rest (the secret fields sit in a closed shadow root styled by the core). Never ask a merchant to paste real ECPay credentials or a hook URL into a chat or a file; they type them on `/settings/payments` themselves.
 

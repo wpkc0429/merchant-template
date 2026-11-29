@@ -57,7 +57,7 @@
     // whether or not the caller still cares about the response.
     placeOrder: function (opts) {
       var f = opts.form;
-      // v0.7.0: a signed-in customer's order always carries the account email (the design layer's form.email is ignored), so it lands in
+      // v0.6.0: a signed-in customer's order always carries the account email (the design layer's form.email is ignored), so it lands in
       // that customer's order list. Still the guest-checkout path (same endpoint, key and order access token).
       var acct = C.member && C.member.status();
       var body = {

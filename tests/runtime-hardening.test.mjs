@@ -24,7 +24,7 @@ test('D18 is recorded (newest first) with the owner approval, the five items, th
   const cl = f('docs/CORE-CHANGELOG.md');
   assert.match(cl, /decision D18/);
   assert.doesNotMatch(cl.replace(/^## v0\.[678]\.0 \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only the open v0.6.0, v0.7.0 and v0.8.0 sections (D29, D30, D31) may say so
-  assert.equal(JSON.parse(f('template.json')).version, '0.5.1', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.6.0', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Runtime hardening \(decision D18/);
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Preview hosts: what the operator sets/);
   assert.match(f('admin/README.md'), /ADMIN_PREVIEW_ORIGINS/);

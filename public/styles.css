@@ -1474,7 +1474,7 @@ button { cursor: pointer; }
 .order-item__qty { color: var(--muted); white-space: nowrap; }
 .order-item__amt { white-space: nowrap; }
 
-/* ---------- Customer account (v0.7.0): login / register / reset forms, my account, order list and detail, points ---------- */
+/* ---------- Customer account (v0.6.0): login / register / reset forms, my account, order list and detail, points ---------- */
 .auth-page { max-width: 520px; }
 .auth-form { margin-top: 18px; display: grid; gap: 22px; }
 .auth-form .fields { display: grid; gap: 22px; }
