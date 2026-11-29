@@ -13,6 +13,12 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.8.0 (UNRELEASED)
+
+First automatic UIUX checks (decision D34 in docs/DECISIONS.md, owner-approved 2026-11-29; human-reviewed core change; no hash manifest touched, `template.json` version unchanged until the maintainer tags). New locked `scripts/check-uiux.mjs` and `scripts/uiux.config.json`, run by a new "UIUX guard" step of the `guards` job: a token contrast check that FAILS when a declared text, large-text or UI colour pair of the storefront or admin tokens is below WCAG AA (4.5:1, 3:1), with a locked allowlist for documented exceptions, and a CSS scan that only WARNS (touch targets under 40 px, font sizes under 12 px, font weight below 400, raw colour literals outside `:root`). The default palette passes; the default design has warnings.
+
+Design-layer action: none for D34 (no ShopCommerce, SHOP_CONFIG, ctx or copy-key change). Note for a merchant with its own palette: after the sync, `node scripts/check-uiux.mjs` fails if a declared pair is below AA; fix the colour along its lightness (the uiux-design skill) before pushing.
+
 ## v0.7.0 (2026-11-29)
 
 Storefront search and the automatic sign-in after a password reset (decision D32 in docs/DECISIONS.md, owner-approved; human-reviewed core change; the hash manifest was re-locked with the documented `node scripts/check-layers.mjs --update` on the branch `core/search-0.9.0`). The follow-up of the storefront customer features (variants, accounts and the admin settings are the releases before it). Needs the platform change `storefront-customer-features` P1 (search parameters on `GET /shop/products` and the `X-Search-Applied` header) and P2 (the reset confirm endpoint answers `200 {"email"}`); both are additive. No new locked file, no new script tag, no `ctx` change, no CSP / `_headers` / `merchant.headers.json` change.

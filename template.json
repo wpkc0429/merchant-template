@@ -34,6 +34,8 @@
     "scripts/import-catalog.mjs",
     "scripts/design-capture.mjs",
     "scripts/check-content-schema.mjs",
+    "scripts/check-uiux.mjs",
+    "scripts/uiux.config.json",
     "scripts/lib/",
     "admin/app.js",
     "admin/index.html",
