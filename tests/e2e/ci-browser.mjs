@@ -10,7 +10,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-// [suite, minimum executed checks] = about 80% of the count when this was written (69, 39, 89, 73, 63, 97, 185, 32): a suite that exits early after a few ok lines fails.
+// [suite, minimum executed checks] = about 80% of the count when this was written (69, 39, 89, 73, 63, 97, 185, 32; the later suites state their own count): a suite that exits early after a few ok lines fails.
 export const SUITES = [
   ['admin/e2e/preview-banner.mjs', 55],
   ['admin/e2e/d12-runtime.mjs', 31],
@@ -23,6 +23,7 @@ export const SUITES = [
   ['tests/e2e/content-storefront.mjs', 25],
   ['tests/e2e/variants-storefront.mjs', 31],     // v0.6.0 (D29): generic variants against a fake API, 39 checks when written
   ['tests/e2e/member-storefront.mjs', 60],       // v0.6.0 (D30): customer accounts against a fake API, 77 checks when written
+  ['tests/e2e/search-storefront.mjs', 70],       // v0.7.0 (D32): storefront search against a fake API, 88 checks when written
   ['tests/e2e/html-scan-differential.mjs', 1],   // D24: the index.html tokenizer against the real browser (prints one ok line; a mismatch exits non-zero)
 ];
 

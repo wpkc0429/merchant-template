@@ -7,7 +7,7 @@ import { TEMPLATE } from './helpers.mjs';
 export function loadCore({ storage = {}, scripts = ['api.js', 'variants.js', 'cart.js', 'member.js', 'content-allowlist.js', 'content.js', 'checkout.js'] } = {}) {
   const store = new Map(Object.entries(storage));
   const sb = {
-    console, setTimeout, clearTimeout, URL, JSON, Promise, Date, Math, Object, Array, String, Number, RegExp, encodeURIComponent,
+    console, setTimeout, clearTimeout, URL, URLSearchParams, JSON, Promise, Date, Math, Object, Array, String, Number, RegExp, encodeURIComponent,
     fetch: () => Promise.reject(new Error('no network')),
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },

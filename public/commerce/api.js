@@ -36,7 +36,9 @@
     }).then(function (res) {
       // 304 and other bodiless answers have no JSON: data stays null. `etag` lets the content loader revalidate.
       return res.json().catch(function () { return null; }).then(function (data) {
-        return { status: res.status, data: data, etag: res.headers && res.headers.get ? res.headers.get('ETag') : null };
+        // `searchApplied`: the platform's confirmation that it used the search parameters (see searchProducts).
+        var applied = res.headers && res.headers.get ? res.headers.get('X-Search-Applied') : null;
+        return { status: res.status, data: data, etag: res.headers && res.headers.get ? res.headers.get('ETag') : null, searchApplied: applied === '1' };
       });
     }).catch(function () {
       return { status: 0, data: null };
@@ -135,6 +137,95 @@
         ok: true, products: pr.products, shippingMethods: sr.data.shipping_methods,
         categories: cats, featuredSlugs: featured, error: ''
       };
+    });
+  };
+
+  /* ---------- server-side search (v0.7.0) ---------- */
+
+  var SORTS = { 'default': 1, newest: 1, price_asc: 1, price_desc: 1 };
+  var searchSeq = 0;   // the latest searchProducts call; an older answer is dropped (reason 'superseded')
+
+  function runeLen(s) { return Array.from(s).length; }
+  function clipRunes(s, n) { return Array.from(s).slice(0, n).join(''); }
+  // A non-negative whole number in the smallest currency unit; undefined when absent; NaN when it is not one.
+  function priceArg(v) {
+    if (v === undefined || v === null || v === '') return undefined;
+    if (typeof v === 'string' && !/^\d{1,15}$/.test(v)) return NaN;
+    var n = typeof v === 'string' ? Number(v) : v;
+    return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : NaN;
+  }
+  function wholeArg(v, dflt, max) {
+    if (v === undefined || v === null || v === '') return dflt;
+    var n = typeof v === 'string' && /^\d{1,9}$/.test(v) ? Number(v) : v;
+    return typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= max ? n : NaN;
+  }
+
+  // opts: { q?, category?, sort?, inStock?, minPrice?, maxPrice?, options?: {key: value, ...}, page?, pageSize? }.
+  // Resolves to {ok:true, products, total, page, pageSize} or {ok:false, reason, error}; reason is one of
+  //   'superseded'  a newer searchProducts call was made meanwhile: ignore this answer;
+  //   'invalid'     the arguments (or the platform, 422) were refused; nothing is wrong with the shop;
+  //   'unsupported' the platform did not confirm it applied the search (no X-Search-Applied header: an older platform
+  //                 answers with the whole unfiltered list): the list is NOT returned, so it can never be shown as a result;
+  //   'offline'     no network / timeout;  'api' any other platform trouble.
+  // Every value is encoded with URLSearchParams; nothing is ever placed in the path.
+  C.searchProducts = function (opts) {
+    var mine = ++searchSeq;   // even a call that fails validation makes the older ones stale
+    opts = opts && typeof opts === 'object' ? opts : {};
+    function fail(reason, error) { return Promise.resolve({ ok: false, reason: reason, error: error || '' }); }
+    var qs = new URLSearchParams(), needsHeader = false;
+
+    if (opts.q !== undefined && opts.q !== null && typeof opts.q !== 'string') return fail('invalid', 'q must be a string');
+    // Control characters (a NUL makes the database refuse the query) become spaces; the platform allows 100 characters.
+    var q = clipRunes(String(opts.q || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim(), 100);
+    if (q) { qs.set('q', q); needsHeader = true; }
+
+    if (opts.category !== undefined && opts.category !== null && opts.category !== '') {
+      if (typeof opts.category !== 'string' || opts.category.length > 200) return fail('invalid', 'category must be a slug');
+      qs.set('category', opts.category);
+    }
+
+    if (opts.sort !== undefined && opts.sort !== null && opts.sort !== '') {
+      if (typeof opts.sort !== 'string' || !Object.prototype.hasOwnProperty.call(SORTS, opts.sort)) return fail('invalid', 'unknown sort');
+      if (opts.sort !== 'default') { qs.set('sort', opts.sort); needsHeader = true; }
+    }
+
+    if (opts.inStock !== undefined && opts.inStock !== null && typeof opts.inStock !== 'boolean') return fail('invalid', 'inStock must be a boolean');
+    if (opts.inStock === true) { qs.set('in_stock', 'true'); needsHeader = true; }
+
+    var minP = priceArg(opts.minPrice), maxP = priceArg(opts.maxPrice);
+    if (minP !== minP || maxP !== maxP) return fail('invalid', 'a price must be a non-negative whole number');
+    if (minP !== undefined && maxP !== undefined && minP > maxP) return fail('invalid', 'minPrice is above maxPrice');
+    if (minP !== undefined) { qs.set('min_price', String(minP)); needsHeader = true; }
+    if (maxP !== undefined) { qs.set('max_price', String(maxP)); needsHeader = true; }
+
+    if (opts.options !== undefined && opts.options !== null) {
+      if (typeof opts.options !== 'object' || Array.isArray(opts.options)) return fail('invalid', 'options must be an object of key: value');
+      var keys = Object.keys(opts.options).filter(function (k) { var x = opts.options[k]; return x !== undefined && x !== null && x !== ''; });
+      if (keys.length > 4) return fail('invalid', 'at most 4 option filters');
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i], v = opts.options[k];
+        if (typeof v === 'number' && Number.isFinite(v)) v = String(v);
+        if (typeof v !== 'string' || !k || !v || k.indexOf(':') >= 0 || runeLen(k) > 40 || runeLen(v) > 40) return fail('invalid', 'bad option filter');
+        qs.append('option', k + ':' + v);
+        needsHeader = true;
+      }
+    }
+
+    var page = wholeArg(opts.page, 1, 1000000), size = wholeArg(opts.pageSize, 24, 100);
+    if (page !== page || size !== size) return fail('invalid', 'page and pageSize must be whole numbers (pageSize up to 100)');
+    qs.set('page', String(page)); qs.set('page_size', String(size));
+
+    return apiFetch('/api/v1/shop/products?' + qs.toString()).then(function (r) {
+      if (mine !== searchSeq) return { ok: false, reason: 'superseded', error: '' };
+      if (r.status === 422) return { ok: false, reason: 'invalid', error: '' };
+      if (r.status === 0) return { ok: false, reason: 'offline', error: describeApiError(r) };
+      if (r.status !== 200 || !r.data || !Array.isArray(r.data.products)) return { ok: false, reason: 'api', error: describeApiError(r) };
+      // An older platform ignores the parameters it does not know and answers with the whole list: never present that as a result.
+      if (needsHeader && !r.searchApplied) return { ok: false, reason: 'unsupported', error: '' };
+      var products = r.data.products.filter(function (p) { return p && typeof p === 'object' && !Array.isArray(p); });
+      noteImageOrigins(products);
+      var total = typeof r.data.total === 'number' && r.data.total >= 0 ? r.data.total : products.length;
+      return { ok: true, products: products, total: total, page: page, pageSize: size };
     });
   };
 

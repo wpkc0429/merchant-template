@@ -244,18 +244,6 @@ button { cursor: pointer; }
   padding-bottom: 2px;
 }
 
-.search-bar {
-  border-top: 1px solid var(--line);
-  background: var(--paper);
-}
-.search-bar__inner {
-  max-width: var(--shell);
-  margin: 0 auto;
-  padding: 22px var(--gutter);
-  display: flex;
-  gap: 16px;
-  align-items: center;
-}
 .search-input {
   flex: 1;
   border: none;
@@ -266,13 +254,6 @@ button { cursor: pointer; }
   outline: none;
   color: var(--ink);
 }
-.search-hint {
-  font-family: var(--f-mono);
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
 /* ---------- 7. Home — hero ---------- */
 
 .hero {
@@ -1507,3 +1488,32 @@ button { cursor: pointer; }
   .auth-page, .simple-page .account-card { max-width: 100%; }
   .header-meta { gap: 14px; flex-wrap: wrap; }
 }
+
+/* ---------- Search page (v0.7.0) ---------- */
+.search-form { display: flex; gap: 16px; align-items: center; margin: 6px 0 26px; }
+.search-form .search-input { min-width: 0; }
+.search-go { flex: none; padding: 12px 28px; }
+.sf { display: grid; gap: 20px; padding-bottom: 26px; }
+.sf-group { min-width: 0; }
+.sf-group .field-cap { margin-bottom: 10px; }
+.sf-price { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sf-price .field-input { width: 120px; margin-top: 0; }
+.sf-apply { padding: 10px 22px; }
+.search-note { border-left: 2px solid var(--accent); padding: 10px 14px; margin: 10px 0 20px; font-family: var(--f-sans); font-size: 12.5px; line-height: 1.7; color: var(--ink-soft); }
+.search-pager { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 30px; }
+.search-pager .rule-link { background: none; border-width: 0 0 1px; color: inherit; }
+.search-pager__n { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); }
+.empty-state .rule-link, .m-empty .rule-link { background: none; border-width: 0 0 1px; color: inherit; }
+.sf-group > .rule-link { background: none; border-width: 0 0 1px; color: inherit; }
+.m-search { padding: 4px 20px 30px; }
+.m-search .search-form { margin: 0 0 14px; gap: 10px; }
+.m-search .search-input { font-size: 17px; }
+.m-search .search-go { padding: 10px 16px; }
+.m-search__toggle { border: 1px solid var(--line-5); background: transparent; color: var(--ink-soft); border-radius: 100px; padding: 9px 18px; font-family: var(--f-sans); font-size: 13px; margin-bottom: 14px; }
+.sf--m { padding-bottom: 14px; }
+.m-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.m-search .m-grid--shop { padding: 12px 0 20px; }
+.m-search .m-count { padding: 0 0 6px; }
+.app-actions { display: flex; gap: 8px; flex: none; }
+.app-search { width: 44px; height: 44px; border-radius: 50%; background: rgba(28, 28, 30, .06); display: flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+.app-header__brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
