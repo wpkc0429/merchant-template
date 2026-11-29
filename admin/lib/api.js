@@ -75,17 +75,19 @@ function reloadForAccess() {
 }
 
 async function accessAwareFetch(url, init) {
+  // A page reload for a lost Access session is allowed for reads and for the auth calls; a DATA write whose answer is lost (or replaced by an edge error page) must reach the caller.
+  const mayReload = !init || !init.method || /^(GET|HEAD)$/i.test(init.method) || String(url).includes("/admin/auth/");
   let res;
   try {
     res = await fetch(url, init);
   } catch (e) {
     // A cross-domain redirect to the Cloudflare Access login surfaces as TypeError.
     // Only a READ may reload the page for a lost Access session: a write whose answer is lost must reach the caller (it may have been applied; core/actions.js adjustMemberPoints re-reads the balance).
-    if (!init || !init.method || /^(GET|HEAD)$/i.test(init.method)) { if (reloadForAccess()) return new Promise(() => {}); }
+    if (mayReload && reloadForAccess()) return new Promise(() => {});
     throw e;
   }
   const type = res.headers.get("content-type") || "";
-  if (COOKIE_MODE && res.status !== 204 && type.includes("text/html") && reloadForAccess()) return new Promise(() => {});
+  if (COOKIE_MODE && res.status !== 204 && type.includes("text/html") && mayReload && reloadForAccess()) return new Promise(() => {});
   return res;
 }
 
