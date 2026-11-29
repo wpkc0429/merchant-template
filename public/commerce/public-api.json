@@ -13,6 +13,13 @@
   "ShopCommerce.variants": [
     "axes", "resolve", "defaultSelection", "label", "priceRange"
   ],
+  "ShopCommerce.member": [
+    "ready", "status", "onChange",
+    "register", "login", "logout",
+    "requestPasswordReset", "completePasswordReset",
+    "loadProfile", "loadPointHistory",
+    "listOrders", "loadOrder", "loadOrderShipments", "startPayment"
+  ],
   "ShopCommerce.checkout": [
     "newKey", "getOrderToken", "placeOrder",
     "startPayment", "redirectToPayment", "loadOrderStatus"

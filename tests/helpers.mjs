@@ -58,7 +58,7 @@ export function makeTemplateCopy(version, mutate = () => {}, { tag = true, dirty
   write(dir, 'template.json', JSON.stringify(tj, null, 2) + '\n');
   // The stand-in models a hypothetical NEXT release: an in-progress section (## vX.Y.Z (UNRELEASED ...)), if the changelog has one, is not part of it
   // (its Design-layer action lines would block every fixture sync until acknowledged).
-  write(dir, 'docs/CORE-CHANGELOG.md', read(dir, 'docs/CORE-CHANGELOG.md').replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[\s\S]*?(?=^## v\d)/m, ''));
+  write(dir, 'docs/CORE-CHANGELOG.md', read(dir, 'docs/CORE-CHANGELOG.md').replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[\s\S]*?(?=^## v\d)/gm, ''));
   mutate(dir);
   const a = node(['scripts/check-layers.mjs', '--update', '--allow-placeholders'], dir);
   const b = node(['scripts/check-design.mjs', '--update'], path.join(dir, 'admin'));

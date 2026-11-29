@@ -27,6 +27,25 @@ A product can have any option axes (`size`, `color`, `volume`, ...): read them o
 
 Rules for a design: render one chooser per axis from `axes()` (desktop and mobile trees both); on a click keep the other axes' choices when they still have a sellable SKU with the new value, else move them to a value that has one (the template's `chooseOption`); price and buy button come from `resolve(...).sku`; pass `''` as `sizeKey`. Order items (`order.items[].options`) can be `null` on old orders: show nothing then. Always `esc()` option text (values are merchant data). Axis names and value texts belong in `content.js` `optionLabels`; show the raw key when there is none.
 
+## `Commerce.member` (v0.7.0, customer accounts; never throws, never returns a token)
+
+The session (access token in memory, one-time refresh token in the core's own storage key) belongs to the locked `member.js`; the design only draws screens. `status()` is `{signedIn, email}`.
+
+| Function | Returns |
+|---|---|
+| `ready()` / `status()` / `onChange(fn)` | `Promise<{signedIn,email}>` (settles after the startup refresh; offline keeps the session) / snapshot / `unsubscribe()` (sign-in, sign-out, another tab, expired session) |
+| `register({email,password,remember?})` | `{ok:true}` or `{ok:false, reason:'invalid'|'failed'|'rate_limited'|'offline'|'disabled', details:[{pointer,message}]}` (`failed` is deliberately unexplained; registering with an email used for guest orders claims them) |
+| `login({email,password,remember?})` | `{ok:true}` or `{ok:false, reason:'bad_credentials'|'rate_limited'|'offline'|'disabled'}`; `remember` true = localStorage, else sessionStorage (closing the tab signs out) |
+| `logout()` | `{ok:true}`; always clears locally, keeps the cart |
+| `requestPasswordReset(email)` | `{ok:true}` (for any email) or `{ok:false, reason:'invalid'|'rate_limited'|'offline'|'unavailable'}`; `unavailable` (platform 404/501/503) = hide the forgot-password entry |
+| `completePasswordReset({token,password,email?})` | `{ok:true}` or `{ok:false, reason:'invalid_token'|'weak_password'|'rate_limited'|'offline'|'unavailable'}`; signs in (remember=false) when the answer or `email` gives the address |
+| `loadProfile()` | `{ok:true, profile:{email,points,level:{name,discountPercent,minPoints}|null}}` or `{ok:false, reason:'auth'|'offline'|'api', error}` |
+| `loadPointHistory({page?,pageSize?})`, `listOrders({page?,pageSize?})` | `{ok:true, transactions|orders:[platform shape], page, pageSize, total}` or `{ok:false,...}` |
+| `loadOrder(id)`, `loadOrderShipments(id)` | `{ok:true, order|shipments}` or `{ok:false, reason:'not_found'|'auth'|'offline'|'api'}` |
+| `startPayment(orderId)` | `{kind:'form',form}|{kind:'url',url}|{kind:'failed'}`, handed to `checkout.redirectToPayment` |
+
+Rules for a design: handle forms with a delegated `submit` listener (`data-submit`), empty the password from your state when you send it, never put anything secret in a URL, pre-fill and lock the email field when `status().signedIn` (`checkout.placeOrder` replaces `form.email` with the account email anyway), show amounts as the platform gives them (`total_amount`, `discount_amount`, `shipping_fee`), degrade gracefully on unknown `fulfillment_status`, point `kind` values and `options: null`, `esc()` every platform string, and say points are 1 per 100 of the paid product amount (shipping excluded), never "verified email" and never that points can be redeemed (there is no redemption).
+
 ## `Commerce.cart`
 
 `lines()` (array of `{key, skuId, productId, slug, name, img, size, options, variant, unitPrice, qty, msg, max}`; a snapshot taken when added; `options` is `{axisKey: string}` and `variant` its label such as `M / 紅`, both missing on lines saved before v0.6.0, `size` is kept and equals `variant`: render `l.options` when it is there and fall back to `l.size`) · `count()` · `subtotal()` · `isEmpty()` · `add(product, sku, sizeKey, qty, msg, img)` (`sizeKey` is optional: pass `''`; the line's variant is built from the SKU's own options) returns `{ok:true}` or `{ok:false, reason:'sold_out'|'stock_limit'|'no_sku'}` · `inc(key)` · `dec(key)` · `remove(key)` · `clear()` · `reconcile(products)` returns `{removed, soldOut}` (call after every catalogue load) · `addFromOrder(order, products)` re-buys a platform order's items at today's price and stock: `{added, skipped:[{title,label,reason:'gone'|'sold_out'|'stock_limit'}], priceChanged:[{title,from,to}]}`.
@@ -71,4 +90,4 @@ Product: `id, slug, title, subtitle, description, images[{id, alt, position, wid
 
 ## What is NOT available (so requests needing it escalate)
 
-Customer login/registration, points, tiers, order history, saving favourites beyond the page session, coupons, any other endpoint, analytics or tracking scripts, reading or writing storage, any `fetch`. Adding one means a new function in `public/commerce/` and `public-api.json`, reviewed by a human, then `node scripts/check-layers.mjs --update`.
+Cancelling an order, editing the profile / phone / addresses, changing a password while signed in, email verification, third-party login, redeeming points, saving favourites beyond the page session, coupons, any other endpoint, analytics or tracking scripts, reading or writing storage, any `fetch`. Adding one means a new function in `public/commerce/` and `public-api.json`, reviewed by a human, then `node scripts/check-layers.mjs --update`.

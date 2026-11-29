@@ -1,0 +1,409 @@
+/* ============================================================
+   commerce/member.js — LOCKED COMMERCE LAYER (do not edit from design work).
+
+   Customer accounts (v0.7.0, D30). The ONLY place that holds a customer session:
+     * access token: closure memory only, never stored, never returned;
+     * refresh token: one-time (the platform rotates it on every refresh), persisted under
+       'shopcommerce:member:<shopSuffix>' in localStorage ("remember me") or sessionStorage.
+   Nothing here returns, logs, broadcasts or exposes a token; status() is {signedIn, email}.
+   Passwords are only forwarded to the platform: never stored, never logged, never put in a URL.
+   A capture-phase 'submit' guard on document stops every native form submit (Enter in a password
+   field would otherwise navigate to ?password=... under 'form-action self'); the design layer
+   handles forms through its own delegated 'submit' listener. Core-built payment forms use
+   form.submit(), which fires no submit event.
+   Multi-tab: the one-time refresh token is rotated under a Web Lock (fallback without Web Locks:
+   re-read storage before the call and once more after a 401); other tabs follow through the
+   'storage' event and a BroadcastChannel that carries only the words "login" / "logout".
+   Loaded before commerce/checkout.js (which freezes ShopCommerce and removes C._internal).
+   ============================================================ */
+(function (root) {
+  'use strict';
+  var C = root.ShopCommerce;
+  var apiFetch = C._internal.apiFetch;
+  var CONFIG = C._internal.config;
+
+  // FNV-1a over the publishable key (same suffix as the cart; not a secret).
+  function shopSuffix() {
+    var s = String(CONFIG.publishableKey || ''), h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return h.toString(36);
+  }
+  var SUFFIX = shopSuffix();
+  var KEY = 'shopcommerce:member:' + SUFFIX;
+  var LOCK = 'shopcommerce-member-refresh:' + SUFFIX;
+  var CHANNEL = 'shopcommerce-member:' + SUFFIX;
+  var SKEW_MS = 30000;   // refresh this long before the access token expires
+
+  /* ---------- session (closure only) ---------- */
+
+  var access = '';          // access token (memory only)
+  var accessExp = 0;
+  var email = '';
+  var signedIn = false;
+  var listeners = [];
+  var inflight = null;      // the one refresh running in this tab
+  var epoch = 0;            // bumped on every sign-in and sign-out: a refresh that started before it must not resurrect or overwrite a session
+  var channel = null;
+
+  function status() { return { signedIn: signedIn, email: email }; }
+
+  function notify() {
+    var s = status();
+    listeners.slice().forEach(function (fn) { try { fn(s); } catch (e) { /* a listener must not break the session */ } });
+  }
+
+  function setSession(a, expiresIn, mail) {
+    var was = signedIn + '|' + email;
+    access = a;
+    accessExp = Date.now() + (typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 900) * 1000;
+    signedIn = true;
+    if (typeof mail === 'string' && mail) email = mail;
+    if (was !== signedIn + '|' + email) notify();
+  }
+
+  function clearMemory() {
+    var was = signedIn;
+    epoch++;
+    access = ''; accessExp = 0; email = ''; signedIn = false;
+    if (was) notify();
+  }
+
+  /* ---------- refresh token storage ---------- */
+
+  function readStored() {
+    var stores = ['localStorage', 'sessionStorage'];
+    for (var i = 0; i < stores.length; i++) {
+      try {
+        var st = root[stores[i]], v = st && st.getItem(KEY);
+        if (typeof v === 'string' && v) return { value: v, kind: stores[i] };
+      } catch (e) { /* storage unavailable */ }
+    }
+    return { value: '', kind: '' };
+  }
+  function writeStored(value, kind) {
+    var other = kind === 'localStorage' ? 'sessionStorage' : 'localStorage';
+    try { root[other].removeItem(KEY); } catch (e) { /* none */ }
+    try { root[kind].setItem(KEY, value); } catch (e) { /* full or blocked: the session lives in memory only */ }
+  }
+  function clearStored() {
+    try { root.localStorage.removeItem(KEY); } catch (e) { /* none */ }
+    try { root.sessionStorage.removeItem(KEY); } catch (e) { /* none */ }
+  }
+
+  function tell(msg) { try { if (channel) channel.postMessage(msg); } catch (e) { /* none */ } }
+
+  /* ---------- refresh ---------- */
+
+  function hasLocks() {
+    return !!(root.navigator && root.navigator.locks && typeof root.navigator.locks.request === 'function');
+  }
+
+  // One refresh attempt for the stored token. -> 'ok' | 'none' | 'auth' | 'offline'
+  function refreshOnce(allowRetry) {
+    var tok = readStored(), ep = epoch;
+    if (!tok.value) return Promise.resolve('none');
+    return apiFetch('/api/v1/shop/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
+      if (ep !== epoch) return 'auth';   // the customer signed out (or in again) while this was in flight: drop the answer
+      if (r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token) {
+        if (typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
+        var a = r.data.access_token, ex = r.data.expires_in;
+        if (email) { setSession(a, ex); return 'ok'; }
+        // A restored session does not know the email yet (tokens do not carry it, and it is not kept in storage): ask the platform once,
+        // so status().email is right before the first screen and checkout can lock it. A failure leaves it empty; loadProfile fills it later.
+        return apiFetch('/api/v1/shop/me', { auth: a }).then(function (m) {
+          if (ep !== epoch) return 'auth';
+          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : '');
+          return 'ok';
+        });
+      }
+      if (r.status === 401 || r.status === 400) {
+        // Another tab may have rotated the token between our read and the call: if storage now holds a different value, use it once.
+        var again = readStored();
+        if (allowRetry && again.value && again.value !== tok.value) return refreshOnce(false);
+        if (again.value === tok.value || !again.value) { clearStored(); clearMemory(); tell('logout'); }
+        return 'auth';
+      }
+      return 'offline';   // network failure, timeout, 429, 5xx: keep the token, try again later
+    });
+  }
+
+  function refresh() {
+    if (inflight) return inflight;
+    var run = function () { return refreshOnce(true); };
+    var p = hasLocks() ? root.navigator.locks.request(LOCK, run) : run();
+    inflight = Promise.resolve(p).catch(function () { return 'offline'; }).then(function (res) {
+      inflight = null;
+      return res;
+    });
+    return inflight;
+  }
+
+  function accessValid() { return !!access && Date.now() < accessExp - SKEW_MS; }
+
+  // -> Promise<boolean> (is there a usable access token now)
+  function ensureAccess() {
+    if (accessValid()) return Promise.resolve(true);
+    return refresh().then(function (res) { return res === 'ok'; });
+  }
+
+  // Authenticated request: refreshes first when needed, retries once on 401. -> { r } | { reason:'auth'|'offline' }
+  function authed(path, opts) {
+    opts = opts || {};
+    function call() {
+      var o = { method: opts.method, body: opts.body, auth: access };
+      return apiFetch(path, o);
+    }
+    return ensureAccess().then(function (ok) {
+      if (!ok) return { reason: readStored().value ? 'offline' : 'auth' };
+      return call().then(function (r) {
+        if (r.status !== 401) return { r: r };
+        access = ''; accessExp = 0;
+        return refresh().then(function (res) {
+          if (res !== 'ok') return { reason: res === 'offline' ? 'offline' : 'auth' };
+          return call().then(function (r2) { return r2.status === 401 ? { reason: 'auth' } : { r: r2 }; });
+        });
+      });
+    });
+  }
+
+  function fail(x) {   // x from authed() -> { ok:false, reason, error }
+    if (x.reason) return { ok: false, reason: x.reason, error: x.reason === 'offline' ? C.describeApiError({ status: 0 }) : '' };
+    if (x.r.status === 0) return { ok: false, reason: 'offline', error: C.describeApiError(x.r) };
+    return { ok: false, reason: 'api', error: C.describeApiError(x.r) };
+  }
+
+  /* ---------- sign in / up ---------- */
+
+  function str(v) { return typeof v === 'string' ? v : ''; }
+
+  function adopt(r, mail, remember) {
+    epoch++;
+    writeStored(r.data.refresh_token, remember ? 'localStorage' : 'sessionStorage');
+    // The token response carries no email: ask the platform (falls back to what was typed).
+    setSession(r.data.access_token, r.data.expires_in, mail);
+    return apiFetch('/api/v1/shop/me', { auth: access }).then(function (m) {
+      var e = m.status === 200 && m.data && typeof m.data.email === 'string' && m.data.email ? m.data.email : mail;
+      email = e;
+      notify();
+      tell('login');
+      return { ok: true };
+    });
+  }
+
+  function validTokenResponse(r) {
+    return r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token &&
+      typeof r.data.refresh_token === 'string' && r.data.refresh_token;
+  }
+
+  function login(o) {
+    o = o || {};
+    var mail = str(o.email).trim(), pw = str(o.password);
+    if (!mail || !pw) return Promise.resolve({ ok: false, reason: 'bad_credentials' });
+    return apiFetch('/api/v1/shop/auth/login', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
+      if (validTokenResponse(r)) return adopt(r, mail, o.remember === true);
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status === 0) return { ok: false, reason: 'offline' };
+      if (r.status === 503 || r.status === 404) return { ok: false, reason: 'disabled' };
+      if (r.status >= 500) return { ok: false, reason: 'offline' };
+      return { ok: false, reason: 'bad_credentials' };
+    });
+  }
+
+  function register(o) {
+    o = o || {};
+    var mail = str(o.email).trim(), pw = str(o.password);
+    return apiFetch('/api/v1/shop/auth/register', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
+      if (validTokenResponse(r)) return adopt(r, mail, o.remember === true);
+      if (r.status === 429) return { ok: false, reason: 'rate_limited', details: [] };
+      if (r.status === 0) return { ok: false, reason: 'offline', details: [] };
+      if (r.status === 503 || r.status === 404) return { ok: false, reason: 'disabled', details: [] };
+      var err = (r.data && r.data.error) || {};
+      if (r.status === 422 && err.code === 'validation_failed') {
+        var d = Array.isArray(err.details) ? err.details : [];
+        return { ok: false, reason: 'invalid', details: d.map(function (x) { return { pointer: str(x && x.pointer), message: str(x && x.message) }; }) };
+      }
+      return { ok: false, reason: 'failed', details: [] };   // the platform deliberately does not say why
+    });
+  }
+
+  function logout() {
+    var tok = readStored().value;
+    clearStored(); clearMemory(); tell('logout');   // always: local state goes first, whatever the network does
+    if (!tok) return Promise.resolve({ ok: true });
+    return apiFetch('/api/v1/shop/auth/logout', { method: 'POST', body: { refresh_token: tok }, timeoutMs: 5000 })
+      .then(function () { return { ok: true }; }, function () { return { ok: true }; });
+  }
+
+  /* ---------- password reset (platform endpoints may not exist yet: 404/501/503 = unavailable) ---------- */
+
+  function unavailable(status) { return status === 404 || status === 501 || status === 503; }
+
+  function requestPasswordReset(mail) {
+    mail = str(mail).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return Promise.resolve({ ok: false, reason: 'invalid' });
+    return apiFetch('/api/v1/shop/auth/password-reset/request', { method: 'POST', body: { email: mail } }).then(function (r) {
+      if (r.status === 202 || r.status === 200 || r.status === 204) return { ok: true };
+      if (r.status === 0) return { ok: false, reason: 'offline' };
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status === 422 || r.status === 400) return { ok: false, reason: 'invalid' };
+      return { ok: false, reason: 'unavailable' };   // 404, 501, 503 and any other server trouble: the feature is not usable now
+    });
+  }
+
+  // o: { token, password, email? }. The confirm endpoint answers 204 without an email, so the automatic sign-in
+  // (remember=false) needs the email: pass it when the screen knows it. Without it the reset still succeeds and
+  // signedIn stays false (the design then sends the customer to the login screen).
+  function completePasswordReset(o) {
+    o = o || {};
+    var token = str(o.token), pw = str(o.password), mail = str(o.email).trim();
+    if (!token) return Promise.resolve({ ok: false, reason: 'invalid_token' });
+    if (pw.length < 8) return Promise.resolve({ ok: false, reason: 'weak_password' });
+    return apiFetch('/api/v1/shop/auth/password-reset/confirm', { method: 'POST', body: { token: token, password: pw } }).then(function (r) {
+      if (r.status === 204 || r.status === 200) {
+        mail = mail || (r.data && typeof r.data.email === 'string' ? r.data.email : '');
+        if (!mail) return { ok: true };
+        return login({ email: mail, password: pw, remember: false }).then(function () { return { ok: true }; });
+      }
+      if (r.status === 401) return { ok: false, reason: 'invalid_token' };
+      if (r.status === 422) return { ok: false, reason: 'weak_password' };
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status === 0) return { ok: false, reason: 'offline' };
+      return { ok: false, reason: unavailable(r.status) || r.status >= 500 ? 'unavailable' : 'invalid_token' };
+    });
+  }
+
+  /* ---------- account data (platform's own shapes) ---------- */
+
+  function pageQuery(o) {
+    o = o || {};
+    var page = parseInt(o.page, 10), size = parseInt(o.pageSize, 10);
+    if (!(page >= 1)) page = 1;
+    if (!(size >= 1)) size = 10;
+    if (size > 50) size = 50;
+    return { page: page, size: size, qs: '?page=' + page + '&page_size=' + size };
+  }
+
+  function loadProfile() {
+    return Promise.all([authed('/api/v1/shop/me'), authed('/api/v1/shop/points')]).then(function (res) {
+      for (var i = 0; i < 2; i++) {
+        if (res[i].reason || res[i].r.status !== 200 || !res[i].r.data) return fail(res[i]);
+      }
+      var me = res[0].r.data, pts = res[1].r.data, lv = pts.level;
+      if (typeof me.email === 'string' && me.email && me.email !== email) { email = me.email; notify(); }
+      return {
+        ok: true,
+        profile: {
+          email: typeof me.email === 'string' ? me.email : email,
+          points: typeof pts.points === 'number' ? pts.points : 0,
+          level: lv && typeof lv === 'object'
+            ? { name: str(lv.name), discountPercent: typeof lv.discount_percent === 'number' ? lv.discount_percent : 0, minPoints: typeof lv.min_points === 'number' ? lv.min_points : 0 }
+            : null
+        }
+      };
+    });
+  }
+
+  function loadPointHistory(o) {
+    var q = pageQuery(o);
+    return authed('/api/v1/shop/points/transactions' + q.qs).then(function (x) {
+      if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.transactions)) return fail(x);
+      return { ok: true, transactions: x.r.data.transactions, page: x.r.data.page || q.page, pageSize: x.r.data.page_size || q.size, total: x.r.data.total || 0 };
+    });
+  }
+
+  function listOrders(o) {
+    var q = pageQuery(o);
+    return authed('/api/v1/shop/orders' + q.qs).then(function (x) {
+      if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.orders)) return fail(x);
+      return { ok: true, orders: x.r.data.orders, page: x.r.data.page || q.page, pageSize: x.r.data.page_size || q.size, total: x.r.data.total || 0 };
+    });
+  }
+
+  function orderId(id) {
+    var n = typeof id === 'number' ? id : (/^\d{1,12}$/.test(String(id)) ? parseInt(id, 10) : 0);
+    return n >= 1 && n === Math.floor(n) ? n : 0;
+  }
+
+  function loadOrder(id) {
+    var n = orderId(id);
+    if (!n) return Promise.resolve({ ok: false, reason: 'not_found', error: '' });
+    return authed('/api/v1/shop/orders/' + n).then(function (x) {
+      if (!x.reason && x.r.status === 404) return { ok: false, reason: 'not_found', error: '' };
+      if (x.reason || x.r.status !== 200 || !x.r.data) return fail(x);
+      return { ok: true, order: x.r.data };
+    });
+  }
+
+  function loadOrderShipments(id) {
+    var n = orderId(id);
+    if (!n) return Promise.resolve({ ok: false, reason: 'not_found', error: '' });
+    return authed('/api/v1/shop/orders/' + n + '/shipments').then(function (x) {
+      if (!x.reason && x.r.status === 404) return { ok: false, reason: 'not_found', error: '' };
+      if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.shipments)) return fail(x);
+      return { ok: true, shipments: x.r.data.shipments };
+    });
+  }
+
+  // -> { kind:'form', form } | { kind:'url', url } | { kind:'failed' } (hand it to checkout.redirectToPayment)
+  function startPayment(id) {
+    var n = orderId(id);
+    if (!n) return Promise.resolve({ kind: 'failed' });
+    return authed('/api/v1/shop/orders/' + n + '/payments', { method: 'POST' }).then(function (x) {
+      var d = !x.reason && x.r.status === 201 && x.r.data;
+      if (d && d.redirect_form) return { kind: 'form', form: d.redirect_form };
+      if (d && d.redirect_url) return { kind: 'url', url: d.redirect_url };
+      return { kind: 'failed' };
+    });
+  }
+
+  /* ---------- startup, other tabs, submit guard ---------- */
+
+  var readyPromise = readStored().value
+    ? refresh().then(status, status)
+    : Promise.resolve(status());
+
+  function onOtherTab() {
+    var tok = readStored().value;
+    if (!tok && signedIn) { clearMemory(); }                         // the other tab signed out
+    else if (tok && !signedIn) { refresh().then(function () { /* state change notifies */ }); }   // the other tab signed in
+  }
+  if (typeof root.addEventListener === 'function') {
+    root.addEventListener('storage', function (e) { if (!e || e.key === KEY || e.key === null) onOtherTab(); });
+  }
+  if (typeof root.BroadcastChannel === 'function') {
+    try {
+      channel = new root.BroadcastChannel(CHANNEL);
+      channel.onmessage = function (e) {
+        if (e && e.data === 'logout') { if (signedIn) clearMemory(); }
+        else if (e && e.data === 'login') { if (!signedIn && readStored().value) refresh(); }
+      };
+    } catch (e) { channel = null; }
+  }
+
+  // The hard line against passwords in URLs: every native submit is cancelled before the design layer sees it (cancelling does not
+  // stop propagation: a delegated 'submit' listener still runs). Payment forms built by checkout.js use form.submit(), which fires no event.
+  if (root.document && typeof root.document.addEventListener === 'function') {
+    root.document.addEventListener('submit', function (e) { e.preventDefault(); }, true);
+  }
+
+  C.member = {
+    ready: function () { return readyPromise; },
+    status: status,
+    onChange: function (fn) {
+      if (typeof fn !== 'function') return function () {};
+      listeners.push(fn);
+      return function () { var i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
+    },
+    register: register,
+    login: login,
+    logout: logout,
+    requestPasswordReset: requestPasswordReset,
+    completePasswordReset: completePasswordReset,
+    loadProfile: loadProfile,
+    loadPointHistory: loadPointHistory,
+    listOrders: listOrders,
+    loadOrder: loadOrder,
+    loadOrderShipments: loadOrderShipments,
+    startPayment: startPayment
+  };
+})(window);

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE } from './helpers.mjs';
 
-export function loadCore({ storage = {}, scripts = ['api.js', 'variants.js', 'cart.js', 'content-allowlist.js', 'content.js', 'checkout.js'] } = {}) {
+export function loadCore({ storage = {}, scripts = ['api.js', 'variants.js', 'cart.js', 'member.js', 'content-allowlist.js', 'content.js', 'checkout.js'] } = {}) {
   const store = new Map(Object.entries(storage));
   const sb = {
     console, setTimeout, clearTimeout, URL, JSON, Promise, Date, Math, Object, Array, String, Number, RegExp, encodeURIComponent,

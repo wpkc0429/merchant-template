@@ -98,6 +98,13 @@ Behaviour of the locked code is unchanged except for the items marked **(behavio
   offers exactly S / M / L (other SKUs of a product are kept untouched and reported, never deleted), and its e2e suite assumes S/M/L:
   a merchant creates colour variants with `scripts/import-catalog.mjs` or the platform admin until the follow-up change
   `admin-generic-variants` (admin `lib/catalog.js` / product form) is done.
+* **Customer accounts (v0.7.0, D30): email + password only.** `ShopCommerce.member` gives register / login / logout, forgot and reset password,
+  profile (tier, discount, points), order list and detail, shipments, points history and paying an unpaid order; `cart.addFromOrder`
+  re-buys an order. Not included: points redemption (the platform has none), cancelling an order, editing the profile or addresses,
+  changing the password while signed in, deleting or exporting an account, email verification, LINE / Google login. The reset screens need
+  the platform password-reset endpoints and SMTP; until then the storefront hides "forgot password" (the core maps a 404 / 501 / 503 to
+  `reason:'unavailable'`). The refresh token lives in the browser (localStorage when the customer ticks "stay signed in", otherwise
+  sessionStorage): a malicious script on the shop origin could read it (D30 residual risks).
 * The core is Taiwan-flavoured: TWD integer amounts, `Asia/Taipei` dates, Traditional Chinese copy, the `new-arrivals`
   category slug (the admin offers to create a category called 本季新品 with that slug).
 * The hash manifests protect `public/commerce/**` and `public/config.js` (storefront) and the whole admin core, not the

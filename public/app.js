@@ -95,7 +95,14 @@
     // loadCatalog().
     catalog: { status: 'idle', products: [], shippingMethods: [], categories: [], featuredSlugs: [], error: '' },
     // Populated by loadOrderStatus() for the #/order-status route.
-    orderStatus: { status: 'idle', order: null, error: '' }
+    orderStatus: { status: 'idle', order: null, error: '' },
+    // Customer account (v0.7.0): the session itself lives in ShopCommerce.member; this is only what the screens show.
+    acct: { ready: false, signedIn: false, email: '', profile: null, recent: null, list: null, order: null, points: null },
+    auth: { email: '', password: '', password2: '', remember: false, status: 'idle', error: '', errors: {}, notice: '' },
+    reset: { email: '', token: '', password: '', password2: '', status: 'idle', error: '', sent: false, unavailable: false },
+    returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
+    leaving: false,   // a sign-out is in progress (do not remember the page as a return target)
+    orderId: ''
   };
 
   /* ---------- Helpers ---------- */
@@ -516,8 +523,23 @@
     } else if (seg === 'product') {
       state.route = 'product';
       state.pslug = parts[1] || '';
-    } else if (['checkout', 'story', 'store', 'cart', 'favourites', 'account', 'order-status'].indexOf(seg) >= 0) {
+    } else if (['checkout', 'story', 'store', 'cart', 'favourites', 'order-status'].indexOf(seg) >= 0) {
       state.route = seg;
+    } else if (seg === 'login' || seg === 'register') {
+      state.route = seg;
+    } else if (seg === 'forgot-password') {
+      state.route = 'forgot';
+    } else if (seg === 'reset-password') {
+      state.route = 'reset';
+      // The reset token arrives in the fragment. Take it into memory and remove it from the address bar and history entry at once.
+      if (parts[1]) {
+        state.reset.token = parts[1]; state.reset.password = ''; state.reset.password2 = ''; state.reset.error = '';
+        try { history.replaceState(null, '', location.pathname + location.search + '#/reset-password'); } catch (e) { /* the token stays only in memory */ }
+      }
+    } else if (seg === 'account') {
+      var sub = parts[1];
+      state.route = sub === 'orders' ? (parts[2] ? 'account-order' : 'account-orders') : (sub === 'points' ? 'account-points' : 'account');
+      state.orderId = sub === 'orders' && parts[2] ? parts[2] : '';
     } else {
       state.route = 'home';
     }
@@ -532,7 +554,7 @@
     }
     // Entering checkout (button or direct URL — same code path either way)
     // always resets the flow. See resetCheckout().
-    if (state.route === 'checkout' && prevRoute !== 'checkout') resetCheckout();
+    if (state.route === 'checkout' && prevRoute !== 'checkout') { resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
     if (state.route !== 'checkout') {
       state.done = false;
       state.errors = {};
@@ -541,6 +563,14 @@
     }
     if (state.route === 'order-status' && prevRoute !== 'order-status') loadOrderStatus();
 
+    // Typed secrets never outlive their screen.
+    if (prevRoute !== state.route) {
+      state.auth.password = ''; state.auth.password2 = ''; state.auth.errors = {}; state.auth.error = '';
+      if (prevRoute === 'reset') { state.reset.token = ''; state.reset.password = ''; state.reset.password2 = ''; state.reset.error = ''; }
+      if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
+    }
+    acctRouteEffects();
+
     state.cartOpen = false;
     if (prevRoute !== state.route || prevSlug !== state.pslug) window.scrollTo(0, 0);
   }
@@ -548,6 +578,181 @@
   function go(hash) {
     if (location.hash === hash) { applyHash(); render(); }
     else location.hash = hash;
+  }
+
+  /* ============================================================
+     Customer account (v0.7.0). Everything about the session and the account data comes from ShopCommerce.member; this file only draws
+     it. No token, storage key or request is visible here: status() is {signedIn, email}. Passwords exist only in state.auth / state.reset
+     while the customer types and are emptied the moment a form is sent; they never enter a URL, a hash or any storage.
+     Every string from the platform (email, order and product text, reasons) reaches the page through esc().
+     ============================================================ */
+
+  var EMAIL_RE = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
+  var seq = { acct: 0, list: 0, order: 0, points: 0 };   // a response older than the latest request is dropped
+
+  var KIND_LABELS = ['訂單回饋', '訂單退回扣點', '人工調整'];
+  var SHIP_LABELS = ['', '已出貨', '已送達', '已退回'];
+  var SKIP_LABELS = { gone: '已下架', sold_out: '已售完', stock_limit: '庫存不足' };
+
+  function isAcctRoute() { return state.route.indexOf('account-') === 0; }
+  function dateOf(s) { return typeof s === 'string' ? s.slice(0, 10) : ''; }
+
+  function memberErr(r) {
+    if (r.reason === 'auth') return '登入已逾時，請重新登入';
+    if (r.reason === 'offline') return '網路連線失敗，請稍後再試';
+    return r.error || '讀取失敗，請稍後再試';
+  }
+
+  function resetAcctData() {
+    seq.acct++; seq.list++; seq.order++; seq.points++;
+    state.acct.profile = { status: 'idle', data: null, error: '' };
+    state.acct.recent = { status: 'idle', orders: [], error: '' };
+    state.acct.list = { status: 'idle', orders: [], page: 1, pageSize: 10, total: 0, error: '' };
+    state.acct.order = { status: 'idle', id: '', order: null, ships: [], error: '', notice: '', busy: false };
+    state.acct.points = { status: 'idle', tx: [], page: 1, pageSize: 10, total: 0, error: '' };
+  }
+
+  function loadProfile() {
+    var n = ++seq.acct;
+    state.acct.profile = { status: 'loading', data: null, error: '' };
+    Commerce.member.loadProfile().then(function (r) {
+      if (n !== seq.acct) return;
+      state.acct.profile = r.ok ? { status: 'ready', data: r.profile, error: '' } : { status: 'error', data: null, error: memberErr(r) };
+      render();
+    });
+    return n;
+  }
+
+  function loadAcctHome() {
+    var n = loadProfile();
+    state.acct.recent = { status: 'loading', orders: [], error: '' };
+    Commerce.member.listOrders({ page: 1, pageSize: 3 }).then(function (r) {
+      if (n !== seq.acct) return;
+      state.acct.recent = r.ok ? { status: 'ready', orders: r.orders, error: '' } : { status: 'error', orders: [], error: memberErr(r) };
+      render();
+    });
+  }
+
+  function loadOrdersList(page) {
+    var n = ++seq.list;
+    state.acct.list.status = 'loading'; state.acct.list.error = '';
+    Commerce.member.listOrders({ page: page, pageSize: state.acct.list.pageSize }).then(function (r) {
+      if (n !== seq.list) return;
+      state.acct.list = r.ok
+        ? { status: 'ready', orders: r.orders, page: r.page, pageSize: r.pageSize, total: r.total, error: '' }
+        : { status: 'error', orders: [], page: page, pageSize: state.acct.list.pageSize, total: 0, error: memberErr(r) };
+      render();
+    });
+  }
+
+  function loadOrderDetail(id) {
+    var n = ++seq.order;
+    state.acct.order = { status: 'loading', id: id, order: null, ships: [], error: '', notice: '', busy: false };
+    Promise.all([Commerce.member.loadOrder(id), Commerce.member.loadOrderShipments(id)]).then(function (res) {
+      if (n !== seq.order) return;
+      var o = res[0], s = res[1];
+      if (!o.ok) {
+        state.acct.order = { status: 'error', id: id, order: null, ships: [], error: o.reason === 'not_found' ? '找不到這筆訂單' : memberErr(o), notice: '', busy: false };
+      } else {
+        // shipments are secondary: if only they fail, the order still shows
+        state.acct.order = { status: 'ready', id: id, order: o.order, ships: s.ok ? s.shipments : [], error: '', notice: '', busy: false };
+      }
+      render();
+    });
+  }
+
+  function loadPoints(page) {
+    var n = ++seq.points;
+    state.acct.points.status = 'loading'; state.acct.points.error = '';
+    loadProfile();
+    Commerce.member.loadPointHistory({ page: page, pageSize: state.acct.points.pageSize }).then(function (r) {
+      if (n !== seq.points) return;
+      state.acct.points = r.ok
+        ? { status: 'ready', tx: r.transactions, page: r.page, pageSize: r.pageSize, total: r.total, error: '' }
+        : { status: 'error', tx: [], page: page, pageSize: state.acct.points.pageSize, total: 0, error: memberErr(r) };
+      render();
+    });
+  }
+
+  // Route side effects of the account screens: guard (not signed in -> #/login, back after signing in) and data loading.
+  function acctRouteEffects() {
+    if (!state.acct.ready) return;   // runs again when member.ready() settles
+    var r = state.route;
+    if (!state.acct.signedIn) {
+      if (isAcctRoute()) {
+        state.returnTo = state.leaving ? '' : location.hash;
+        location.replace(state.leaving ? '#/' : '#/login');
+      }
+      return;
+    }
+    if (r === 'login' || r === 'register' || r === 'forgot') { location.replace('#/account'); return; }
+    state.form.email = state.acct.email;
+    if (r === 'account') loadAcctHome();
+    else if (r === 'account-orders') loadOrdersList(1);
+    else if (r === 'account-order') loadOrderDetail(state.orderId);
+    else if (r === 'account-points') loadPoints(1);
+    else if (r === 'checkout' && state.acct.profile.status !== 'ready') loadProfile();
+  }
+
+  function onMemberChange(s) {
+    var was = state.acct.signedIn;
+    state.acct.signedIn = s.signedIn;
+    state.acct.email = s.email;
+    if (s.signedIn) state.form.email = s.email;
+    if (!s.signedIn) resetAcctData();
+    if (was !== s.signedIn) acctRouteEffects();
+    render();
+  }
+
+  function safeReturn(h) { return /^#\/(account|checkout)(\/|$)/.test(h || '') ? h : '#/account'; }
+
+  var AUTH_ERRORS = {
+    bad_credentials: '帳號或密碼不正確。如果你曾以訪客下單、還沒有設定密碼，請先「註冊」。',
+    rate_limited: '嘗試次數過多，請稍後再試',
+    offline: '網路連線失敗，請稍後再試',
+    disabled: '商店目前無法使用，請稍後再試',
+    failed: '無法完成註冊。請確認 email 與密碼；如果你已經註冊過，請改用「登入」。'
+  };
+
+  function finishAuth(r) {
+    state.auth.status = 'idle';
+    if (r.ok) {
+      state.auth.errors = {}; state.auth.error = ''; state.auth.password = ''; state.auth.password2 = '';
+      var to = safeReturn(state.returnTo);
+      state.returnTo = '';
+      go(to);
+      return;
+    }
+    var er = {};
+    (r.details || []).forEach(function (d) {
+      if (d.pointer === '/email') er.email = '請輸入正確的 email';
+      else if (d.pointer === '/password') er.password = '密碼至少 8 個字元';
+    });
+    state.auth.errors = er;
+    state.auth.error = Object.keys(er).length ? '' : (AUTH_ERRORS[r.reason] || AUTH_ERRORS.failed);
+    render();
+  }
+
+  // 再買一次: what could and could not be added, in words (the core only returns reasons)
+  function rebuyNotice(r) {
+    var parts = [];
+    parts.push(r.added ? '已把 ' + r.added + ' 項商品加入購物袋（價格與庫存以現在為準）。' : '沒有商品可以加入購物袋。');
+    (r.skipped || []).forEach(function (s) {
+      parts.push((s.title || '') + (s.label ? '（' + s.label + '）' : '') + '：' + (SKIP_LABELS[s.reason] || '無法加入'));
+    });
+    (r.priceChanged || []).forEach(function (c) {
+      parts.push((c.title || '') + ' 價格已由 ' + money(c.from) + ' 調整為 ' + money(c.to));
+    });
+    return parts;
+  }
+
+  function pageCount(total, size) { return Math.max(1, Math.ceil((total || 0) / (size || 10))); }
+
+  // Estimated tier discount at checkout: the platform's own integer formula (floor(subtotal x percent / 100)); the order decides.
+  function discountEstimate(sub) {
+    var p = state.acct.signedIn && state.acct.profile.status === 'ready' ? state.acct.profile.data : null;
+    if (!p || !p.level || !(p.level.discountPercent > 0)) return null;
+    return { name: p.level.name, percent: p.level.discountPercent, amount: Math.floor(sub * p.level.discountPercent / 100) };
   }
 
   /* ---------- Cart mutations ---------- */
@@ -626,6 +831,7 @@
         '<a class="brand" href="#/">' + esc(CONTENT.brand.name) + '</a>' +
         '<nav class="nav">' + navHtml + '</nav>' +
         '<div class="header-meta">' +
+          '<a class="' + cls(state.route.indexOf('account') === 0 && 'is-active') + '" href="#/account">' + (state.acct.signedIn ? '我的' : '登入') + '</a>' +
           '<a href="#" data-act="toggleSearch" aria-expanded="' + state.searchOpen + '">SEARCH</a>' +
           '<a href="#/favourites">FAV (' + state.fav.length + ')</a>' +
           '<a class="is-cart" href="#" data-act="openCart">CART (' + count + ')</a>' +
@@ -852,6 +1058,7 @@
 
   function field(label, key, opts) {
     opts = opts || {};
+    if (key === 'email' && state.acct.signedIn && state.acct.email) opts.readonly = true;   // the account email is used for the order (the core enforces it)
     var err = state.errors[key];
     var disabled = submitLocked();
     return '<div>' +
@@ -863,6 +1070,7 @@
         (opts.placeholder ? 'placeholder="' + esc(opts.placeholder) + '" ' : '') +
         (opts.inputmode ? 'inputmode="' + opts.inputmode + '" ' : '') +
         'aria-label="' + esc(label) + '" ' +
+        (opts.readonly ? 'readonly ' : '') +
         (disabled ? 'disabled ' : '') +
         (err ? 'aria-invalid="true"' : '') + '>' +
       (err ? '<div class="field-error">' + esc(err) + '</div>' : '') +
@@ -873,6 +1081,7 @@
     var lines = cartLines();
     var sub = subtotal();
     var fee = shipFee();
+    var disc = discountEstimate(sub);
     return '<aside class="summary">' +
       '<div class="field-cap">ORDER</div>' +
       '<div class="summary__lines">' +
@@ -890,7 +1099,8 @@
       '<div class="summary__totals">' +
         '<div class="summary__row"><span>小計</span><span class="mono">' + esc(money(sub)) + '</span></div>' +
         '<div class="summary__row"><span>運費</span><span class="mono">' + esc(fee ? money(fee) : '免運') + '</span></div>' +
-        '<div class="summary__row summary__row--total"><span>合計</span><span class="mono">' + esc(money(sub + fee)) + '</span></div>' +
+        (disc ? '<div class="summary__row"><span>會員折扣預估（' + esc(disc.name) + ' ' + esc(disc.percent) + '%）</span><span class="mono">−' + esc(money(disc.amount)) + '</span></div>' : '') +
+        '<div class="summary__row summary__row--total"><span>合計' + (disc ? '（預估）' : '') + '</span><span class="mono">' + esc(money(sub - (disc ? disc.amount : 0) + fee)) + '</span></div>' +
         '<div class="summary__row" style="opacity:.6;font-size:11px">送出後將由系統計算實際金額</div>' +
       '</div>' +
     '</aside>';
@@ -927,7 +1137,11 @@
     var body = '';
 
     if (state.step === 0) {
-      body = '<div><h2>收件資訊</h2><div class="fields">' +
+      body = '<div><h2>收件資訊</h2>' +
+        (state.acct.signedIn && state.acct.email
+          ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
+          : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
+        '<div class="fields">' +
         field('Email', 'email', { placeholder: 'you@example.com', inputmode: 'email' }) +
         field('收件人', 'name') +
         field('手機', 'phone', { placeholder: '09xxxxxxxx', inputmode: 'tel' }) +
@@ -1042,23 +1256,6 @@
     '</div>';
   }
 
-  function accountView() {
-    return '<div class="simple-page">' +
-      '<div class="eyebrow eyebrow--muted">ACCOUNT</div>' +
-      '<h1>我的</h1>' +
-      '<div class="account-card">' +
-        '<h4>訪客</h4>' +
-        '<p class="lede" style="font-size:13.5px">登入後可查看訂單與收藏。</p>' +
-        '<div class="account-rows">' +
-          '<div class="account-row"><span>購物袋</span><span>' + cartCount() + ' 件</span></div>' +
-          '<div class="account-row"><span>收藏</span><span>' + state.fav.length + ' 件</span></div>' +
-          '<div class="account-row"><span>門市</span><span>' + esc(CONTENT.store.addressShort) + '</span></div>' +
-        '</div>' +
-        '<a class="rule-link" style="margin-top:24px" href="#/store">門市與配送</a>' +
-      '</div>' +
-    '</div>';
-  }
-
   var PAY_LABELS = ['未付款', '已付款', '已退款', '部分退款'];
   var FULFILL_LABELS = ['未出貨', '已出貨', '已送達', '已退回'];
 
@@ -1105,6 +1302,265 @@
     '</div>';
   }
 
+  /* ---------- Customer account screens (v0.7.0). One responsive tree: these routes are DESKTOP_ONLY like checkout. ---------- */
+
+  function authField(scope, label, key, opts) {
+    opts = opts || {};
+    var src = state[scope], err = scope === 'auth' ? state.auth.errors[key] : '';
+    var pending = src.status === 'pending';
+    return '<div>' +
+      '<div class="field-label">' + esc(label) + '</div>' +
+      '<input class="field-input" type="' + (opts.type || 'text') + '" ' +
+        'data-k="' + scope + '_' + key + '" data-act="input:' + scope + ':' + key + '" ' +
+        'value="' + esc(src[key]) + '" ' +
+        (opts.autocomplete ? 'autocomplete="' + opts.autocomplete + '" ' : '') +
+        (opts.inputmode ? 'inputmode="' + opts.inputmode + '" ' : '') +
+        'aria-label="' + esc(label) + '" ' + (pending ? 'disabled ' : '') + (err ? 'aria-invalid="true"' : '') + '>' +
+      (err ? '<div class="field-error">' + esc(err) + '</div>' : '') +
+    '</div>';
+  }
+
+  function statusLine(text, pending) {
+    return text ? '<div class="submit-status' + (pending ? ' is-pending' : ' is-error') + '" role="status" aria-live="polite">' + esc(text) + '</div>' : '';
+  }
+
+  function authShell(title, body) {
+    return '<div class="simple-page auth-page">' +
+      '<div class="eyebrow eyebrow--muted">ACCOUNT</div><h1>' + esc(title) + '</h1>' + body +
+    '</div>';
+  }
+
+  function loginView() {
+    var a = state.auth, pending = a.status === 'pending';
+    return authShell('登入',
+      (a.notice ? '<div class="auth-notice" role="status">' + esc(a.notice) + '</div>' : '') +
+      '<form class="auth-form" data-submit="doLogin" novalidate>' +
+        '<div class="fields">' +
+          authField('auth', 'Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email' }) +
+          authField('auth', '密碼', 'password', { type: 'password', autocomplete: 'current-password' }) +
+        '</div>' +
+        '<label class="auth-check"><input type="checkbox" data-k="auth_remember" data-act="input:auth:remember"' + (a.remember ? ' checked' : '') + (pending ? ' disabled' : '') + '> 保持登入（只在自己的裝置上勾選）</label>' +
+        statusLine(pending ? '登入中，請稍候…' : a.error, pending) +
+        '<button class="btn-primary auth-submit" type="submit"' + (pending ? ' disabled' : '') + '>' + (pending ? '登入中…' : '登入') + '</button>' +
+      '</form>' +
+      '<div class="auth-links">' +
+        '<a class="rule-link" href="#/register">還沒有帳號？註冊</a>' +
+        (state.reset.unavailable ? '' : '<a class="rule-link" href="#/forgot-password">忘記密碼</a>') +
+      '</div>');
+  }
+
+  function registerView() {
+    var a = state.auth, pending = a.status === 'pending';
+    return authShell('註冊',
+      '<p class="lede" style="font-size:13.5px">用 email 與密碼建立帳號，就能查看訂單與點數。如果你曾用這個 email 以訪客下單，註冊後那些訂單與點數會一併出現。</p>' +
+      '<form class="auth-form" data-submit="doRegister" novalidate>' +
+        '<div class="fields">' +
+          authField('auth', 'Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email' }) +
+          authField('auth', '密碼（至少 8 個字元）', 'password', { type: 'password', autocomplete: 'new-password' }) +
+          authField('auth', '再輸入一次密碼', 'password2', { type: 'password', autocomplete: 'new-password' }) +
+        '</div>' +
+        '<label class="auth-check"><input type="checkbox" data-k="auth_remember" data-act="input:auth:remember"' + (a.remember ? ' checked' : '') + (pending ? ' disabled' : '') + '> 保持登入（只在自己的裝置上勾選）</label>' +
+        statusLine(pending ? '註冊中，請稍候…' : a.error, pending) +
+        '<button class="btn-primary auth-submit" type="submit"' + (pending ? ' disabled' : '') + '>' + (pending ? '註冊中…' : '註冊') + '</button>' +
+      '</form>' +
+      '<div class="auth-links"><a class="rule-link" href="#/login">已有帳號？登入</a></div>');
+  }
+
+  function forgotView() {
+    var r = state.reset, pending = r.status === 'pending';
+    if (r.unavailable) {
+      return authShell('忘記密碼',
+        '<div class="empty-state">目前無法使用忘記密碼功能，請聯絡我們協助。<br><a class="rule-link" style="margin-top:16px" href="#/login">回到登入</a></div>');
+    }
+    if (r.sent) {
+      return authShell('忘記密碼',
+        '<div class="auth-notice" role="status">如果這個 email 已有帳號，我們已寄出重設密碼的連結，請到信箱查看（連結一小時內有效）。</div>' +
+        '<div class="auth-links"><a class="rule-link" href="#/login">回到登入</a></div>');
+    }
+    return authShell('忘記密碼',
+      '<p class="lede" style="font-size:13.5px">輸入註冊時使用的 email，我們會寄出重設密碼的連結。</p>' +
+      '<form class="auth-form" data-submit="doForgot" novalidate>' +
+        '<div class="fields">' + authField('reset', 'Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email' }) + '</div>' +
+        statusLine(pending ? '送出中，請稍候…' : r.error, pending) +
+        '<button class="btn-primary auth-submit" type="submit"' + (pending ? ' disabled' : '') + '>' + (pending ? '送出中…' : '寄送重設連結') + '</button>' +
+      '</form>' +
+      '<div class="auth-links"><a class="rule-link" href="#/login">回到登入</a></div>');
+  }
+
+  function resetView() {
+    var r = state.reset, pending = r.status === 'pending';
+    if (r.unavailable) return forgotView();
+    if (!r.token) {
+      return authShell('重設密碼',
+        '<div class="empty-state">這個重設連結已失效或已使用。<br><a class="rule-link" style="margin-top:16px" href="#/forgot-password">重新寄送重設連結</a></div>');
+    }
+    return authShell('重設密碼',
+      '<form class="auth-form" data-submit="doReset" novalidate>' +
+        '<div class="fields">' +
+          authField('reset', '新密碼（至少 8 個字元）', 'password', { type: 'password', autocomplete: 'new-password' }) +
+          authField('reset', '再輸入一次新密碼', 'password2', { type: 'password', autocomplete: 'new-password' }) +
+        '</div>' +
+        statusLine(pending ? '送出中，請稍候…' : r.error, pending) +
+        '<button class="btn-primary auth-submit" type="submit"' + (pending ? ' disabled' : '') + '>' + (pending ? '送出中…' : '設定新密碼') + '</button>' +
+      '</form>');
+  }
+
+  function orderRowHtml(o) {
+    return '<a class="order-row" href="#/account/orders/' + esc(o.id) + '">' +
+      '<span class="order-row__id">#' + esc(o.id) + '</span>' +
+      '<span class="order-row__date mono">' + esc(dateOf(o.created_at)) + '</span>' +
+      '<span class="order-row__state">' + esc(o.status === 1 ? '已取消' : (PAY_LABELS[o.payment_status] || '未知')) + '</span>' +
+      '<span class="order-row__amt mono">' + esc(money(o.total_amount)) + '</span>' +
+    '</a>';
+  }
+
+  function pager(act, d) {
+    var pages = pageCount(d.total, d.pageSize);
+    if (pages <= 1) return '';
+    return '<div class="pager">' +
+      '<a class="' + cls('rule-link', d.page <= 1 && 'is-disabled') + '" href="#" data-act="' + act + '" data-a="' + (d.page - 1) + '"' + (d.page <= 1 ? ' aria-disabled="true"' : '') + '>上一頁</a>' +
+      '<span class="mono">' + esc(d.page) + ' / ' + esc(pages) + '</span>' +
+      '<a class="' + cls('rule-link', d.page >= pages && 'is-disabled') + '" href="#" data-act="' + act + '" data-a="' + (d.page + 1) + '"' + (d.page >= pages ? ' aria-disabled="true"' : '') + '>下一頁</a>' +
+    '</div>';
+  }
+
+  function stateBlock(d, emptyText) {
+    if (d.status === 'loading' || d.status === 'idle') return '<div class="empty-state">載入中…</div>';
+    if (d.status === 'error') return '<div class="empty-state">' + esc(d.error) + '</div>';
+    return emptyText ? '<div class="empty-state">' + esc(emptyText) + '</div>' : '';
+  }
+
+  // Shared by the desktop and the phone "my account" screens.
+  function accountPanel() {
+    var a = state.acct;
+    if (!a.ready) return '<div class="empty-state">載入中…</div>';
+    if (!a.signedIn) {
+      return '<div class="account-card">' +
+        '<h4>訪客</h4>' +
+        '<p class="lede" style="font-size:13.5px">登入後可查看訂單、點數與等級。</p>' +
+        '<div class="auth-actions"><a class="btn-primary auth-btn" href="#/login">登入</a><a class="rule-link" href="#/register">註冊</a></div>' +
+      '</div>';
+    }
+    var p = a.profile, recent = a.recent, prof = '';
+    if (p.status === 'ready') {
+      var lv = p.data.level;
+      prof = '<div class="account-rows">' +
+        '<div class="account-row"><span>Email</span><span>' + esc(p.data.email || a.email) + '</span></div>' +
+        '<div class="account-row"><span>會員等級</span><span>' + esc(lv ? lv.name : '尚未升級') + '</span></div>' +
+        (lv && lv.discountPercent > 0 ? '<div class="account-row"><span>等級折扣</span><span>' + esc(lv.discountPercent) + '%（只折商品金額，運費不打折）</span></div>' : '') +
+        '<div class="account-row"><span>點數</span><span>' + esc(p.data.points) + ' 點</span></div>' +
+      '</div>' +
+      '<p class="lede" style="font-size:12px;margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p>';
+    } else {
+      prof = '<div class="account-rows"><div class="account-row"><span>Email</span><span>' + esc(a.email) + '</span></div></div>' + stateBlock(p);
+    }
+    var ord = recent.status === 'ready'
+      ? (recent.orders.length ? '<div class="order-list">' + recent.orders.map(orderRowHtml).join('') + '</div>' : '<div class="empty-state">還沒有訂單</div>')
+      : stateBlock(recent);
+    return '<div class="account-card">' +
+      '<h4>我的帳號</h4>' + prof +
+      '<div class="auth-links">' +
+        '<a class="rule-link" href="#/account/orders">全部訂單</a>' +
+        '<a class="rule-link" href="#/account/points">點數明細</a>' +
+      '</div>' +
+    '</div>' +
+    '<div class="account-card" style="margin-top:20px">' +
+      '<h4>最近訂單</h4>' + ord +
+    '</div>' +
+    '<div style="margin-top:24px"><button class="btn-primary auth-btn" data-act="doLogout">登出</button></div>';
+  }
+
+  function acctShell(eyebrow, title, body, back) {
+    return '<div class="simple-page">' +
+      '<div class="eyebrow eyebrow--muted">' + esc(eyebrow) + '</div><h1>' + esc(title) + '</h1>' + body +
+      (back ? '<a class="rule-link" style="margin-top:28px" href="' + back + '">回到我的帳號</a>' : '') +
+    '</div>';
+  }
+
+  function ordersView() {
+    var l = state.acct.list;
+    var body = l.status === 'ready'
+      ? (l.orders.length ? '<div class="order-list">' + l.orders.map(orderRowHtml).join('') + '</div>' + pager('ordersPage', l) : '<div class="empty-state">還沒有訂單</div>')
+      : stateBlock(l);
+    return acctShell('ORDERS', '我的訂單', body, '#/account');
+  }
+
+  function shipmentsHtml(ships) {
+    if (!ships.length) return '';
+    return '<div class="order-ships"><div class="field-cap">SHIPMENTS</div>' + ships.map(function (s) {
+      var items = Array.isArray(s.items) ? s.items : [];
+      return '<div class="order-ship">' +
+        '<div class="account-row"><span>' + esc(s.carrier || '') + '</span><span>' + esc(SHIP_LABELS[s.status] || '未知') + '</span></div>' +
+        (s.tracking_number ? '<div class="order-ship__meta mono">' + esc(s.tracking_number) + '</div>' : '') +
+        (s.shipped_at ? '<div class="order-ship__meta mono">' + esc(dateOf(s.shipped_at)) + '</div>' : '') +
+        (items.length ? '<div class="order-ship__meta">' + esc(items.length + ' 項商品') + '</div>' : '') +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function orderDetailView() {
+    var d = state.acct.order;
+    if (d.status !== 'ready') return acctShell('ORDER', '訂單 #' + d.id, stateBlock(d), '#/account/orders');
+    var o = d.order, unpaid = o.payment_status === 0 && o.status !== 1;
+    var rows = '<div class="account-rows">' +
+      '<div class="account-row"><span>下單日期</span><span>' + esc(dateOf(o.created_at)) + '</span></div>' +
+      '<div class="account-row"><span>訂單狀態</span><span>' + esc(o.status === 1 ? '已取消' : '進行中') + '</span></div>' +
+      '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
+      '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
+      (typeof o.subtotal_amount === 'number' ? '<div class="account-row"><span>商品小計</span><span>' + esc(money(o.subtotal_amount)) + '</span></div>' : '') +
+      (o.discount_amount > 0 ? '<div class="account-row"><span>會員折扣' + (o.member_tier_name ? '（' + esc(o.member_tier_name) + '）' : '') + '</span><span>−' + esc(money(o.discount_amount)) + '</span></div>' : '') +
+      (typeof o.shipping_fee === 'number' ? '<div class="account-row"><span>運費</span><span>' + esc(o.shipping_fee ? money(o.shipping_fee) : '免運') + '</span></div>' : '') +
+      '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
+    '</div>';
+    var notice = d.notice ? '<div class="auth-notice" role="status">' + d.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>' : '';
+    var buttons = '<div class="auth-actions">' +
+      (unpaid ? '<button class="btn-primary auth-btn" data-act="payOrder" data-a="' + esc(o.id) + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '前往付款中…' : '前往付款') + '</button>' : '') +
+      '<button class="btn-primary auth-btn' + (unpaid ? ' auth-btn--ghost' : '') + '" data-act="rebuy">再買一次</button>' +
+    '</div>';
+    return acctShell('ORDER', '訂單 #' + o.id,
+      '<div class="account-card">' + rows + orderItemsHtml(o) + shipmentsHtml(d.ships) + '</div>' + notice + buttons,
+      '#/account/orders');
+  }
+
+  function pointsView() {
+    var pts = state.acct.points, p = state.acct.profile;
+    var head = p.status === 'ready'
+      ? '<div class="account-card"><div class="account-rows">' +
+          '<div class="account-row"><span>目前點數</span><span>' + esc(p.data.points) + ' 點</span></div>' +
+          '<div class="account-row"><span>會員等級</span><span>' + esc(p.data.level ? p.data.level.name : '尚未升級') + '</span></div>' +
+        '</div><p class="lede" style="font-size:12px;margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p></div>'
+      : stateBlock(p);
+    var list = pts.status === 'ready'
+      ? (pts.tx.length
+        ? '<div class="order-list">' + pts.tx.map(function (t) {
+            var d = typeof t.points_delta === 'number' ? t.points_delta : 0;
+            return '<div class="order-row">' +
+              '<span class="order-row__date mono">' + esc(dateOf(t.created_at)) + '</span>' +
+              '<span class="order-row__state">' + esc(KIND_LABELS[t.kind] || '點數異動') + (t.reason ? '：' + esc(t.reason) : '') + '</span>' +
+              '<span class="order-row__amt mono">' + esc((d > 0 ? '+' : '') + d) + ' 點</span>' +
+            '</div>';
+          }).join('') + '</div>' + pager('pointsPage', pts)
+        : '<div class="empty-state">還沒有點數紀錄</div>')
+      : stateBlock(pts);
+    return acctShell('POINTS', '點數明細', head + '<div style="margin-top:20px">' + list + '</div>', '#/account');
+  }
+
+  function accountView() {
+    return '<div class="simple-page">' +
+      '<div class="eyebrow eyebrow--muted">ACCOUNT</div>' +
+      '<h1>我的</h1>' +
+      accountPanel() +
+      '<div class="account-card" style="margin-top:20px">' +
+        '<div class="account-rows">' +
+          '<div class="account-row"><span>購物袋</span><span>' + cartCount() + ' 件</span></div>' +
+          '<div class="account-row"><span>收藏</span><span>' + state.fav.length + ' 件</span></div>' +
+          '<div class="account-row"><span>門市</span><span>' + esc(CONTENT.store.addressShort) + '</span></div>' +
+        '</div>' +
+        '<a class="rule-link" style="margin-top:24px" href="#/store">門市與配送</a>' +
+      '</div>' +
+    '</div>';
+  }
+
   function footer() {
     return '<footer class="site-footer"><div class="site-footer__inner">' +
       '<span>' + esc(CONTENT.brand.footer) + '</span><span>© ' + new Date().getFullYear() + '</span>' +
@@ -1121,6 +1577,13 @@
       case 'store': main = storeView(); break;
       case 'favourites': main = favouritesView(); break;
       case 'account': main = accountView(); break;
+      case 'login': main = loginView(); break;
+      case 'register': main = registerView(); break;
+      case 'forgot': main = forgotView(); break;
+      case 'reset': main = resetView(); break;
+      case 'account-orders': main = ordersView(); break;
+      case 'account-order': main = orderDetailView(); break;
+      case 'account-points': main = pointsView(); break;
       case 'order-status': main = orderStatusView(); break;
       case 'cart': main = favouritesView(); break; // desktop uses the drawer
       default: main = homeView();
@@ -1252,12 +1715,9 @@
   }
 
   function mAccountView() {
-    return '<div class="m-cart">' +
+    return '<div class="m-cart m-account">' +
       '<h2>我的</h2>' +
-      '<div class="m-cart__line"><div style="flex:1">' +
-        '<div class="m-cart__name">訪客</div>' +
-        '<div class="m-cart__meta">登入後可查看訂單與收藏</div>' +
-      '</div></div>' +
+      accountPanel() +
       '<div class="m-cart__line"><div style="flex:1">' +
         '<div class="m-cart__name">購物袋</div></div>' +
         '<div class="m-cart__amt">' + cartCount() + ' 件</div>' +
@@ -1422,7 +1882,7 @@
      ============================================================ */
 
   // Routes the phone UI doesn't define — fall back to the (responsive) web layout.
-  var DESKTOP_ONLY = ['checkout', 'order-status'];
+  var DESKTOP_ONLY = ['checkout', 'order-status', 'login', 'register', 'forgot', 'reset', 'account-orders', 'account-order', 'account-points'];
 
   function view() {
     var useMobile = state.mode === 'mobile' && DESKTOP_ONLY.indexOf(state.route) < 0;
@@ -1777,6 +2237,116 @@
       submitOrder();
     },
 
+    /* ---- customer account (v0.7.0) ---- */
+
+    doLogin: function () {
+      var a = state.auth;
+      if (a.status === 'pending') return;
+      var er = {};
+      if (!EMAIL_RE.test(a.email.trim())) er.email = '請輸入正確的 email';
+      if (!a.password) er.password = '請輸入密碼';
+      a.errors = er; a.error = ''; a.notice = '';
+      if (Object.keys(er).length) { render(); return; }
+      a.status = 'pending';
+      Commerce.member.login({ email: a.email.trim(), password: a.password, remember: a.remember }).then(finishAuth);
+      a.password = '';   // the core has the value now; nothing here keeps it
+      render();
+    },
+
+    doRegister: function () {
+      var a = state.auth;
+      if (a.status === 'pending') return;
+      var er = {};
+      if (!EMAIL_RE.test(a.email.trim())) er.email = '請輸入正確的 email';
+      if (a.password.length < 8) er.password = '密碼至少 8 個字元';
+      else if (a.password !== a.password2) er.password2 = '兩次輸入的密碼不一致';
+      a.errors = er; a.error = ''; a.notice = '';
+      if (Object.keys(er).length) { render(); return; }
+      a.status = 'pending';
+      Commerce.member.register({ email: a.email.trim(), password: a.password, remember: a.remember }).then(finishAuth);
+      a.password = ''; a.password2 = '';
+      render();
+    },
+
+    doForgot: function () {
+      var r = state.reset;
+      if (r.status === 'pending') return;
+      if (!EMAIL_RE.test(r.email.trim())) { r.error = '請輸入正確的 email'; render(); return; }
+      r.status = 'pending'; r.error = '';
+      Commerce.member.requestPasswordReset(r.email.trim()).then(function (res) {
+        r.status = 'idle';
+        if (res.ok) { r.sent = true; r.email = ''; }
+        else if (res.reason === 'unavailable') r.unavailable = true;   // no reset on this platform yet: the link to this screen disappears
+        else r.error = res.reason === 'rate_limited' ? '嘗試次數過多，請稍後再試' : (res.reason === 'offline' ? '網路連線失敗，請稍後再試' : '請輸入正確的 email');
+        render();
+      });
+      render();
+    },
+
+    doReset: function () {
+      var r = state.reset;
+      if (r.status === 'pending') return;
+      if (r.password.length < 8) { r.error = '密碼至少 8 個字元'; render(); return; }
+      if (r.password !== r.password2) { r.error = '兩次輸入的密碼不一致'; render(); return; }
+      r.status = 'pending'; r.error = '';
+      Commerce.member.completePasswordReset({ token: r.token, password: r.password }).then(function (res) {
+        r.status = 'idle';
+        if (res.ok) {
+          r.token = '';
+          if (Commerce.member.status().signedIn) { go('#/account'); return; }
+          state.auth.notice = '密碼已更新，請用新密碼登入。';
+          go('#/login');
+          return;
+        }
+        r.error = res.reason === 'invalid_token' ? '這個重設連結已失效或已使用，請重新申請。'
+          : res.reason === 'weak_password' ? '密碼至少 8 個字元'
+          : res.reason === 'rate_limited' ? '嘗試次數過多，請稍後再試'
+          : res.reason === 'offline' ? '網路連線失敗，請稍後再試'
+          : '目前無法重設密碼，請聯絡我們協助。';
+        if (res.reason === 'unavailable') r.unavailable = true;
+        render();
+      });
+      r.password = ''; r.password2 = '';
+      render();
+    },
+
+    doLogout: function () {
+      state.leaving = true;
+      Commerce.member.logout().then(function () {
+        state.leaving = false;
+        go('#/');
+        flash('已登出');
+      });
+    },
+
+    loginFromCheckout: function () { state.returnTo = '#/checkout'; },
+
+    ordersPage: function (n) { n = parseInt(n, 10); if (n >= 1) loadOrdersList(n); render(); },
+    pointsPage: function (n) { n = parseInt(n, 10); if (n >= 1) loadPoints(n); render(); },
+
+    rebuy: function () {
+      var d = state.acct.order;
+      if (d.status !== 'ready') return;
+      if (state.catalog.status !== 'ready') { d.notice = ['商品資料還在載入，請稍後再試。']; render(); return; }
+      d.notice = rebuyNotice(Commerce.cart.addFromOrder(d.order, state.catalog.products));
+      render();
+    },
+
+    payOrder: function (id) {
+      var d = state.acct.order;
+      if (d.busy) return;
+      d.busy = true; d.notice = '';
+      render();
+      Commerce.member.startPayment(id).then(function (r) {
+        if (r.kind === 'failed') {
+          d.busy = false; d.notice = ['暫時無法建立付款連結，請稍後再試，或與我們聯繫。'];
+          render();
+          return;
+        }
+        Commerce.checkout.redirectToPayment(r);   // leaves the page
+      });
+    },
+
     retryCatalog: function () { loadCatalog(); render(); },
 
     subscribe: function () {
@@ -1810,18 +2380,33 @@
     fn(el.dataset.a);
   });
 
+  // Forms are handled here (the core cancels every native submit, so Enter in a password field can never put it in the address bar).
+  app.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target && e.target.closest ? e.target.closest('[data-submit]') : null;
+    var fn = f && actions[f.dataset.submit];
+    if (fn) fn();
+  });
+
   app.addEventListener('input', function (e) {
     var el = e.target.closest('[data-act]');
     if (!el) return;
     var parts = el.dataset.act.split(':');
     if (parts[0] !== 'input') return;
 
-    var val = el.value;
+    var val = el.type === 'checkbox' ? el.checked : el.value;
 
     if (parts[1] === 'form') {
       state.form[parts[2]] = val;
       if (state.errors[parts[2]]) { delete state.errors[parts[2]]; render(); }
       return; // no re-render needed while typing
+    }
+
+    if (parts[1] === 'auth' || parts[1] === 'reset') {
+      var scope = state[parts[1]];
+      scope[parts[2]] = val;
+      if (scope.errors && scope.errors[parts[2]]) { delete scope.errors[parts[2]]; render(); }
+      return;
     }
 
     if (parts[1] === 'q') {
@@ -1851,7 +2436,17 @@
   /* ---------- Boot ---------- */
 
   document.documentElement.style.setProperty('--accent', CONFIG.accent);
+  resetAcctData();
   loadCatalog();
+
+  // Customer session: member.js restores it (one refresh) at load; the screens follow status changes.
+  Commerce.member.onChange(onMemberChange);
+  Commerce.member.ready().then(function (st) {
+    state.acct.ready = true; state.acct.signedIn = st.signedIn; state.acct.email = st.email;
+    if (st.signedIn) state.form.email = st.email;
+    acctRouteEffects();
+    render();
+  });
 
   // Content changes after boot (a slow first response, a revalidation, a preview) swap the copy and repaint.
   Commerce.content.onChange(function () { applyPlatformContent(); render(); });

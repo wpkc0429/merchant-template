@@ -57,8 +57,11 @@
     // whether or not the caller still cares about the response.
     placeOrder: function (opts) {
       var f = opts.form;
+      // v0.7.0: a signed-in customer's order always carries the account email (the design layer's form.email is ignored), so it lands in
+      // that customer's order list. Still the guest-checkout path (same endpoint, key and order access token).
+      var acct = C.member && C.member.status();
       var body = {
-        email: f.email,
+        email: acct && acct.signedIn && acct.email ? acct.email : f.email,
         items: C.cart.lines().map(function (l) {
           return { sku_id: l.skuId, quantity: l.qty, gift_message: l.msg || '' };
         }),
@@ -120,6 +123,7 @@
 
   Object.freeze(C.cart);
   Object.freeze(C.checkout);
+  if (C.member) Object.freeze(C.member);   // member.js must load before this file (it adds C.member)
   if (C.variants) Object.freeze(C.variants);   // variants.js must load before this file (it adds C.variants)
   if (C.content) Object.freeze(C.content);   // content.js must load before this file (it adds C.content)
   Object.freeze(C);
