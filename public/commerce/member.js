@@ -71,8 +71,13 @@
 
   /* ---------- refresh token storage ---------- */
 
+  // The store this tab's own session lives in ('' = none yet). A "stay signed in" session (localStorage) is shared by the tabs that hold it;
+  // a session-only one (sessionStorage) is private to its tab. Once a tab owns one it reads, writes and clears only that store, so a tab
+  // with a private session is never taken over, signed out or revoked by another tab's remembered session (and the other way round).
+  var myKind = '';
+
   function readStored() {
-    var stores = ['localStorage', 'sessionStorage'];
+    var stores = myKind ? [myKind] : ['localStorage', 'sessionStorage'];
     for (var i = 0; i < stores.length; i++) {
       try {
         var st = root[stores[i]], v = st && st.getItem(KEY);
@@ -82,13 +87,13 @@
     return { value: '', kind: '' };
   }
   function writeStored(value, kind) {
-    var other = kind === 'localStorage' ? 'sessionStorage' : 'localStorage';
-    try { root[other].removeItem(KEY); } catch (e) { /* none */ }
+    if (myKind && myKind !== kind) { try { root[myKind].removeItem(KEY); } catch (e) { /* none */ } }   // this tab moved from one store to the other
+    myKind = kind;
     try { root[kind].setItem(KEY, value); } catch (e) { /* full or blocked: the session lives in memory only */ }
   }
   function clearStored() {
-    try { root.localStorage.removeItem(KEY); } catch (e) { /* none */ }
-    try { root.sessionStorage.removeItem(KEY); } catch (e) { /* none */ }
+    if (myKind) { try { root[myKind].removeItem(KEY); } catch (e) { /* none */ } }
+    myKind = '';
   }
 
   function tell(msg) { try { if (channel) channel.postMessage(msg); } catch (e) { /* none */ } }
@@ -103,6 +108,7 @@
   function refreshOnce(allowRetry) {
     var tok = readStored(), ep = epoch;
     if (!tok.value) return Promise.resolve('none');
+    myKind = tok.kind;
     return apiFetch('/api/v1/shop/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
       if (ep !== epoch) return 'auth';   // the customer signed out (or in again) while this was in flight: drop the answer
       if (r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token) {
@@ -110,13 +116,17 @@
         // signed out meanwhile (storage empty) the answer is dropped; if it signed in or rotated (a different value) its value wins.
         var now = readStored();
         if (!now.value) return 'auth';
-        if (now.value === tok.value && typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
+        // Another tab signed in (or rotated) in the meantime: its token is the live one. Drop this answer and use that token once, so the
+        // email check below notices a different customer instead of keeping the old customer's access token.
+        if (now.value !== tok.value) return allowRetry ? refreshOnce(false) : 'auth';
+        if (typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
         var a = r.data.access_token, ex = r.data.expires_in;
         // The email always comes from the platform (tokens do not carry it and it is not kept in storage), so a session restored after another
         // tab switched user never keeps the previous user's email. A failure leaves it empty; loadProfile fills it later.
         return apiFetch('/api/v1/shop/me', { auth: a }).then(function (m) {
           if (ep !== epoch) return 'auth';
-          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : '', true);
+          // if /me fails the same lineage keeps the email it had (the checkout lock must not vanish on a hiccup)
+          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : email, true);
           return 'ok';
         });
       }
@@ -169,7 +179,7 @@
         return refresh().then(function (res) {
           if (res !== 'ok') { if (res === 'none') clearMemory(); return { reason: res === 'offline' ? 'offline' : 'auth' }; }
           return call().then(function (r2) {
-            if (r2.status === 401) { clearMemory(); return { reason: 'auth' }; }   // a fresh token is refused too: signed out
+            if (r2.status === 401) return { reason: 'auth' };   // refused even with a fresh token: this call fails (storage is left as it is)
             return { r: r2 };
           });
         });
@@ -388,7 +398,7 @@
       channel = new root.BroadcastChannel(CHANNEL);
       channel.onmessage = function (e) {
         // only follow a sign-out when this tab has no session of its own left (a sessionStorage session is private to its tab)
-        if (e && e.data === 'logout') { if (signedIn && !readStored().value) clearMemory(); }
+        if (e && e.data === 'logout') { if (signedIn && myKind !== 'sessionStorage' && !readStored().value) clearMemory(); }
         else if (e && e.data === 'login') { if (!signedIn && readStored().value) refresh(); }
       };
     } catch (e) { channel = null; }

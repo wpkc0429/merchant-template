@@ -480,3 +480,48 @@ test('review fixes: a stuck memory-only session signs out; a payment url must be
   const t2 = tab(fx); await t2.M.login({ email: 'a@example.test', password: 'password1' });
   assert.deepEqual(plain(await t2.M.startPayment(5)), { kind: 'failed' });
 });
+
+test('review round 2: a private session and a remembered session in two tabs stay separate (refresh, logout, revoke)', async () => {
+  const fx = platform({ ttl: 1 }), local = new Store();
+  fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
+  const a = tab(fx, { local });
+  await a.M.login({ email: 'a@example.test', password: 'password1', remember: false });
+  const b = tab(fx, { local });
+  await b.M.login({ email: 'b@example.test', password: 'password2', remember: true });
+  const aTok = a.session.getItem(KEY());
+  await a.M.listOrders();   // ttl 1 s: A refreshes with ITS OWN token
+  assert.equal(a.M.status().email, 'a@example.test', 'A did not turn into B');
+  assert.ok(a.session.getItem(KEY()) && a.session.getItem(KEY()) !== aTok);
+  assert.ok(local.getItem(KEY()), 'B remembered session untouched by A');
+  await a.M.logout();
+  assert.ok(local.getItem(KEY()), 'a private logout does not delete the remembered session');
+  assert.equal(b.M.status().signedIn, true);
+  assert.ok(![...fx.refresh.values()].includes('a@example.test'), 'A\'s own refresh token was revoked');
+});
+
+test('review round 2: a failed /shop/me on refresh keeps the email; another tab signing in as someone else is picked up by the next refresh', async () => {
+  const fx = platform({ ttl: 1 }), local = new Store();
+  fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
+  const a = tab(fx, { local });
+  await a.M.login({ email: 'a@example.test', password: 'password1', remember: true });
+  const orig = fx.fetch;
+  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/shop/me') ? Promise.resolve(json(500, null)) : orig(u, i));
+  await a.M.listOrders();
+  assert.deepEqual(plain(a.M.status()), { signedIn: true, email: 'a@example.test' });
+  fx.fetch = orig;
+  const b = tab(fx, { local });
+  await b.M.login({ email: 'b@example.test', password: 'password2', remember: true });   // shares the key: a's stored token is now b's
+  const seen = []; a.M.onChange((s) => seen.push(s.email));
+  await a.M.listOrders();
+  assert.equal(a.M.status().email, 'b@example.test', 'the switch is noticed (and announced)');
+  assert.ok(seen.includes('b@example.test'));
+});
+
+test('review round 2: a 401 on a fresh token fails the call but leaves storage alone', async () => {
+  const fx = platform(), t = tab(fx);
+  await t.M.login({ email: 'a@example.test', password: 'password1', remember: true });
+  const orig = fx.fetch;
+  fx.fetch = (u, i) => (new URL(u).pathname.startsWith('/api/v1/shop/orders') ? Promise.resolve(json(401, null)) : orig(u, i));
+  assert.equal((await t.M.listOrders()).reason, 'auth');
+  assert.ok(stored(t), 'the stored token survives');
+});

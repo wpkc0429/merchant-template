@@ -706,7 +706,7 @@
       if (was) { state.form.email = ''; state.auth.email = ''; state.reset.email = ''; }
     }
     // another customer signed in from another tab: drop the previous one's cached data and reload the screen
-    var switched = was && s.signedIn && prevEmail && s.email && prevEmail !== s.email;
+    var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
     if (switched) resetAcctData();
     if (was !== s.signedIn || switched) acctRouteEffects();
     render();
