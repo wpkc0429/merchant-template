@@ -206,7 +206,7 @@ reports team more logout back up down left right plus close image content`.
 | `listOrderPayments(id)` | `payment.view` |
 | `listOrderShipments(id)` | `shipment.view` |
 | `listMembers({page,q})`, `getMember(id)` | `member.view` |
-| `listPointTransactions(id,page)` | `member.view` + `point.view` |
+| `listPointTransactions(id,page)` -> `{items, total}`; each item has the platform's fields plus `actor` (D31: the display name of whoever made a manual adjustment, `Team member` or `Platform admin` when they have none, or `null` for rows that are not manual adjustments; never an email or a phone number) | `member.view` + `point.view` |
 | `memberOrderSummary(id)` | `member.view` + `order.view` |
 | `listMemberTiers()` | `member_tier.view` |
 | `salesReport({from,to,groupBy})`, `productReport({from,to,limit})` | `report.view` (range rules enforced) |
@@ -234,6 +234,7 @@ ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE`.
 | `createCategory({name,slug,parentId})`, `updateCategory(id, {...})`, `moveCategory(id, delta)`, `setProductOrder(categoryId, productIds)`, `deleteCategory(id)` (confirm) | `category.*` |
 | `createShippingMethod({name,carrier,flatRate,isActive})`, `updateShippingMethod(id, {...})`, `setShippingActive(id, bool)` | `shipping_method.*` |
 | `createMemberTier({name,minPoints,discountPercent})`, `updateMemberTier(id, {...})` | `member_tier.*` |
+| `adjustMemberPoints(memberId, {delta, reason})` -> `{ok: true, points, level}` (plus `recovered: true` when the answer was lost and the core confirmed the change by reading the balance again) or `{cancelled: true}` (D31). `delta` must be a JavaScript integer number (parse the field yourself), not zero, at most 100,000 in absolute value; `reason` 1 to 200 characters (counted as code points; control and bidirectional characters are refused). The core reads a FRESH balance, refuses a balance below zero without a request, asks for the confirmation on EVERY adjustment (title, lead-in and button labels from the copy keys `confirm.adjustPoints.*`; the lines with the change, the balance before and after and the reason, and the warning that the ledger entry cannot be deleted, are the core's and cannot be changed), and sends ONE request: when the answer is lost it reads the balance again instead of sending twice, and throws an ActionError `kind: "state"`, `reason: "unknown_outcome"` ("check the ledger, do not retry") if the balance did not change. Other errors: `invalid` with `e.fields` (`/points_delta`, `/reason`), `permission`, `limit` (429), `state` with `reason` `in_progress` (a second call for the same member while one runs; keep the button busy with `ctx.ui.busy`), `gone`. Copy keys: `member.points.adjust.*` (all in `design-defaults/copy.js`; a missing key falls back to the default text). `point.adjust` + `member.view` |
 | `cancelOrder(id)` | confirm; only unpaid + unshipped; `order.cancel` |
 | `createShipment(orderId, {carrier, tracking, quantities})` | state rule (`shipBlocker`) + quantities checked against a fresh read; `shipment.create` |
 | `advanceShipment(orderId, shipmentId, "delivered"\|"returned")` | confirm; `shipment.update` (+ `shipment.return`) |
@@ -297,6 +298,7 @@ Example, show one more fact in the record region: in `design-request.js` `record
 | `design` `designRequest` | `/design` `/design/:id` (nav item `design`, icon `image`) | `design.view` | `design-history.js` `design-request.js` |
 | `designVersionPreview` | `/design/:id/version-preview` (no nav entry; the request screen embeds the same section) | `design.view` | `design-version-preview.js` |
 | `contentSchema` | `/content-schema` (distinct from `/content/:key`: `schema` is a valid document key) | `content.manage` | `content-schema.js` |
+| (core-owned, no route id) | `/settings`, `/settings/payments`, `/settings/publish-hook` (nav item `settings`, icon `settings`; D31) | `shop.view` / `payment_credential.manage` / `content.manage` | none: drawn by the core |
 
 The navigation entry `content` (icon `content`) is listed only for roles with `content.view` (owner and editor; staff see nothing); the schema screen is reached from the list for `content.manage` holders.
 
@@ -460,6 +462,10 @@ Your modules are loaded from `/design/`. The page carries an import map (`index.
 - **If the design looks like the built-in one and a note says "custom design is disabled"**, the isolation could not be verified (the server's CSP lacks the import-map hash, the map text was changed, or the browser has no import maps): the core did not load any design module. That is a hosting problem, not a design bug. Preview hosts must be the same image as production.
 - The console shows one 404 for `/deny/lib/canary/target.js` on every load: that is the start-up check, expected.
 - Not isolation: a module can still read the page and call whatever `ctx` gives it. Firefox and Safari are unverified; there the check fails closed (design off) if the map is not enforced.
+
+### The settings screens (decision D31, v0.8.0)
+
+Shop settings (time zone, admin branding), the ECPay credentials and the content publish hook live on three CORE pages: `#/settings` (the home of the area; the editor sees it read only), `#/settings/payments` and `#/settings/publish-hook` (owner only). You do not draw, replace or call them: they are not route ids (an entry for them in `routes.js` is ignored with a warning), their wording has no copy key, and there is deliberately NO `ctx` function for ECPay, hooks or shop settings, so no secret (HashKey, HashIV, the hook URL, the signing secret) ever passes through code you can call. What you can see: one more item `settings` in `ctx.nav.items` (`{key: "settings", icon: "settings", href: "#/settings"}`, listed only for people with `shop.view`; a shell that hard-codes its navigation must add it; the label is the copy key `nav.settings`), one more icon name (`settings`), and the theme tokens, which colour those pages like the rest (the secret fields sit in a closed shadow root styled by the core). Never ask a merchant to paste real ECPay credentials or a hook URL into a chat or a file; they type them on `/settings/payments` themselves.
 
 ### The personal profile page (decision D21, v0.5.0)
 

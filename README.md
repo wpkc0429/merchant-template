@@ -13,6 +13,7 @@ inside a fenced "design layer".
   warnings in irreversible confirmations, locked-core changes are human-reviewed, merchant repos come from `new-merchant.mjs` and
   syncs from a tag only, the content schema is registered by a human only).
 * Admin personal profile (D21): every signed-in person sets their own display name on a core-owned page (`#/profile`), shown to teammates in the design history; no new `ctx` function (`admin/docs/DESIGN-LAYER.md`).
+* Merchant admin settings (D31): the owner sets the time zone and branding, enters the ECPay credentials (write-only) and manages the content publish hook on core-owned pages (`#/settings`, `#/settings/payments`, `#/settings/publish-hook`), with no `ctx` function for any secret; manual point adjustment is `ctx.actions.adjustMemberPoints` (`admin/docs/DESIGN-LAYER.md`).
 * `.claude/skills/`: `storefront-design`, `admin-design` (operating manuals for design sessions), `merchant-onboarding` (the
   platform operator's playbook this template instantiates), `core-change` (the human-reviewed process for changing the locked
   core or the `ctx` surface) and `template-release-and-sync` (releasing a version, syncing it into a merchant).

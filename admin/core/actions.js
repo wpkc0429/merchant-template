@@ -9,42 +9,23 @@ import * as members from "../lib/members.js";
 import * as team from "../lib/team.js";
 import * as upload from "../lib/upload.js";
 import { t } from "../lib/design.js";
-import { takeCoreUi, toast } from "../ui/kit.js";
+import { toast } from "../ui/kit.js";
 import { showReview } from "../ui/design-review.js";
-import { coreText, CORE_CONFIRM_IDS } from "../lib/fixed-text.js";
-import { fixedWarning, WARNED_CONFIRMS } from "./warnings.js";
-import { parseInteger, isValidSlug } from "../ui/format.js";
+import { coreText } from "../lib/fixed-text.js";
+import { ApiError } from "../lib/api.js";
+import { parseInteger, isValidSlug, formatNumber } from "../ui/format.js";
+import { ask } from "./confirm.js";
 import { need, readOnlyGuarded } from "./guard.js";
 import { requestVersionPreview } from "./version-preview.js";
 import { takeContentActions } from "./content-actions.js";
 import { takeDesignActions } from "./design-actions.js";
-import { ActionError, invalid, blocked } from "./errors.js";
+import { ActionError, invalid, blocked, denied, previewDenied } from "./errors.js";
 
-const { confirmDialog } = takeCoreUi(); // boot phase only (lib/boot.js, D19)
 const createContentActions = takeContentActions();
 const createDesignActions = takeDesignActions();
 
 const S = () => session.shopID;
 const CANCELLED = Object.freeze({ cancelled: true });
-// Confirmation = editable wording from copy (title, lead-in text, button labels) + the core's FIXED warning for the
-// irreversible actions (core/warnings.js; not a copy key, so a design cannot weaken or remove it). `key` is
-// "confirm.<id>"; an id in WARNED_CONFIRMS always renders its fixed warning, any other id is a plain confirm
-// whose message is the copy key `.message`.
-const ask = (key, params, { danger = true, cancelKey, textKey, detail = "" } = {}) => {
-  const id = key.split(".")[1];
-  // The design-history confirmations (approve / reject / cancel / revert) have CORE-OWNED title, button labels and decline label: no copy key
-  // exists for them (lib/fixed-text.js), so a design cannot relabel the real button or retitle the dialog.
-  const core = CORE_CONFIRM_IDS.includes(id);
-  const warned = WARNED_CONFIRMS.includes(id);
-  return confirmDialog({
-    title: core ? coreText(`cf.${id}.title`, params) : t(`${key}.title`, params),
-    message: core ? "" : t(warned ? (textKey || `${key}.text`) : `${key}.message`, params),
-    ...(warned ? { warning: fixedWarning(id, params) } : {}),
-    ...(detail ? { detail: String(detail) } : {}),
-    confirmText: core ? coreText(`cf.${id}.yes`, params) : t(`${key}.yes`, params),
-    ...(core ? { cancelText: coreText("cf.no") } : cancelKey ? { cancelText: t(cancelKey) } : {}), danger,
-  });
-};
 const must = (fields) => { if (Object.keys(fields).length) throw invalid(fields); };
 const idOrNull = (v) => (v === null || v === "" || v === undefined ? null : Number(v));
 
@@ -201,6 +182,64 @@ function tierBody(f) {
 const createMemberTier = async (f) => { need("member_tier.create"); return members.createMemberTier(S(), tierBody(f)); };
 const updateMemberTier = async (id, f) => { need("member_tier.edit"); return members.updateMemberTier(S(), id, tierBody(f)); };
 
+// ── Manual point adjustment (D31) ──────────────────────────────────────
+// The platform has no idempotency key, so a request is NEVER sent twice: when the answer is lost (network, 5xx, timeout) the core reads the balance again and
+// decides from that (balance == old + delta means it went through); otherwise it says "unknown, check the ledger, do not retry". The cap per adjustment (O7)
+// lives here, not on the platform.
+const adjusting = new Set(); // members with an adjustment in flight: a double click or a second call cannot send twice
+const ADJUST_ERR = { int: "member.points.adjust.err.int", zero: "member.points.adjust.err.zero", max: "member.points.adjust.err.max", required: "member.points.adjust.err.reasonRequired", long: "member.points.adjust.err.reasonLong", control: "member.points.adjust.err.reasonControl" };
+const signed = (n) => `${n > 0 ? "+" : ""}${formatNumber(n)}`;
+/** A failure of the adjust request that CANNOT have changed the balance (the platform answered with a client error), as an ActionError. */
+function adjustRefused(e) {
+  if (e.status === 401) return new ActionError("state", t("err.401"), { reason: "unauthorized", status: 401 });
+  if (e.status === 403) return e.code === "preview_read_only" || e.code === "read_only" ? previewDenied() : denied();
+  if (e.status === 404) return new ActionError("state", t("err.404"), { reason: "gone", status: 404 });
+  if (e.status === 429) return new ActionError("limit", t("err.429Wait", { minutes: Math.max(1, Math.ceil((e.retryAfter || 60) / 60)) }), { reason: "rate_limited", status: 429 });
+  if (e.status === 400 || e.status === 422) {
+    const at = new Set((Array.isArray(e.details) ? e.details : []).map((d) => (d && typeof d.pointer === "string" ? d.pointer : "")));
+    const f = {};
+    if (at.has("/points_delta")) f["/points_delta"] = t("member.points.adjust.err.rejected");
+    if (at.has("/reason")) f["/reason"] = t("member.points.adjust.err.rejected");
+    return Object.keys(f).length ? invalid(f) : invalid({}, t("member.points.adjust.err.rejected"));
+  }
+  return new ActionError("state", t("err.generic"), { reason: "error", status: e.status });
+}
+const definite = (e) => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
+
+/** input = {delta: integer, reason: string}. Resolves to {ok: true, points, level} or {cancelled: true}; throws ActionError (kind permission | state | invalid | limit). */
+async function adjustMemberPoints(memberId, input) {
+  need("point.adjust", "member.view");
+  const id = typeof memberId === "string" && /^[0-9]{1,15}$/.test(memberId) ? Number(memberId) : memberId;
+  if (!Number.isSafeInteger(id) || id < 1) throw new ActionError("state", t("err.404"), { reason: "gone", status: 404 });
+  const v = members.validateAdjustment({ delta: input?.delta, reason: input?.reason });
+  if (!v.ok) throw invalid(Object.fromEntries(Object.entries(v.fields).map(([p, code]) => [p, t(ADJUST_ERR[code], { max: formatNumber(members.ADJUST_MAX), reasonMax: members.REASON_MAX })])));
+  if (adjusting.has(id)) throw new ActionError("state", t("member.points.adjust.err.busy"), { reason: "in_progress" });
+  adjusting.add(id);
+  try {
+    let m;
+    try { m = await members.getMember(S(), id); } catch (e) { throw e instanceof ApiError && definite(e) ? adjustRefused(e) : new ActionError("state", t("err.generic"), { reason: "error" }); }
+    const before = Number(m?.points);
+    if (!Number.isSafeInteger(before)) throw new ActionError("state", t("err.generic"), { reason: "error" });
+    const after = before + v.delta;
+    if (after < 0) throw invalid({ "/points_delta": t("member.points.adjust.err.negative", { points: formatNumber(before) }) }); // nothing is sent
+    const who = m.email || t("members.fallbackName", { id });
+    const detail = [coreText("adj.detail.member", { who }), coreText("adj.detail.delta", { delta: signed(v.delta) }), coreText("adj.detail.before", { before: formatNumber(before) }),
+      coreText("adj.detail.after", { after: formatNumber(after) }), coreText("adj.detail.reason", { reason: v.reason })].join("\n");
+    if (!(await ask("confirm.adjustPoints", { email: who, delta: signed(v.delta), before: formatNumber(before), after: formatNumber(after) }, { danger: v.delta < 0, detail }))) return CANCELLED;
+    try {
+      const r = await members.adjustPoints(S(), id, v);
+      return { ok: true, points: r.points, level: r.level };
+    } catch (e) {
+      if (definite(e)) throw adjustRefused(e);
+      // The answer is unknown (the request may or may not have been applied). Never send it again: read the balance instead.
+      let fresh = null;
+      try { fresh = await members.getMember(S(), id); } catch { /* still unknown */ }
+      if (fresh && Number(fresh.points) === after) return { ok: true, points: fresh.points, level: fresh.level ?? null, recovered: true };
+      throw new ActionError("state", t("member.points.adjust.err.unknown"), { reason: "unknown_outcome" });
+    }
+  } finally { adjusting.delete(id); }
+}
+
 // ── Orders and shipments ───────────────────────────────────────────────
 async function cancelOrder(id) {
   need("order.cancel");
@@ -294,7 +333,7 @@ export const actions = readOnlyGuarded({
   uploadProductImage, setImageAlt, deleteImage, moveImage,
   createCategory, updateCategory, deleteCategory, moveCategory, setProductOrder,
   createShippingMethod, updateShippingMethod, setShippingActive,
-  createMemberTier, updateMemberTier,
+  createMemberTier, updateMemberTier, adjustMemberPoints,
   cancelOrder, createShipment, advanceShipment,
   inviteMember, revokeInvitation, setMemberActive,
 });

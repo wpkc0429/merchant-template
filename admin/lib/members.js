@@ -17,8 +17,40 @@ export const getMember = (shopID, id) => api("GET", `${base(shopID)}/members/${i
 
 export async function listPointTransactions(shopID, id, page = 1) {
   const d = await api("GET", `${base(shopID)}/members/${id}/points/transactions?page=${page}&page_size=20`);
-  const items = d.transactions || d.items || d.point_transactions || [];
+  const raw = d.transactions || d.items || d.point_transactions || [];
+  // D31: the admin ledger carries `actor_label` (the display name of whoever made a manual adjustment; never an email or a phone number). `actor` is the same text or null.
+  const items = raw.map((tx) => ({ ...tx, actor: typeof tx?.actor_label === "string" && tx.actor_label ? tx.actor_label : null }));
   return { items, total: d.total ?? items.length };
+}
+
+// ── Manual point adjustment (D31) ──────────────────────────────────────
+export const ADJUST_MAX = 100000;   // the core's cap per adjustment (the platform has none)
+export const REASON_MAX = 200;      // characters (code points), as the platform counts
+// Go's strings.TrimSpace, not JavaScript's trim().
+const SPACE = "\t\n\v\f\r \u0085   -     　";
+const EDGE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
+// Control characters (Cc) and the bidirectional overrides / isolates / marks are REFUSED (a reason is shown to teammates, so it must not reorder text).
+const BAD_REASON = new RegExp("[\u0000-\u001F\u007F-\u009F‪-‮⁦-⁩‎‏؜]");
+/**
+ * The rules for an adjustment, in the order the screen shows them. Returns {ok:true, delta, reason} or {ok:false, fields:{"/points_delta"|"/reason": code}}
+ * with codes "int" | "zero" | "max" (delta) and "required" | "long" | "control" (reason). `delta` must be a JavaScript integer number.
+ */
+export function validateAdjustment({ delta, reason } = {}) {
+  const fields = {};
+  if (typeof delta !== "number" || !Number.isSafeInteger(delta)) fields["/points_delta"] = "int";
+  else if (delta === 0) fields["/points_delta"] = "zero";
+  else if (Math.abs(delta) > ADJUST_MAX) fields["/points_delta"] = "max";
+  const text = typeof reason === "string" ? reason.replace(EDGE, "") : "";
+  let n = 0; for (const _ of text) n++; // eslint-disable-line no-unused-vars
+  if (typeof reason !== "string" || n === 0) fields["/reason"] = "required";
+  else if (BAD_REASON.test(text)) fields["/reason"] = "control";
+  else if (n > REASON_MAX) fields["/reason"] = "long";
+  return Object.keys(fields).length ? { ok: false, fields } : { ok: true, delta, reason: text };
+}
+/** POST .../points/adjust. The caller has validated; this sends exactly the two fields the platform takes. Resolves to {points, level}. */
+export async function adjustPoints(shopID, id, { delta, reason }) {
+  const d = await api("POST", `${base(shopID)}/members/${id}/points/adjust`, { points_delta: delta, reason });
+  return { points: d.points, level: d.level ?? null };
 }
 
 /**

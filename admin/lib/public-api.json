@@ -23,6 +23,7 @@
     "ui"
   ],
   "ctx.actions": [
+    "adjustMemberPoints",
     "advanceShipment",
     "cancelDesignRequest",
     "cancelOrder",

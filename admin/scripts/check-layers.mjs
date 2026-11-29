@@ -6,11 +6,17 @@
 //   core/, app.js   = the facade the design layer sees (ctx), actions, auth and the bootstrap (CORE). No fetch / XHR /
 //                     storage / API paths (all of that goes through lib/); no static imports of design/ (only
 //                     lib/design.js loads it, dynamically).
+//   settings modules (D31) = core/settings.js, ui/settings*.js, lib/shop-settings.js, lib/ecpay.js, lib/publish-hook.js hold or pass secrets (HashKey, HashIV, the publish-hook URL, a signing
+//                     secret). They may not use console.*, storage (localStorage, sessionStorage, indexedDB, caches, cookies), the network or history / location / URLSearchParams
+//                     directly, may not import anything from design/ or design-defaults/, may not use dynamic import() or eval, may not reach a global by a computed name
+//                     (window["..."]), and (outside lib/) may not call JSON.stringify: the request body is built in lib/ only. The scan reads TOKENS (strings, comments and
+//                     template text are not code), so a banned name is found however the line is formatted.
 //   design/, design-defaults/ = presentation views and data. Scanned by scripts/check-design.mjs (no imports of the
 //                     core at all: everything arrives through ctx).
 import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { lexAll } from "./lib/design-scan.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const js = (dir) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((f) => f.endsWith(".js") && !f.includes(".min.")).map((f) => join(dir, f)) : []);
@@ -33,6 +39,34 @@ for (const f of [...js("core"), "app.js"]) {
   const src = strip(readFileSync(join(root, f), "utf8"));
   if (noNetwork.test(src)) fail(f, "core must go through lib/ (no fetch / storage / API paths)");
   if (/from\s+["']\.\.?\/(?:\.\.\/)?(design|design-defaults)\//.test(src)) fail(f, "the core never imports the design layer statically (lib/design.js loads it)");
+}
+// ── the settings modules (D31, O8) ──
+const SETTINGS_BANNED = new Set(["console", "localStorage", "sessionStorage", "indexedDB", "caches", "cookie", "cookieStore", "openDatabase", "eval", "Function", "fetch", "XMLHttpRequest", "sendBeacon",
+  "WebSocket", "EventSource", "BroadcastChannel", "postMessage", "history", "location", "URLSearchParams", "importScripts", "Worker", "SharedWorker", "Reflect", "Proxy"]);
+const GLOBALS = new Set(["window", "globalThis", "self", "top", "parent", "frames"]);
+const settingsFiles = [...["core/settings.js", "lib/shop-settings.js", "lib/ecpay.js", "lib/publish-hook.js"], ...js("ui").map((f) => f.split(sep).join("/")).filter((f) => f.startsWith("ui/settings") && f.endsWith(".js"))]
+  .filter((f) => existsSync(join(root, f)));
+for (const f of settingsFiles) {
+  const { readings, tooAmbiguous } = lexAll(readFileSync(join(root, f), "utf8"));
+  if (tooAmbiguous) { fail(f, `a settings module is too ambiguous to scan (line ${tooAmbiguous.line}): rewrite it`); continue; }
+  const seen = new Set();
+  const say = (m) => { if (!seen.has(m)) { seen.add(m); fail(f, m); } };
+  const inLib = f.startsWith("lib/");
+  for (const toks of readings) {
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], v = toks[i + 1], w = toks[i + 2];
+      if (t.t === "id" && SETTINGS_BANNED.has(t.v)) say(`settings modules may not use ${t.v} (secrets must never reach a log, storage or the URL; D31)`);
+      if ((t.t === "str" || t.t === "tpl") && SETTINGS_BANNED.has(t.v.trim())) say(`settings modules may not name ${t.v.trim()} in a string (computed access to a banned name)`);
+      if (t.t === "id" && GLOBALS.has(t.v) && v && v.t === "punct" && v.v === "[") say("settings modules may not reach a global by a computed name (window[...])");
+      if (t.t === "id" && t.v === "import" && v && v.t === "punct" && v.v === "(") say("settings modules may not use dynamic import()");
+      if (t.t === "id" && t.v === "import" && v && v.t === "punct" && v.v === ".") say("settings modules may not use import.meta");
+      if (t.t === "id" && t.v === "JSON" && v && v.v === "." && w && w.v === "stringify" && !inLib) say("JSON.stringify is allowed only in lib/ (the request body is built there)");
+      if (t.t === "str" && toks[i - 1] && ((toks[i - 1].t === "id" && toks[i - 1].v === "from") || (toks[i - 1].t === "id" && toks[i - 1].v === "import"))) {
+        if (t.v.split("/").some((seg) => seg === "design" || seg === "design-defaults")) say(`settings modules never import the design layer (${t.v})`);
+        else if (!t.v.startsWith("./") && !t.v.startsWith("../")) say(`settings modules import only relative core modules (${t.v})`);
+      }
+    }
+  }
 }
 for (const f of ["config-loader.js", "config.js", "index.html"]) {
   if (existsSync(join(root, f)) && /<script>(?!\s*<)|onerror=|onclick=/.test(readFileSync(join(root, f), "utf8"))) fail(f, "no inline scripts or inline handlers (keeps script-src 'self' possible)");

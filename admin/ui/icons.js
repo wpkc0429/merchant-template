@@ -21,6 +21,7 @@ const PATHS = {
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9h.01",
   profile: "M12 11a3.5 3.5 0 1 0 0-.01M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6",
   content: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h6M9 16h6",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6",
 };
 
 export function icon(name, size = 22) {
