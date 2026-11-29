@@ -15,7 +15,7 @@ export const ROUTE_IDS = [
 /** Icon names the core can draw (ui/icons.js keeps this list in sync; the guard test checks it). */
 export const ICON_NAMES = [
   "home", "orders", "shipments", "products", "categories", "shippingMethods", "members", "reports", "team",
-  "more", "logout", "back", "up", "down", "left", "right", "plus", "close", "image", "content", "profile",
+  "more", "logout", "back", "up", "down", "left", "right", "plus", "close", "image", "content", "profile", "settings",
 ];
 
 export const LIMITS = {
@@ -44,7 +44,9 @@ export const placeholdersOf = (s) => [...String(s).matchAll(PLACEHOLDER_RE)].map
 export const WARNED_CONFIRM_IDS = ["cancelOrder", "shipDelivered", "shipReturned", "deleteProduct", "deleteImage", "deleteCategory", "disableMember", "revokeInvite",
   "publishContent", "unpublishContent", "deleteContent", "restoreContent", "registerContentSchema", "registerContentSchemaRemovals",
   // design history (T1-T4 PR2, D14): approving a design or a revert puts it live for everyone; reject and cancel end a request; revert creates one
-  "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign"];
+  "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign",
+  // settings and manual points (D31): a point adjustment is permanent (the ledger has no delete); the other six sit on core-owned screens (no copy key at all, lib/fixed-text.js CORE_CONFIRM_IDS)
+  "adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"];
 
 const CONFIRM_KEY_RE = /^confirm\.([A-Za-z0-9]+)\.(.+)$/;
 const FIXED_WARNING_MSG = "the warning of an irreversible confirmation is FIXED by the core (core/warnings.js) and cannot be defined, reworded or removed in copy; edit only title, text and the button labels";

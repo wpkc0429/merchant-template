@@ -458,3 +458,18 @@ select.input { appearance: none; padding-right: 36px; background-image: linear-g
 .profile-hint__text { margin: 0; }
 .profile-hint__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .profile-hint .btn { min-height: 44px; }
+
+/* Settings (D31): drawn by the core (ui/settings*.js); the design themes them through the tokens only. */
+.settings__body { display: grid; gap: 16px; max-width: 640px; }
+.settings__intro { margin: 0; color: var(--ink-soft); }
+.settings__form { display: grid; gap: 14px; }
+.settings__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.settings__actions .btn, .settings .input { min-height: 44px; }
+.settings__status { font-size: 14px; color: var(--ink-soft); }
+.settings__status:empty { display: none; }
+.settings__now { margin: 0; font-size: 14px; color: var(--ink-soft); }
+.settings__facts { margin: 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.settings__cards { display: grid; gap: 12px; }
+@media (min-width: 700px) { .settings__cards { grid-template-columns: 1fr 1fr; } }
+.settings__card { display: grid; gap: 4px; min-height: 44px; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); color: inherit; text-decoration: none; }
+.settings__card:hover { border-color: var(--ink); }

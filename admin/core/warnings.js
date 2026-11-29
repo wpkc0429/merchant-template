@@ -29,6 +29,14 @@ const W = {
   approveRevert: "核准後，{siteName}會在數分鐘內換回「{tag}」這個舊版設計，所有人立刻看到。內容文件不受影響；舊設計若讀不到現在的內容，會顯示預設文案。要再換回來，需要再提出一個還原請求。",
   rejectDesign: "拒絕後這次改版就結束，這個版本不會上線，也無法重新開啟；想繼續要重新提出需求。如果只是想請 AI 再調整，請改按「要求修改」。",
   cancelDesign: "取消後這次改版就結束，進行中的預覽會被丟棄，無法重新開啟。",
+  // settings and manual points (D31)
+  adjustPoints: "調整會立即生效並寫入點數流水（含操作人與理由），無法刪除，只能再做一筆反向調整。",
+  changeTimezone: "報表的日界線會改變，已產生的歷史報表數字可能重新分組。",
+  saveEcpayCredentials: "這會立刻影響顧客的結帳。請確認你填的是綠界後台提供給你的值；本系統不會再顯示 HashKey／HashIV，也無法讀回。",
+  setPublishHook: "之後每次發佈內容都會呼叫這個網址（去抖動合併）。網址等同授權，請勿分享。",
+  fireHook: "這會立刻觸發站台重新部署，並佔用今天的呼叫上限。",
+  deletePublishHook: "刪除後，發佈內容不會再通知網站重新部署，也無法復原網址（要再設定得重新貼上）。",
+  rotateHookSecret: "舊的簽章會立刻失效，接收端要改用新值。新的 secret 只會顯示一次。",
   revertDesign: "這只會建立一個新的還原請求，不會馬上改變{siteName}；之後仍要通過檢查、預覽，並由你再次核准才會上線。內容文件不受影響，也不會重新註冊內容結構。",
 };
 export const FIXED_WARNINGS = Object.freeze(W);

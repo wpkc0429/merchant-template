@@ -12,7 +12,7 @@ const f = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '
 test('D21 is recorded (newest first) with the owner approval, the validation, the sealed API, the light-DOM decision, the entry points and what the design layer gets', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[6], 'D24'); assert.equal(ids[7], 'D23'); assert.equal(ids[8], 'D22'); assert.equal(ids[9], 'D21'); assert.equal(ids[10], 'D20');
+  assert.equal(ids[7], 'D24'); assert.equal(ids[8], 'D23'); assert.equal(ids[9], 'D22'); assert.equal(ids[10], 'D21'); assert.equal(ids[11], 'D20');
   const start = lines.findIndex((l) => l.startsWith('### D21.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -47,7 +47,7 @@ test('the profile page and its API stay out of reach: no export by name, no desi
   assert.match(lib, /export const takeProfileApi = capability\(/);
   assert.doesNotMatch(lib, /export (async )?function (loadMe|saveName)/);
   for (const file of ['admin/core/profile.js', 'admin/ui/profile.js']) assert.doesNotMatch(f(file), /fetch\s*\(|sessionStorage|localStorage|\/api\/v1|console\./, file);
-  assert.match(f('admin/app.js'), /def\.core === true && def\.id === "profile"/);
+  assert.match(f('admin/app.js'), /def\.core === true && CORE_SCREENS\[def\.id\]/); assert.match(f('admin/app.js'), /profile: mountProfile/);
 });
 
 test('real Chromium: the profile page, the navigation entry and the hint (skips cleanly without Playwright)', { timeout: 280000 }, () => {

@@ -44,6 +44,15 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
 .input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid {edge}; border-radius: {rsm}; background: {card}; color: {ink}; font: inherit; font-size: 15px; }
 .input--area { resize: vertical; min-height: 90px; line-height: 1.6; }
 .notice { background: {band}; border-radius: {rsm}; padding: 10px 14px; font-size: 14px; color: {soft}; }
+.field__hint { font-size: 12.5px; color: {muted}; }
+.field__error { font-size: 13px; color: {err}; }
+.field__error:empty { display: none; }
+.input[aria-invalid="true"] { border-color: {err}; }
+.sf { display: grid; gap: 14px; }
+.sf__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sf__row .input { flex: 1 1 200px; width: auto; }
+.sf__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.sf__status { font-size: 13.5px; color: {soft}; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .check input { width: 22px; height: 22px; accent-color: {prim}; flex: none; }
 .dlg-rv { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; overflow-y: auto; }

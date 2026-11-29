@@ -17,6 +17,7 @@ export const SUITES = [
   ['admin/e2e/import-map.mjs', 83],
   ['admin/e2e/hardening.mjs', 58],
   ['admin/e2e/profile.mjs', 50],
+  ['admin/e2e/settings.mjs', 123],               // v0.8.0 (D31): merchant settings, secrets and points against a fake API, 154 checks when written
   ['admin/e2e/design-history.mjs', 77],
   ['admin/e2e/design-review.mjs', 148],
   ['tests/e2e/content-storefront.mjs', 25],

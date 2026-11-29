@@ -363,6 +363,81 @@ const git = (root, ...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "
   ok("scripts/test-profile.mjs passes (personal profile)", r.status === 0, r.stdout + r.stderr);
 }
 
+// ── 7e. merchant settings (D31): offline tests of the validation, the sealed capabilities, the permission matrix, the point adjustment and the controllers (2 modes) ──
+{
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/test-settings.mjs")], { encoding: "utf8" });
+  ok("scripts/test-settings.mjs passes (merchant settings)", r.status === 0, r.stdout + r.stderr);
+}
+
+// ── 7f. the settings-modules rule of scripts/check-layers.mjs (D31, O8): console, storage, network, design imports, computed globals, dynamic code ──
+{
+  const dir = checkout();
+  try {
+    const layers = () => spawnSync(process.execPath, [path.join(dir, "scripts/check-layers.mjs")], { encoding: "utf8" });
+    const base = layers();
+    ok("settings rule: the shipped settings modules pass", base.status === 0, base.stdout + base.stderr);
+    const FILES = ["core/settings.js", "ui/settings.js", "ui/settings-payments.js", "ui/settings-hook.js", "ui/settings-root.js", "ui/settings-new.js", "lib/ecpay.js", "lib/publish-hook.js", "lib/shop-settings.js"];
+    const originals = Object.fromEntries(FILES.filter((f) => existsSync(path.join(dir, f))).map((f) => [f, readFileSync(path.join(dir, f), "utf8")]));
+    const bad = [
+      ["console.log", 'const secret = "x"; console.log(secret);', /may not use console/],
+      ["console in a bracket string", 'const c = window["console"]; c.log(1);', /computed name|console in a string/],
+      ["console split across a concatenation (a computed global)", 'const c = globalThis["con" + "sole"];', /computed name/],
+      ["an alias of console", "const log = console;", /may not use console/],
+      ["localStorage", 'localStorage.setItem("k", v);', /may not use localStorage/],
+      ["sessionStorage", 'sessionStorage.setItem("k", v);', /may not use sessionStorage/],
+      ["indexedDB", "indexedDB.open(x);", /may not use indexedDB/],
+      ["document.cookie", "document.cookie = v;", /may not use cookie/],
+      ["caches", "caches.open(x);", /may not use caches/],
+      ["fetch", "fetch(u);", /may not use fetch/],
+      ["XMLHttpRequest", "new XMLHttpRequest();", /may not use XMLHttpRequest/],
+      ["sendBeacon", "navigator.sendBeacon(u, v);", /may not use sendBeacon/],
+      ["history", "history.replaceState(null, '', v);", /may not use history/],
+      ["location", "location.hash = v;", /may not use location/],
+      ["URLSearchParams", "new URLSearchParams({ k: v });", /may not use URLSearchParams/],
+      ["postMessage", "x.postMessage(v);", /may not use postMessage/],
+      ["eval", "eval(v);", /may not use eval/],
+      ["Function", "new Function(v);", /may not use Function/],
+      ["Reflect", "Reflect.get(window, v);", /may not use Reflect/],
+      ["a design import", 'import { x } from "../design/views/home.js";\nexport const y = x;', /never import the design layer/],
+      ["a design-defaults import", 'import "../design-defaults/copy.js";', /never import the design layer/],
+      ["a bare import", 'import x from "lodash";\nexport const y = x;', /only relative core modules/],
+      ["a dynamic import", "const m = await import(v);", /dynamic import/],
+      ["import.meta", "const u = import.meta.url;", /import\.meta/],
+      ["a template with a banned id in an expression", "const s = `${localStorage.getItem(1)}`;", /may not use localStorage/],
+    ];
+    for (const f of ["core/settings.js", "ui/settings-hook.js", "ui/settings-new.js"]) {
+      for (const [name, code, re] of bad) {
+        for (const k of Object.keys(originals)) write(dir, k, originals[k]);
+        write(dir, f, (originals[f] || "") + "\n" + code + "\n");
+        const r = layers();
+        ok(`settings rule: ${name} in ${f} -> exit 1`, r.status === 1 && re.test(r.stderr) && r.stderr.includes(f), r.stderr.slice(0, 300));
+      }
+    }
+    rmSync(path.join(dir, "ui/settings-new.js"), { force: true });
+    for (const k of Object.keys(originals)) write(dir, k, originals[k]);
+    // JSON.stringify: refused in core/ and ui/, allowed in lib/ (the request body is built there)
+    write(dir, "ui/settings-payments.js", originals["ui/settings-payments.js"] + "\nexport const j = JSON.stringify({ a: 1 });\n");
+    let r = layers();
+    ok("settings rule: JSON.stringify in ui/settings*.js -> exit 1", r.status === 1 && /JSON\.stringify is allowed only in lib/.test(r.stderr), r.stderr);
+    write(dir, "ui/settings-payments.js", originals["ui/settings-payments.js"]);
+    write(dir, "lib/ecpay.js", originals["lib/ecpay.js"] + "\nexport const j = JSON.stringify({ a: 1 });\n");
+    r = layers();
+    ok("settings rule: JSON.stringify in lib/ecpay.js is allowed", r.status === 0, r.stderr);
+    write(dir, "lib/ecpay.js", originals["lib/ecpay.js"]);
+    // comments, plain words in strings and a property named like a banned id on another word are not code
+    write(dir, "ui/settings-hook.js", originals["ui/settings-hook.js"] + '\n// console.log(localStorage) is banned\n/* import("../design/x.js") */\nexport const note = "the console shows nothing, history is not kept";\n');
+    r = layers();
+    ok("settings rule: comments and sentences in strings are not code (exit 0)", r.status === 0, r.stderr);
+    write(dir, "ui/settings-hook.js", originals["ui/settings-hook.js"]);
+    // a NEW file named ui/settings-<anything>.js is covered without listing it
+    write(dir, "ui/settings-extra.js", 'console.log("x");\n');
+    r = layers();
+    ok("settings rule: a new ui/settings-*.js file is covered automatically", r.status === 1 && /ui\/settings-extra\.js/.test(r.stderr) && /may not use console/.test(r.stderr), r.stderr);
+    rmSync(path.join(dir, "ui/settings-extra.js"));
+    for (const k of Object.keys(originals)) write(dir, k, originals[k]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 // ── 7. version preview core + preview-mode read-only + the core banner (offline; runs itself as a normal page and as a preview host) ──
 {
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/test-preview.mjs")], { encoding: "utf8" });

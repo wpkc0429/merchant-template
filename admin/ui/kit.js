@@ -185,6 +185,8 @@ export function showDialog(opts) { return buildDialog(opts, (dialog) => { docume
 let coreDialogsOpen = 0;
 /** True while a core dialog is open (ctx.ui.showDialog refuses meanwhile). */
 export const coreDialogOpen = () => coreDialogsOpen > 0;
+/** The ONE place in the shipped code that creates a shadow root: always CLOSED (the core dialogs and the secret fields of the settings screens, D31). */
+const closedRoot = (host) => host.attachShadow({ mode: "closed" });
 const supportsShadow = () => { try { return typeof CSSStyleSheet === "function" && "replaceSync" in CSSStyleSheet.prototype && typeof ShadowRoot === "function"; } catch { return false; } };
 const HOST_STYLE = [["all", "initial"], ["display", "block"], ["position", "static"], ["visibility", "visible"], ["opacity", "1"], ["filter", "none"], ["transform", "none"],
   ["clip-path", "none"], ["mask", "none"], ["direction", "ltr"], ["unicode-bidi", "normal"], ["zoom", "1"], ["pointer-events", "auto"], ["contain", "none"]];
@@ -208,12 +210,38 @@ function readTokens(host, colorProbe) {
   return { color, raw };
 }
 
+/**
+ * A block of core UI in its own CLOSED shadow root, styled like the core dialogs (D31: the secret fields of the settings screens). Returns {host, root, attach(parent)}: build the content
+ * into `root` (a ShadowRoot, or the host itself in a browser without constructable stylesheets), then attach(parent) puts the host into the page and reads the design's tokens once.
+ * Nothing outside can reach what is inside: no document.querySelector, no `shadowRoot` property, no event target (events are retargeted to the host; ui/settings-root.js also keeps
+ * keyboard, input and paste events from leaving it). `closed` says whether the isolation exists.
+ */
+export function coreRoot() {
+  const host = document.createElement("div");
+  host.setAttribute("data-core", "secret-fields");
+  for (const [k, v] of HOST_STYLE) host.style.setProperty(k, v, "important");
+  const closed = supportsShadow();
+  if (!closed) return { host, root: host, closed: false, attach: (parent) => { parent.append(host); } };
+  const root = closedRoot(host);
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(buildCoreCss(resolveTheme({ color: () => null, raw: () => "" })));
+  root.adoptedStyleSheets = [sheet];
+  const colorProbe = document.createElement("div");
+  colorProbe.className = "zprobe";
+  root.append(colorProbe);
+  const attach = (parent) => {
+    parent.append(host);
+    try { sheet.replaceSync(buildCoreCss(resolveTheme(readTokens(host, colorProbe)))); } catch { /* no layout (a test DOM): the defaults stay */ }
+  };
+  return { host, root, closed: true, attach };
+}
+
 function showCoreDialog(opts) {
   if (!supportsShadow()) return showDialog(opts); // an old browser: the light dialog (styled by styles.css), without the isolation
   const host = document.createElement("div");
   host.setAttribute("data-core", "dialog");
   for (const [k, v] of HOST_STYLE) host.style.setProperty(k, v, "important"); // CSSOM, so it is allowed by style-src 'self' and beats any author !important
-  const root = host.attachShadow({ mode: "closed" });
+  const root = closedRoot(host);
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(buildCoreCss(resolveTheme({ color: () => null, raw: () => "" }))); // the defaults until the first read of the design's tokens
   root.adoptedStyleSheets = [sheet];

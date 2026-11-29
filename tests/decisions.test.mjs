@@ -283,11 +283,14 @@ test('a merchant admin whose deploy config has lost its CSP fails the admin guar
 test('fixed warnings: every irreversible confirm in core/actions.js goes through ask() with a core warning; no copy key can carry one', async () => {
   const actions = tplFile('admin/core/actions.js');
   const { WARNED_CONFIRM_IDS, fixedWarning } = await import('../admin/core/warnings.js').then(async (w) => ({ ...w, ...(await import('../admin/lib/design-schema.js')) }));
-  // the only direct confirmDialog call is inside ask()
-  assert.equal([...actions.matchAll(/confirmDialog\(\{/g)].length, 1, 'actions.js must not open its own confirmDialog; use ask()');
+  // the only direct confirmDialog call is inside ask(), which lives in core/confirm.js since D31 (core/settings.js uses the same function)
+  const confirmJs = tplFile('admin/core/confirm.js');
+  assert.equal([...confirmJs.matchAll(/confirmDialog\(\{/g)].length, 1, 'confirm.js holds the one confirmDialog call');
+  assert.equal([...actions.matchAll(/confirmDialog\(\{/g)].length, 0, 'actions.js must not open its own confirmDialog; use ask()');
+  assert.ok(actions.includes('import { ask } from "./confirm.js"'), 'actions.js uses the shared ask()');
   const used = [...actions.matchAll(/ask\(\s*(?:target === "returned" \? "confirm\.shipReturned" : "confirm\.shipDelivered"|active \? "confirm\.enableMember" : "confirm\.disableMember"|"(confirm\.\w+)")/g)];
   assert.ok(used.length >= 6);
-  const ids = new Set([...actions.matchAll(/confirm\.([A-Za-z]+)/g)].map((m) => m[1]).filter((i) => !['yes', 'no', 'title'].includes(i)));
+  const ids = new Set([...actions.matchAll(/confirm\.([A-Za-z]+)/g)].map((m) => m[1]).filter((i) => !['yes', 'no', 'title', 'js'].includes(i)));
   const defaults = (await import('../admin/design-defaults/copy.js')).default;
   for (const id of ids) {
     const warned = WARNED_CONFIRM_IDS.includes(id);
