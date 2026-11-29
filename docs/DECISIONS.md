@@ -6,6 +6,20 @@ first. Newest first. This file is part of the locked core (it is synced to merch
 
 ## 2026-11-29, decided by the owner
 
+### D33. UIUX guidance for the AI-editable design layer: a blend of Material 3 and Apple HIG, as rules, tokens and a checklist (no guard change)
+
+Decided by the owner on 2026-11-29 (the five recommended directions below), as a documentation-only core change under D10 (independent review required). It adds a skill and no code: `.claude/skills/uiux-design/` (`SKILL.md` = the rules the design-edit AI must follow; `references/guideline.md` = the Material versus HIG comparison, sources and what is verified; `references/tokens-proposal.md` = token proposals, not applied; `references/screen-checklist.md` = the per-screen pass/fail list), plus a pointer from `storefront-design` and `admin-design`. `template.json`, `lockedPaths`, every guard and script, both hash manifests and every design-layer file are unchanged.
+
+* **Blend route.** Material 3 structure (named colour roles, state layers, motion tokens, a fixed type scale) with HIG restraint (whitespace, one primary action, quiet depth). Merchants change role values, fonts and the radius step, never the structural rules.
+* **Touch targets.** 44 px by default, 48 px for primary actions, 40 px only for dense admin rows whose whole row (at least 44 px) is the hit area.
+* **Contrast.** WCAG AA is a hard rule (4.5:1 text, 3:1 large text, icons, borders and focus rings).
+* **Dark mode.** The admin provides it now; the storefront dark tokens are defined and reserved, not required.
+* **Checks.** Start cheap, but nothing is added here. A token and contrast script, a wider CSS scan and, later, browser measurement would each be a locked-core change (new or changed scripts); they are recorded as proposals in `references/guideline.md` section 5 and need a separate owner decision and review. Until then the rules bind the AI by instruction and the report against the checklist, not by a guard.
+* **zh-TW typography** (body line height 1.7, headings 1.4, about 40 characters per line, no letter spacing, `line-break: strict`, tabular numerals) is OUR proposal: neither Material nor HIG covers CJK. Material's 48 dp target and contrast ratios, and the m3.material.io pages, were not read from the source and are marked unverified; the HIG pages and the Material token source code were read.
+* **Observed while researching (not changed here).** The default storefront `--muted-3`, `--muted-4`, `--muted-5` are 3.12, 3.29 and 3.47:1 on `--paper`, below AA for text. Recorded for the owner; the palette is a design-layer matter.
+
+**Guard rules and scripts changed by D33 (for the independent review): none.** The decision-id position asserts in the existing suites moved by one for D33.
+
 ### D32. Storefront search: `ShopCommerce.searchProducts`, a #/search results page in the default design, and the automatic sign-in after a password reset (template core v0.7.0)
 
 Decided by the owner (every recommendation of the OpenSpec change `storefront-customer-features`, Owner decisions B1 to B14, in particular B5 search UI, B6 filter options derived from the loaded catalogue, B14 automatic sign-in after a reset), as a locked-core change under D10: independent review required. The third part of that change after variants (D29) and accounts (D30), released after the admin settings (D31) as the next template version (v0.7.0 after the consolidated v0.6.0). Not tagged here (`template.json` stays 0.5.1; the maintainer tags). It needs the platform change `storefront-customer-features` P1 (the query parameters of `GET /shop/products` and the `X-Search-Applied` header) and P2 (the confirm endpoint answers `200 {"email"}`); both are additive and already in the platform repo, and this release degrades safely on a platform without them (below). No new locked file, no new script tag, no `ctx` function, no `SHOP_CONFIG` key, no CSP, `_headers` or `merchant.headers.json` change (the same API origin).

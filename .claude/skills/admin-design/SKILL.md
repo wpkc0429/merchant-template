@@ -51,6 +51,10 @@ Worked examples (colour change, rename a label, hide a field, reorder nav, resty
 
 `views/design-history.js` (/design) and `views/design-request.js` (/design/:id), with `parts/design-history-parts.js` and the nav item "設計歷史", are ordinary design-layer screens: restyle or rearrange them freely (details and rules: `docs/DESIGN-LAYER.md` section 4, "The design history screens"). Keep the two regions ("what the service claims (not verified by the platform)" and "platform record") labelled and apart, render every prompt, name and path as text, keep buttons behind `can()`, and never draw your own approve or reject: `ctx.actions.openDesignReview` is the only way and its dialog is core. A preview host sets `ctx.route.state.readOnly`: leave actions out there. A merchant design that predates v0.5.0 adopts these screens by copying the two views, the part, the routes `design` and `designRequest`, the `dh.*` and `nav.design` copy keys and the theme.css block from `admin/design-defaults/`.
 
+## UIUX rules (D33)
+
+Touch targets, WCAG AA contrast, type scale, zh-TW typography, dark role set, states and the per-screen checklist (list, form, dialog, dashboard) are in `.claude/skills/uiux-design`. Read it before changing tokens, theme or any view, and report against its checklist. No guard enforces them yet; the core-owned dialogs and `admin/styles.css` stay out of reach.
+
 ## Escalate (say so and stop; never work around)
 
 - Adding a function or action to `ctx`, a new copy key, or any other locked-core change: that is a human-reviewed core change (`.claude/skills/core-change`). Only a human runs `check-design.mjs --update`; you never do.
