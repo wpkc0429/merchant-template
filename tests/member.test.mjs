@@ -525,3 +525,21 @@ test('review round 2: a 401 on a fresh token fails the call but leaves storage a
   assert.equal((await t.M.listOrders()).reason, 'auth');
   assert.ok(stored(t), 'the stored token survives');
 });
+
+test('review round 3: after a user switch a failing /shop/me never leaves the old email; a tab without a session of its own cannot revoke another tab', async () => {
+  const fx = platform({ ttl: 1 }), local = new Store();
+  fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
+  const a = tab(fx, { local });
+  await a.M.login({ email: 'a@example.test', password: 'password1', remember: true });
+  const b = tab(fx, { local });
+  await b.M.login({ email: 'b@example.test', password: 'password2', remember: true });
+  const orig = fx.fetch;
+  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/shop/me') ? Promise.resolve(json(500, null)) : orig(u, i));
+  await a.M.listOrders();
+  assert.notEqual(a.M.status().email, 'a@example.test');
+  fx.fetch = orig;
+  const c = tab(fx, { local: new Store() });
+  const before = [...fx.refresh.keys()].length;
+  await c.M.logout();
+  assert.equal([...fx.refresh.keys()].length, before);
+});

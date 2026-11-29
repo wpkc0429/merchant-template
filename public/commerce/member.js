@@ -75,6 +75,7 @@
   // a session-only one (sessionStorage) is private to its tab. Once a tab owns one it reads, writes and clears only that store, so a tab
   // with a private session is never taken over, signed out or revoked by another tab's remembered session (and the other way round).
   var myKind = '';
+  var held = '';   // the refresh token this tab itself last stored: a different value in storage means another tab changed the session
 
   function readStored() {
     var stores = myKind ? [myKind] : ['localStorage', 'sessionStorage'];
@@ -88,12 +89,12 @@
   }
   function writeStored(value, kind) {
     if (myKind && myKind !== kind) { try { root[myKind].removeItem(KEY); } catch (e) { /* none */ } }   // this tab moved from one store to the other
-    myKind = kind;
+    myKind = kind; held = value;
     try { root[kind].setItem(KEY, value); } catch (e) { /* full or blocked: the session lives in memory only */ }
   }
   function clearStored() {
     if (myKind) { try { root[myKind].removeItem(KEY); } catch (e) { /* none */ } }
-    myKind = '';
+    myKind = ''; held = '';
   }
 
   function tell(msg) { try { if (channel) channel.postMessage(msg); } catch (e) { /* none */ } }
@@ -105,10 +106,11 @@
   }
 
   // One refresh attempt for the stored token. -> 'ok' | 'none' | 'auth' | 'offline'
-  function refreshOnce(allowRetry) {
+  function refreshOnce(allowRetry, switched) {
     var tok = readStored(), ep = epoch;
     if (!tok.value) return Promise.resolve('none');
     myKind = tok.kind;
+    if (held && tok.value !== held) switched = true;   // another tab replaced this tab's session: do not carry the old email over
     return apiFetch('/api/v1/shop/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
       if (ep !== epoch) return 'auth';   // the customer signed out (or in again) while this was in flight: drop the answer
       if (r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token) {
@@ -118,7 +120,7 @@
         if (!now.value) return 'auth';
         // Another tab signed in (or rotated) in the meantime: its token is the live one. Drop this answer and use that token once, so the
         // email check below notices a different customer instead of keeping the old customer's access token.
-        if (now.value !== tok.value) return allowRetry ? refreshOnce(false) : 'auth';
+        if (now.value !== tok.value) return allowRetry ? refreshOnce(false, true) : 'auth';
         if (typeof r.data.refresh_token === 'string' && r.data.refresh_token) writeStored(r.data.refresh_token, tok.kind);
         var a = r.data.access_token, ex = r.data.expires_in;
         // The email always comes from the platform (tokens do not carry it and it is not kept in storage), so a session restored after another
@@ -126,7 +128,7 @@
         return apiFetch('/api/v1/shop/me', { auth: a }).then(function (m) {
           if (ep !== epoch) return 'auth';
           // if /me fails the same lineage keeps the email it had (the checkout lock must not vanish on a hiccup)
-          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : email, true);
+          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : (switched ? '' : email), true);
           return 'ok';
         });
       }
@@ -248,6 +250,7 @@
   }
 
   function logout() {
+    if (!myKind) return Promise.resolve({ ok: true });   // this tab has no session of its own: never revoke another tab's
     var tok = readStored().value;
     clearStored(); clearMemory(); tell('logout');   // always: local state goes first, whatever the network does
     if (!tok) return Promise.resolve({ ok: true });
