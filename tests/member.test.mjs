@@ -24,7 +24,7 @@ const json = (status, data) => ({ status, json: () => Promise.resolve(data), hea
 function platform(opts = {}) {
   const fx = {
     log: [], n: 0, down: false, accounts: new Map([['a@example.test', { pw: 'password1', id: 7 }]]), refresh: new Map(), access: new Map(),
-    resetTokens: new Map(), resetStatus: 202, confirmStatus: 204, ttl: 900, ...opts
+    resetTokens: new Map(), resetStatus: 202, confirmStatus: 204, confirmBody: 'email', ttl: 900, ...opts
   };
   fx.issue = (email) => {
     const a = 'acc_' + ++fx.n, r = 'ref_' + ++fx.n;
@@ -61,7 +61,9 @@ function platform(opts = {}) {
       const e = fx.resetTokens.get(body.token);
       if (!e) return Promise.resolve(json(401, { error: { code: 'invalid_token' } }));
       fx.resetTokens.delete(body.token); fx.accounts.set(e, { pw: body.password, id: 7 });
-      return Promise.resolve({ status: 204, json: () => Promise.reject(new Error('no body')), headers: { get: () => null } });
+      if (fx.confirmBody === 'email') return Promise.resolve(json(200, { email: fx.confirmEmail || e }));   // the platform since P2: 200 {email}
+      if (fx.confirmBody === 'noemail') return Promise.resolve(json(200, {}));
+      return Promise.resolve({ status: 204, json: () => Promise.reject(new Error('no body')), headers: { get: () => null } });   // an older platform
     }
     if (p === '/guest/checkout') return Promise.resolve(json(201, { order: { id: 1, subtotal_amount: 100, shipping_fee: 0, total_amount: 100 }, order_access_token: 'oat' }));
     if (!who) return Promise.resolve(json(401, { error: { code: 'unauthorized' } }));
@@ -293,16 +295,29 @@ test('password reset: request maps 404 / 501 / 503 to unavailable, 202 to ok, ot
   assert.ok(!fx.log.some((l) => l.url.includes('@')), 'the email never goes into a URL');
 });
 
-test('password reset: complete signs in (remember=false) when the email is known, else succeeds signed out; reasons for failures', async () => {
+test('password reset: complete signs in with the email of the answer (remember=false); an answer without it succeeds signed out; reasons for failures', async () => {
   const fx = platform(), t = tab(fx);
-  fx.resetTokens.set('tok1', 'a@example.test'); fx.resetTokens.set('tok2', 'a@example.test');
-  assert.deepEqual(plain(await t.M.completePasswordReset({ token: 'tok1', password: 'brand-new-pw', email: 'a@example.test' })), { ok: true });
+  fx.resetTokens.set('tok1', 'a@example.test'); fx.resetTokens.set('tok2', 'a@example.test'); fx.resetTokens.set('tok3', 'a@example.test'); fx.resetTokens.set('tok4', 'a@example.test');
+  // a design-supplied email is ignored: only the platform's answer names the account
+  assert.deepEqual(plain(await t.M.completePasswordReset({ token: 'tok1', password: 'brand-new-pw', email: 'someone-else@example.test' })), { ok: true, signedIn: true });
   assert.equal(t.M.status().signedIn, true);
+  assert.equal(t.M.status().email, 'a@example.test');
   assert.ok(t.session.getItem(KEY()) && !t.local.getItem(KEY()), 'remember=false');
+  const loginCall = fx.log.filter((l) => l.path === '/auth/login').pop();
+  assert.deepEqual(plain(loginCall.body), { email: 'a@example.test', password: 'brand-new-pw' });
+  assert.ok(fx.log.every((l) => !l.url.includes('brand-new-pw') && !l.url.includes('tok1')), 'neither the password nor the token is ever in a URL');
+  assert.ok(![...t.session.m.values(), ...t.local.m.values()].some((v) => String(v).includes('brand-new-pw')), 'the password is never stored');
+  fx.confirmBody = 'noemail';
   const t2 = tab(fx);
-  assert.deepEqual(plain(await t2.M.completePasswordReset({ token: 'tok2', password: 'another-new-pw' })), { ok: true });
+  assert.deepEqual(plain(await t2.M.completePasswordReset({ token: 'tok2', password: 'another-new-pw' })), { ok: true, signedIn: false });
   assert.equal(t2.M.status().signedIn, false);
-  assert.equal((await t2.M.completePasswordReset({ token: 'tok2', password: 'another-new-pw' })).reason, 'invalid_token', 'replay');
+  fx.confirmBody = '204';
+  assert.deepEqual(plain(await t2.M.completePasswordReset({ token: 'tok3', password: 'another-new-pw' })), { ok: true, signedIn: false }, 'an older platform answered 204');
+  assert.equal(t2.M.status().signedIn, false);
+  fx.confirmBody = 'email'; fx.confirmEmail = 'not an email';
+  assert.deepEqual(plain(await t2.M.completePasswordReset({ token: 'tok4', password: 'another-new-pw' })), { ok: true, signedIn: false }, 'a malformed email is never used to sign in');
+  fx.confirmEmail = '';
+  assert.equal((await t2.M.completePasswordReset({ token: 'tok3', password: 'another-new-pw' })).reason, 'invalid_token', 'replay');
   assert.equal((await t2.M.completePasswordReset({ token: 'x', password: 'short' })).reason, 'weak_password');
   assert.equal((await t2.M.completePasswordReset({ token: '', password: 'long-enough-pw' })).reason, 'invalid_token');
   for (const [status, reason] of [[404, 'unavailable'], [501, 'unavailable'], [503, 'offline'], [502, 'offline']]) { fx.confirmStatus = status; assert.equal((await t2.M.completePasswordReset({ token: 'x', password: 'long-enough-pw' })).reason, reason, String(status)); }

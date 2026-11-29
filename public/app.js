@@ -76,8 +76,8 @@
     ship: null,
     done: false,
     toast: '',
-    searchOpen: false,
-    q: '',
+    // Search page (v0.7.0): the criteria come from the hash (#/search?q=...); q is also the text being typed.
+    search: { q: '', cat: '', sort: 'default', stock: false, min: '', max: '', opts: [], page: 1, status: 'idle', products: [], total: 0, error: '', fallback: false, waitCatalog: false, filtersOpen: false, minDraft: '', maxDraft: '', priceError: '', focus: false },
     email: '',
     emailMsg: '',
     emailOk: false,
@@ -236,11 +236,13 @@
           state.ship = state.catalog.shippingMethods[0].id;
         }
         // Drop cart lines that don't belong to this catalogue (stale / other shop / sold out).
+        if (state.route === 'search' && state.search.waitCatalog) runSearch();
         var rc = Commerce.cart.reconcile(r.products);
         if (rc.soldOut) { flash('購物袋中有商品已售完，已為你移除'); return; }
       } else {
         state.catalog.status = 'error';
         state.catalog.error = r.error;
+        if (state.route === 'search' && state.search.waitCatalog) runSearch();
       }
       render();
     });
@@ -442,20 +444,9 @@
 
   function cartCount() { return Commerce.cart.count(); }
 
-  function searchMatches() {
-    if (!state.q) return [];
-    var q = state.q, lq = q.toLowerCase();
-    return state.catalog.products.filter(function (p) {
-      return p.title.indexOf(q) >= 0 ||
-             (p.subtitle && p.subtitle.toLowerCase().indexOf(lq) >= 0) ||
-             (p.categories || []).some(function (c) { return c.name.indexOf(q) >= 0; });
-    });
-  }
-
   function visibleList() {
     var list;
-    if (state.q) list = searchMatches();
-    else if (!state.cat) list = state.catalog.products.slice();
+    if (!state.cat) list = state.catalog.products.slice();
     else list = productsInCat(state.cat);
 
     if (state.sort === '價格低→高') list = list.slice().sort(function (a, b) { return (cardPrice(a) || 0) - (cardPrice(b) || 0); });
@@ -511,6 +502,8 @@
 
   function applyHash() {
     var raw = location.hash.replace(/^#\/?/, '');
+    var qmark = raw.indexOf('?'), query = qmark >= 0 ? raw.slice(qmark + 1) : '';
+    if (qmark >= 0) raw = raw.slice(0, qmark);
     var parts = raw.split('/').filter(Boolean).map(function (s) {
       try { return decodeURIComponent(s); } catch (e) { return s; }
     });
@@ -525,6 +518,9 @@
       state.pslug = parts[1] || '';
     } else if (['checkout', 'story', 'store', 'cart', 'favourites', 'order-status'].indexOf(seg) >= 0) {
       state.route = seg;
+    } else if (seg === 'search') {
+      state.route = 'search';
+      parseSearch(query);
     } else if (seg === 'login' || seg === 'register') {
       state.route = seg;
     } else if (seg === 'forgot-password') {
@@ -571,6 +567,15 @@
       if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
     }
     acctRouteEffects();
+
+    // Search: a pending debounce belongs to the page we are leaving or to the address we just read; the hash is the truth.
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = 0; }
+    if (state.route === 'search') {
+      if (prevRoute !== 'search') { state.search.filtersOpen = false; state.search.focus = !state.search.q; }
+      runSearch();
+    } else if (prevRoute === 'search') {
+      searchRun++;   // answers still on their way are dropped
+    }
 
     state.cartOpen = false;
     if (prevRoute !== state.route || prevSlug !== state.pslug) window.scrollTo(0, 0);
@@ -840,22 +845,12 @@
         '<nav class="nav">' + navHtml + '</nav>' +
         '<div class="header-meta">' +
           '<a class="' + cls(state.route.indexOf('account') === 0 && 'is-active') + '" href="#/account">' + (state.acct.signedIn ? '我的' : '登入') + '</a>' +
-          '<a href="#" data-act="toggleSearch" aria-expanded="' + state.searchOpen + '">SEARCH</a>' +
+          '<a class="' + cls(state.route === 'search' && 'is-active') + '" href="#/search">SEARCH</a>' +
           '<a href="#/favourites">FAV (' + state.fav.length + ')</a>' +
           '<a class="is-cart" href="#" data-act="openCart">CART (' + count + ')</a>' +
         '</div>' +
       '</div>' +
-      (state.searchOpen ? searchBar() : '') +
     '</header>';
-  }
-
-  function searchBar() {
-    var hint = state.q ? searchMatches().length + ' 項符合' : '輸入關鍵字';
-    return '<div class="search-bar"><div class="search-bar__inner">' +
-      '<input class="search-input" data-k="q" data-act="input:q" value="' + esc(state.q) + '" ' +
-        'placeholder="' + esc(CONTENT.searchPlaceholder) + '" aria-label="搜尋商品">' +
-      '<span class="search-hint">' + esc(hint) + '</span>' +
-    '</div></div>';
   }
 
   function homeView() {
@@ -1310,6 +1305,320 @@
     '</div>';
   }
 
+  /* ============================================================
+     Search (v0.7.0). The results page is #/search?q=...&cat=...&sort=...&stock=1&min=...&max=...&opt=key:value&page=N, so a search can
+     be shared and the Back button works. The platform does the searching (Commerce.searchProducts, with its own stale-answer
+     protection); this file only draws it. When the platform cannot confirm it applied the search (an older platform) the page
+     filters the already loaded catalogue instead and says so: it never shows an unfiltered list as if it were a result.
+     Everything read from the hash is cleaned by parseSearch(); every string reaches the page through esc().
+     ============================================================ */
+
+  var SEARCH_PAGE = 24, SEARCH_DEBOUNCE = 300;
+  var SEARCH_SORTS = [['default', '推薦'], ['newest', '最新'], ['price_asc', '價格低→高'], ['price_desc', '價格高→低']];
+  var searchTimer = 0, searchRun = 0, searchSig = '', optGroupCache = null;
+
+  function clipRunes(s, n) { return Array.from(String(s == null ? '' : s)).slice(0, n).join(''); }
+  function runes(s) { return Array.from(String(s)).length; }
+  function plainText(s, n) { return clipRunes(String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' '), n); }
+  function cleanQ(s) { return plainText(s, 100).replace(/\s+/g, ' ').trim(); }
+  function digitsOrEmpty(v) { return /^\d{1,9}$/.test(v || '') ? String(Number(v)) : ''; }
+
+  // 'key:value' filters: the key has no colon, both parts are 1-40 characters; at most one value per key and 4 keys.
+  function validOpt(o) {
+    var i = String(o).indexOf(':');
+    if (i < 1) return null;
+    var k = o.slice(0, i), v = o.slice(i + 1);
+    return k && v && runes(k) <= 40 && runes(v) <= 40 && k !== '__proto__' ? [k, v] : null;
+  }
+  function cleanOpts(list) {
+    var seen = Object.create(null), out = [];
+    list.forEach(function (o) {
+      var kv = validOpt(o);
+      if (!kv) return;
+      if (seen[kv[0]] !== undefined) out[seen[kv[0]]] = o; else { seen[kv[0]] = out.length; out.push(o); }
+    });
+    return out.slice(0, 4);
+  }
+
+  // Read the query part of the hash into state.search (the criteria only: not the draft being typed).
+  function parseSearch(query) {
+    var u = new URLSearchParams(query), s = state.search;
+    s.q = cleanQ(u.get('q'));
+    s.cat = plainText(u.get('cat'), 200).trim();
+    var so = u.get('sort');
+    s.sort = SEARCH_SORTS.some(function (x) { return x[0] === so; }) ? so : 'default';
+    s.stock = u.get('stock') === '1';
+    s.min = digitsOrEmpty(u.get('min')); s.max = digitsOrEmpty(u.get('max'));
+    s.opts = cleanOpts(u.getAll('opt'));
+    var pg = u.get('page');
+    s.page = /^\d{1,6}$/.test(pg || '') && Number(pg) >= 1 ? Number(pg) : 1;
+    s.minDraft = s.min; s.maxDraft = s.max; s.priceError = '';
+  }
+
+  function searchHash(c) {
+    var qs = new URLSearchParams(), q = cleanQ(c.q);
+    if (q) qs.set('q', q);
+    if (c.cat) qs.set('cat', c.cat);
+    if (c.sort && c.sort !== 'default') qs.set('sort', c.sort);
+    if (c.stock) qs.set('stock', '1');
+    if (c.min !== '') qs.set('min', c.min);
+    if (c.max !== '') qs.set('max', c.max);
+    c.opts.forEach(function (o) { qs.append('opt', o); });
+    if (c.page > 1) qs.set('page', String(c.page));
+    var t = qs.toString();
+    return '#/search' + (t ? '?' + t : '');
+  }
+
+  function criteria() {
+    var s = state.search;
+    return { q: s.q, cat: s.cat, sort: s.sort, stock: s.stock, min: s.min, max: s.max, opts: s.opts.slice(), page: 1 };
+  }
+
+  function hasCriteria(s) { return !!(cleanQ(s.q) || s.cat || s.stock || s.min !== '' || s.max !== '' || s.opts.length); }
+  function filterCount(s) { return (s.cat ? 1 : 0) + (s.stock ? 1 : 0) + (s.min !== '' || s.max !== '' ? 1 : 0) + s.opts.length + (s.sort !== 'default' ? 1 : 0); }
+  function searchSignature(s) { return JSON.stringify([cleanQ(s.q), s.cat, s.sort, s.stock, s.min, s.max, s.opts, s.page]); }
+
+  function optsMap(list) {
+    var m = {};
+    list.forEach(function (o) { var kv = validOpt(o); if (kv) m[kv[0]] = kv[1]; });
+    return m;
+  }
+
+  // Filter chips come from the loaded catalogue (there is no facets endpoint): every axis of every product with its values.
+  function optionFilterGroups() {
+    var src = state.catalog.products;
+    if (optGroupCache && optGroupCache.src === src) return optGroupCache.groups;
+    var byKey = Object.create(null), order = [];
+    src.forEach(function (p) {
+      Commerce.variants.axes(p, {}).forEach(function (ax) {
+        if (ax.key === '__proto__' || ax.key.indexOf(':') >= 0 || runes(ax.key) > 40) return;
+        var g = byKey[ax.key];
+        if (!g) { g = byKey[ax.key] = { key: ax.key, values: [] }; order.push(g); }
+        ax.values.forEach(function (v) { if (runes(v.value) <= 40 && g.values.indexOf(v.value) < 0) g.values.push(v.value); });
+      });
+    });
+    var groups = order.slice(0, 6).map(function (g) { return { key: g.key, values: g.values.slice(0, 24) }; });
+    optGroupCache = { src: src, groups: groups };
+    return groups;
+  }
+
+  /* ----- running a search ----- */
+
+  // The same rules as the platform, over the loaded catalogue (used only when the platform could not confirm the search).
+  function clientSearch(s) {
+    var terms = cleanQ(s.q).toLowerCase().split(' ').filter(Boolean).slice(0, 8);
+    var min = s.min === '' ? null : Number(s.min), max = s.max === '' ? null : Number(s.max);
+    var want = s.opts.map(validOpt).filter(Boolean);
+    var list = s.cat ? productsInCat(s.cat) : state.catalog.products.slice();
+    list = list.filter(function (p) {
+      var skus = Array.isArray(p.skus) ? p.skus : [];
+      var hay = [p.title, p.subtitle, p.description].concat((p.categories || []).map(function (c) { return c.name; }));
+      skus.forEach(function (k) {
+        hay.push(k.sku_code);
+        if (k.options && typeof k.options === 'object') Object.keys(k.options).forEach(function (key) { hay.push(k.options[key]); });
+      });
+      hay = hay.map(function (x) { return String(x == null ? '' : x).toLowerCase(); }).join('\n');
+      for (var i = 0; i < terms.length; i++) if (hay.indexOf(terms[i]) < 0) return false;
+      if (s.stock || min !== null || max !== null || want.length) {
+        return skus.some(function (k) {
+          if (s.stock || min !== null || max !== null) { if (!Commerce.isSkuSellable(k)) return false; } else if (k.is_active === false) return false;
+          if (min !== null && !(k.price_amount >= min)) return false;
+          if (max !== null && !(k.price_amount <= max)) return false;
+          return want.every(function (kv) { return k.options && HAS.call(k.options, kv[0]) && String(k.options[kv[0]]) === kv[1]; });
+        });
+      }
+      return true;
+    });
+    function lowest(p) {
+      var v = (p.skus || []).filter(function (k) { return Commerce.isSkuSellable(k) && typeof k.price_amount === 'number'; }).map(function (k) { return k.price_amount; });
+      return v.length ? Math.min.apply(null, v) : null;
+    }
+    if (s.sort === 'newest') list.sort(function (a, b) { return b.id - a.id; });
+    else if (s.sort === 'price_asc' || s.sort === 'price_desc') {
+      var dir = s.sort === 'price_asc' ? 1 : -1;
+      list.sort(function (a, b) {
+        var x = lowest(a), y = lowest(b);
+        if (x === null && y === null) return a.id - b.id;
+        if (x === null) return 1;
+        if (y === null) return -1;
+        return x === y ? a.id - b.id : (x - y) * dir;
+      });
+    }
+    var from = (s.page - 1) * SEARCH_PAGE;
+    return { products: list.slice(from, from + SEARCH_PAGE), total: list.length };
+  }
+
+  function fallbackSearch(s) {
+    if (state.catalog.status === 'ready') {
+      var r = clientSearch(s);
+      s.status = 'ready'; s.fallback = true; s.products = r.products; s.total = r.total;
+    } else if (state.catalog.status === 'error') {
+      s.status = 'error'; s.error = 'api'; s.products = []; s.total = 0;
+    } else {
+      s.status = 'loading'; s.waitCatalog = true;   // the catalogue is still loading: loadCatalog() runs the search again
+    }
+  }
+
+  function runSearch() {
+    var s = state.search, my = ++searchRun;
+    s.waitCatalog = false; s.fallback = false; s.error = '';
+    searchSig = searchSignature(s);
+    if (!hasCriteria(s)) { s.status = 'idle'; s.products = []; s.total = 0; return; }
+    if (s.min !== '' && s.max !== '' && Number(s.min) > Number(s.max)) { s.status = 'error'; s.error = 'invalid'; s.products = []; s.total = 0; return; }
+    s.status = 'loading';
+    Commerce.searchProducts({
+      q: s.q, category: s.cat, sort: s.sort, inStock: s.stock, minPrice: s.min, maxPrice: s.max,
+      options: optsMap(s.opts), page: s.page, pageSize: SEARCH_PAGE
+    }).then(function (r) {
+      if (my !== searchRun || state.route !== 'search') return;   // a newer search was started, or the visitor left
+      if (r.ok) { s.status = 'ready'; s.products = r.products; s.total = r.total; }
+      else if (r.reason === 'superseded') return;
+      else if (r.reason === 'unsupported' || r.reason === 'api') fallbackSearch(s);
+      else { s.status = 'error'; s.error = r.reason; s.products = []; s.total = 0; }
+      if (backToLastPage(s)) return;
+      renderSearchRegion();
+    });
+  }
+
+  // A page past the end (an old link, or filters that shrank the list while on page 2): go to the last page that exists.
+  function backToLastPage(s) {
+    var last = Math.max(1, Math.ceil(s.total / SEARCH_PAGE));
+    if (s.status !== 'ready' || s.products.length || !(s.total > 0) || s.page <= last) return false;   // the page strictly decreases: at most one redirect
+    s.page = last;
+    try { history.replaceState(null, '', location.pathname + location.search + searchHash(s)); } catch (e) { /* only the address stays */ }
+    runSearch();
+    renderSearchRegion();
+    return true;
+  }
+
+  // The results part is redrawn on its own while the visitor types, so the text box (and a phone keyboard or an IME) is left alone.
+  function renderSearchRegion() {
+    var el = state.route === 'search' ? app.querySelector('[data-region="search"]') : null;
+    if (el) el.innerHTML = searchRegion(state.mode === 'mobile'); else render();
+  }
+
+  // The 300 ms debounce ended (or Enter): search for what is in the box, replacing the address entry instead of adding one per pause.
+  function commitSearchDraft() {
+    searchTimer = 0;
+    var s = state.search;
+    if (state.route !== 'search') return;
+    s.page = 1;
+    if (searchSignature(s) === searchSig) return;
+    try { history.replaceState(null, '', location.pathname + location.search + searchHash(s)); } catch (e) { /* the page still searches; only the address stays */ }
+    runSearch();
+    renderSearchRegion();
+  }
+
+  function navSearch(mutate) {
+    var c = criteria();
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = 0; }
+    mutate(c);
+    go(searchHash(c));
+  }
+
+  /* ----- drawing ----- */
+
+  function searchChip(label, on, act, arg, mobile) {
+    return '<button type="button" class="' + cls(mobile ? 'm-chip' : 'chip', on && 'is-on') + '" aria-pressed="' + (on ? 'true' : 'false') + '" ' +
+      'data-act="' + act + '" data-a="' + esc(arg) + '">' + esc(label) + '</button>';
+  }
+
+  function searchFilters(m) {
+    var s = state.search, ready = state.catalog.status === 'ready';
+    var rowCls = m ? 'm-chips' : 'chips';
+    var cats = ready ? shopCategories() : [];
+    var out = '';
+    if (cats.length) {
+      out += '<div class="sf-group"><div class="field-cap">分類</div><div class="' + rowCls + '">' +
+        searchChip('全部', !s.cat, 'sCat', '', m) +
+        cats.map(function (c) { return searchChip(c.name, s.cat === c.slug, 'sCat', c.slug, m); }).join('') + '</div></div>';
+    }
+    out += '<div class="sf-group"><div class="field-cap">排序</div><div class="' + rowCls + '">' +
+      SEARCH_SORTS.map(function (x) { return searchChip(x[1], s.sort === x[0], 'sSort', x[0], m); }).join('') + '</div></div>';
+    out += '<div class="sf-group"><div class="field-cap">庫存</div><div class="' + rowCls + '">' +
+      searchChip('只看有庫存', s.stock, 'sStock', '', m) + '</div></div>';
+    out += '<div class="sf-group"><div class="field-cap">價格</div>' +
+      '<form class="sf-price" data-submit="sPrice">' +
+        '<input class="field-input" data-k="smin" data-act="input:smin" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="最低" aria-label="最低價格" value="' + esc(s.minDraft) + '">' +
+        '<span aria-hidden="true">–</span>' +
+        '<input class="field-input" data-k="smax" data-act="input:smax" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="最高" aria-label="最高價格" value="' + esc(s.maxDraft) + '">' +
+        '<button type="submit" class="btn-primary sf-apply">套用</button>' +
+      '</form>' +
+      (s.priceError ? '<div class="field-error" role="alert">' + esc(s.priceError) + '</div>' : '') + '</div>';
+    if (ready) {
+      optionFilterGroups().forEach(function (g) {
+        out += '<div class="sf-group"><div class="field-cap">' + esc(axisLabel(g.key)) + '</div><div class="' + rowCls + '">' +
+          g.values.map(function (v) {
+            return searchChip(valueLabel(g.key, v), s.opts.indexOf(g.key + ':' + v) >= 0, 'sOpt', g.key + ':' + v, m);
+          }).join('') + '</div></div>';
+      });
+    }
+    if (filterCount(s) > 0) out += '<div class="sf-group"><button type="button" class="rule-link" data-act="sClear">清除篩選</button></div>';
+    return '<div class="' + (m ? 'sf sf--m' : 'sf') + '">' + out + '</div>';
+  }
+
+  function searchPager() {
+    var s = state.search, pages = Math.max(1, Math.ceil(s.total / SEARCH_PAGE));
+    if (pages <= 1) return '';
+    return '<nav class="search-pager" aria-label="分頁">' +
+      (s.page > 1 ? '<button type="button" class="rule-link" data-act="sPage" data-a="' + (s.page - 1) + '">‹ 上一頁</button>' : '<span></span>') +
+      '<span class="search-pager__n">' + s.page + ' / ' + pages + '</span>' +
+      (s.page < pages ? '<button type="button" class="rule-link" data-act="sPage" data-a="' + (s.page + 1) + '">下一頁 ›</button>' : '<span></span>') +
+    '</nav>';
+  }
+
+  // Status line, results and pager: the part that changes while the visitor types.
+  function searchRegion(m) {
+    var s = state.search, box = m ? 'm-empty' : 'empty-state';
+    if (s.status === 'idle') {
+      return '<div class="' + box + '">輸入關鍵字，或選擇上方的條件開始搜尋。<br><a class="rule-link" style="margin-top:16px" href="#/shop">瀏覽全部商品</a></div>';
+    }
+    if (s.status === 'loading') return '<div class="' + box + '" role="status">搜尋中…</div>';
+    if (s.status === 'error') {
+      var msg = s.error === 'invalid' ? '搜尋條件有誤，請調整後再試（關鍵字最多 8 個詞、100 字；最低價不能高於最高價）。'
+        : s.error === 'offline' ? '網路連線失敗，請檢查網路後再試。'
+        : '搜尋暫時無法使用，請稍後再試。';
+      return '<div class="' + box + '" role="alert">' + esc(msg) +
+        (s.error === 'invalid' ? '' : '<br><button type="button" class="rule-link" style="margin-top:16px" data-act="sRetry">重新搜尋</button>') + '</div>';
+    }
+    var head = (cleanQ(s.q) ? '「' + esc(cleanQ(s.q)) + '」' : '') + '找到 ' + s.total + ' 件商品';
+    return '<div class="' + (m ? 'm-count' : 'shop__count') + '" role="status">' + head + '</div>' +
+      (s.fallback ? '<div class="search-note">目前使用簡易搜尋（只比對已載入商品的名稱、說明、分類、型號與選項），結果可能不完整。</div>' : '') +
+      (s.products.length
+        ? (m
+          ? '<div class="m-grid m-grid--shop">' + s.products.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') + '</div>'
+          : '<div class="grid-3 grid-3--shop">' + s.products.map(function (p) { return productCard(p, { fav: true }); }).join('') + '</div>')
+        : '<div class="' + box + '">沒有符合的商品。' + (filterCount(s) ? '<br><button type="button" class="rule-link" style="margin-top:16px" data-act="sClear">清除篩選</button>' : '') + '</div>') +
+      searchPager();
+  }
+
+  function searchForm() {
+    return '<form class="search-form" role="search" data-submit="searchSubmit">' +
+      '<input class="search-input" type="search" data-k="sq" data-act="input:sq" maxlength="100" autocomplete="off" enterkeyhint="search" value="' + esc(state.search.q) + '" ' +
+        'placeholder="' + esc(CONTENT.searchPlaceholder) + '" aria-label="搜尋商品">' +
+      '<button type="submit" class="btn-primary search-go">搜尋</button>' +
+    '</form>';
+  }
+
+  function searchView() {
+    return '<div class="shop search-page">' +
+      '<div class="eyebrow eyebrow--muted">SEARCH</div>' +
+      '<div class="shop__head"><h1>搜尋</h1></div>' +
+      searchForm() + searchFilters(false) +
+      '<div data-region="search" aria-live="polite">' + searchRegion(false) + '</div>' +
+    '</div>';
+  }
+
+  function mSearchView() {
+    var s = state.search, n = filterCount(s);
+    return '<div class="m-search">' +
+      searchForm() +
+      '<button type="button" class="m-search__toggle" data-act="sToggleFilters" aria-expanded="' + (s.filtersOpen ? 'true' : 'false') + '">篩選' + (n ? '（' + n + '）' : '') + (s.filtersOpen ? ' ▴' : ' ▾') + '</button>' +
+      (s.filtersOpen ? searchFilters(true) : '') +
+      '<div data-region="search" aria-live="polite">' + searchRegion(true) + '</div>' +
+    '</div>';
+  }
+
   /* ---------- Customer account screens (v0.6.0). One responsive tree: these routes are DESKTOP_ONLY like checkout. ---------- */
 
   function authField(scope, label, key, opts) {
@@ -1584,6 +1893,7 @@
       case 'story': main = storyView(); break;
       case 'store': main = storeView(); break;
       case 'favourites': main = favouritesView(); break;
+      case 'search': main = searchView(); break;
       case 'account': main = accountView(); break;
       case 'login': main = loginView(); break;
       case 'register': main = registerView(); break;
@@ -1790,13 +2100,14 @@
       case 'product': body = mProductView(); activeTab = 'shop'; break;
       case 'cart': body = mCartView(); break;
       case 'favourites': body = mFavView(); activeTab = 'fav'; break;
+      case 'search': body = mSearchView(); activeTab = 'shop'; break;
       case 'account': body = mAccountView(); activeTab = 'me'; break;
       case 'story': body = mStoryView(); activeTab = 'home'; break;
       case 'store': body = mStoreView(); activeTab = 'home'; break;
       default: body = mHomeView(); activeTab = 'home';
     }
 
-    var showBack = ['product', 'shop', 'cart', 'story', 'store'].indexOf(route) >= 0;
+    var showBack = ['product', 'shop', 'cart', 'story', 'store', 'search'].indexOf(route) >= 0;
 
     return '<div class="phone">' +
       '<div class="app-header">' +
@@ -1804,7 +2115,10 @@
           ? '<a class="app-back" href="#/" aria-label="返回">‹</a>'
           : '<span class="app-back app-back--ghost" aria-hidden="true"></span>') +
         '<span class="app-header__brand">' + esc(CONTENT.brand.name) + '</span>' +
-        '<a class="app-cart" href="#/cart" aria-label="購物袋">' + cartCount() + '</a>' +
+        '<span class="app-actions">' +
+          '<a class="app-search" href="#/search" aria-label="搜尋">⌕</a>' +
+          '<a class="app-cart" href="#/cart" aria-label="購物袋">' + cartCount() + '</a>' +
+        '</span>' +
       '</div>' +
 
       '<div class="app-body" data-scroll="app-body">' + body + '</div>' +
@@ -1922,6 +2236,11 @@
     }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop) newScroller.scrollTop = scrollTop;
+    if (state.route === 'search' && state.search.focus) {
+      state.search.focus = false;
+      var sq = app.querySelector('[data-k="sq"]');
+      if (sq) sq.focus();
+    }
   }
 
   /* ============================================================
@@ -2132,14 +2451,30 @@
      ============================================================ */
 
   var actions = {
-    toggleSearch: function () {
-      state.searchOpen = !state.searchOpen;
-      render();
-      if (state.searchOpen) {
-        var el = app.querySelector('[data-k="q"]');
-        if (el) el.focus();
-      }
+    // Search page (v0.7.0). Every change builds the new address from the current criteria and navigates there; applyHash() reads it back.
+    searchSubmit: function () { navSearch(function () {}); },
+    sCat: function (slug) { navSearch(function (c) { c.cat = slug || ''; }); },
+    sSort: function (v) { navSearch(function (c) { c.sort = v; }); },
+    sStock: function () { navSearch(function (c) { c.stock = !c.stock; }); },
+    sOpt: function (o) {
+      navSearch(function (c) {
+        var kv = validOpt(o || '');
+        if (!kv) return;
+        if (c.opts.indexOf(o) >= 0) { c.opts = c.opts.filter(function (x) { return x !== o; }); return; }
+        c.opts = c.opts.filter(function (x) { var y = validOpt(x); return y && y[0] !== kv[0]; });
+        if (c.opts.length < 4) c.opts.push(o);
+      });
     },
+    sPrice: function () {
+      var s = state.search, lo = String(s.minDraft).trim(), hi = String(s.maxDraft).trim();
+      if ((lo && !/^\d{1,9}$/.test(lo)) || (hi && !/^\d{1,9}$/.test(hi))) { s.priceError = '價格請輸入整數'; render(); return; }
+      if (lo && hi && Number(lo) > Number(hi)) { s.priceError = '最低價不能高於最高價'; render(); return; }
+      navSearch(function (c) { c.min = digitsOrEmpty(lo); c.max = digitsOrEmpty(hi); });
+    },
+    sClear: function () { navSearch(function (c) { c.cat = ''; c.sort = 'default'; c.stock = false; c.min = ''; c.max = ''; c.opts = []; }); },
+    sPage: function (n) { var pg = Number(n); if (pg >= 1) navSearch(function (c) { c.page = pg; }); },
+    sRetry: function () { applyHash(); render(); },
+    sToggleFilters: function () { state.search.filtersOpen = !state.search.filtersOpen; render(); },
 
     openCart: function () { state.cartOpen = true; render(); },
     closeCart: function () { state.cartOpen = false; render(); },
@@ -2150,9 +2485,8 @@
     // this gives it something to bind to instead.
     noop: function () {},
 
-    // The href does the navigating; clearing the query keeps the chip honest
-    // when a search is still active (and re-renders if the hash is unchanged).
-    pickCat: function () { state.q = ''; render(); },
+    // The href does the navigating; this re-renders when the hash is unchanged.
+    pickCat: function () { render(); },
 
     setSort: function (s) { state.sort = s; render(); },
     setOpt: function (ref) {
@@ -2301,7 +2635,7 @@
         r.status = 'idle';
         if (res.ok) {
           r.token = '';
-          if (Commerce.member.status().signedIn) { go('#/account'); return; }
+          if (res.signedIn) { go('#/account'); return; }
           state.auth.notice = '密碼已更新，請用新密碼登入。';
           go('#/login');
           return;
@@ -2417,11 +2751,15 @@
       return;
     }
 
-    if (parts[1] === 'q') {
-      state.q = val;
-      // A query searches the whole catalogue, so land on the unfiltered shop.
-      if (val && (state.route !== 'shop' || state.cat !== '全部')) { go('#/shop'); return; }
-      render();
+    // Search page: typing changes the draft only; 300 ms after the last key the results follow (the box itself is never redrawn).
+    if (parts[1] === 'sq') {
+      state.search.q = plainText(val, 100);
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(commitSearchDraft, SEARCH_DEBOUNCE);
+      return;
+    }
+    if (parts[1] === 'smin' || parts[1] === 'smax') {
+      state.search[parts[1] === 'smin' ? 'minDraft' : 'maxDraft'] = String(val);
       return;
     }
 
@@ -2436,8 +2774,6 @@
     var next = window.innerWidth < MOBILE_BP ? 'mobile' : 'desktop';
     if (next === state.mode) return;
     state.mode = next;
-    // The phone layout has no search field, so never carry a query into it.
-    if (next === 'mobile') { state.q = ''; state.searchOpen = false; }
     render();
   });
 

@@ -275,19 +275,22 @@
     });
   }
 
-  // o: { token, password, email? }. The confirm endpoint answers 204 without an email, so the automatic sign-in
-  // (remember=false) needs the email: pass it when the screen knows it. Without it the reset still succeeds and
-  // signedIn stays false (the design then sends the customer to the login screen).
+  // o: { token, password }. The confirm endpoint answers 200 {"email":"..."} (the email is only given to the holder of the
+  // one-time token, which was mailed to that address). The core then signs the customer in with that email and the new
+  // password (remember=false: this tab only) and answers {ok:true, signedIn:true}. When the answer carries no email (an older
+  // platform answered 204) or the sign-in itself does not work, the reset still succeeded: {ok:true, signedIn:false}, and the
+  // design sends the customer to the login screen with a note. The password only travels in the two POST bodies; it is never
+  // stored, logged or placed in a URL, and the email is never taken from the design.
   function completePasswordReset(o) {
     o = o || {};
-    var token = str(o.token), pw = str(o.password), mail = str(o.email).trim();
+    var token = str(o.token), pw = str(o.password);
     if (!token) return Promise.resolve({ ok: false, reason: 'invalid_token' });
     if (pw.length < 8) return Promise.resolve({ ok: false, reason: 'weak_password' });
     return apiFetch('/api/v1/shop/auth/password-reset/confirm', { method: 'POST', body: { token: token, password: pw } }).then(function (r) {
       if (r.status === 204 || r.status === 200) {
-        mail = mail || (r.data && typeof r.data.email === 'string' ? r.data.email : '');
-        if (!mail) return { ok: true };
-        return login({ email: mail, password: pw, remember: false }).then(function () { return { ok: true }; });
+        var mail = r.data && typeof r.data.email === 'string' ? r.data.email.trim() : '';
+        if (!mail || mail.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return { ok: true, signedIn: false };
+        return login({ email: mail, password: pw, remember: false }).then(function (res) { return { ok: true, signedIn: !!(res && res.ok) }; });
       }
       if (r.status === 401) return { ok: false, reason: 'invalid_token' };
       if (r.status === 422) return { ok: false, reason: 'weak_password' };

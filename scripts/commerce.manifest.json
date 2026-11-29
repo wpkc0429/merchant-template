@@ -1,13 +1,13 @@
 {
-  "public/commerce/api.js": "1c39ea48f327394269058e5e196611c4ba2312bd8fd30f398923a637359531b5",
+  "public/commerce/api.js": "3160f8b9ba04e0c851d731c45a4de82d861ee1cc119b12ed5d8380a7e0fb3577",
   "public/commerce/cart.js": "82784834bd8c03bc403c2a644b2c33976c4e54904f054dd9e7a9e7f6b429abff",
   "public/commerce/checkout.js": "9927da3d8fb5bb93cb9a0079299304057d4d52756cacdf2a38252820ccfbece0",
   "public/commerce/content-allowlist.js": "c23ab8736a8ecc30301035827890a73bc654b805fb6457498c2cbca8e449fc4d",
   "public/commerce/content-allowlist.json": "61b53075c279364f7d1382f877c6a8d0d3d23e50b837e5c3c80d337e1c528541",
   "public/commerce/content.js": "62b0746ed10998aa9b468fe1c8b4a8a835cb8def8526f0ead09c5478e28e612c",
   "public/commerce/local-config.js": "d248837ecb68d3e9156609e479868971fe9a63a40640afbf805007e4191904a5",
-  "public/commerce/member.js": "4568c5cf5a00f8a668e9828cc70aa5442115bb1eb95a381ed997df9d5789dea7",
-  "public/commerce/public-api.json": "b6abf4710f3ad33b8740e4fd0b87c1519bbdb70b3d3c96427aff8ee497162be7",
+  "public/commerce/member.js": "afc5f38d6b6f3a1bb21e49f53f7cdf9abf5f370019ed113025dd81c9ca83ef2e",
+  "public/commerce/public-api.json": "0c9567cb2c3673a6cc89b167e2fee8eef5500fbde36995e1fdfbaa509c993482",
   "public/commerce/variants.js": "e9ae38dcde0798cfb06bd421fd2b2b1e8216e36277e6f511f73a0d81a92f01d1",
   "public/config.js": "108165659b2539663ed89e188b3d1077a5475404429d682348b806eff4e7915d"
 }

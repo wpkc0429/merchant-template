@@ -4,7 +4,8 @@
     "loadCatalog",
     "money",
     "describeApiError",
-    "isSkuSellable"
+    "isSkuSellable",
+    "searchProducts"
   ],
   "ShopCommerce.cart": [
     "lines", "count", "subtotal", "isEmpty",

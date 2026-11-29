@@ -12,6 +12,7 @@ Namespace in this template: `window.ShopCommerce` (alias it once: `var Commerce 
 | `Commerce.money(n)` | Formats an integer amount of the minor unit as the shop currency string. In the template it is hard-wired to `NT$` + thousands separator, so a different currency is a commerce change (escalate). |
 | `Commerce.describeApiError(r)` | Message for a failed API result (`status` 404 key invalid, 503 shop disabled, 0 offline, else generic). |
 | `Commerce.isSkuSellable(sku)` | The only test for "can be bought": `is_active !== false` and `stock_qty` not `<= 0`. |
+| `Commerce.searchProducts({q?, category?, sort?, inStock?, minPrice?, maxPrice?, options?, page?, pageSize?})` (v0.7.0) | Promise of `{ok:true, products, total, page, pageSize}` or `{ok:false, reason, error}`. `sort` = `default`/`newest`/`price_asc`/`price_desc`; prices are non-negative whole numbers (minor unit); `options` is `{key: value}` (at most 4 keys; ONE SKU must match all of them, stock and price together); `pageSize` default 24, at most 100; `q` is cut to 100 characters, at most 8 words. Reasons: `superseded` (a newer call was made: ignore the answer), `invalid` (bad arguments or a 422: explain), `unsupported` (the platform did not confirm it applied the search: its list is never returned; use your own filter over `loadCatalog()` data and SAY it is a simple search, or show a plain message), `offline` (offer a retry), `api` (same handling as `unsupported`). Debounce about 300 ms in the design; the core does the stale-answer protection. |
 
 ## `Commerce.variants` (v0.6.0, pure functions, never throw)
 
@@ -38,7 +39,7 @@ The session (access token in memory, one-time refresh token in the core's own st
 | `login({email,password,remember?})` | `{ok:true}` or `{ok:false, reason:'bad_credentials'|'rate_limited'|'offline'|'disabled'}`; `remember` true = localStorage, else sessionStorage (closing the tab signs out) |
 | `logout()` | `{ok:true}`; always clears locally, keeps the cart |
 | `requestPasswordReset(email)` | `{ok:true}` (for any email) or `{ok:false, reason:'invalid'|'rate_limited'|'offline'|'unavailable'}`; `unavailable` (platform 404/501/503) = hide the forgot-password entry |
-| `completePasswordReset({token,password,email?})` | `{ok:true}` or `{ok:false, reason:'invalid_token'|'weak_password'|'rate_limited'|'offline'|'unavailable'}`; signs in (remember=false) when the answer or `email` gives the address |
+| `completePasswordReset({token,password})` | `{ok:true, signedIn}` or `{ok:false, reason:'invalid_token'|'weak_password'|'rate_limited'|'offline'|'unavailable'}`; the core signs the customer in (remember=false) with the email of the platform's `200 {email}` answer (`signedIn:true`); `signedIn:false` (older platform or the sign-in failed) = go to the login screen with a note. The email is never taken from the design |
 | `loadProfile()` | `{ok:true, profile:{email,points,level:{name,discountPercent,minPoints}|null}}` or `{ok:false, reason:'auth'|'offline'|'api', error}` |
 | `loadPointHistory({page?,pageSize?})`, `listOrders({page?,pageSize?})` | `{ok:true, transactions|orders:[platform shape], page, pageSize, total}` or `{ok:false,...}` |
 | `loadOrder(id)`, `loadOrderShipments(id)` | `{ok:true, order|shipments}` or `{ok:false, reason:'not_found'|'auth'|'offline'|'api'}` |
