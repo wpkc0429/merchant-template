@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.7.0 (UNRELEASED, not tagged, `template.json` stays 0.6.0 until the release)
+## v0.7.0 (2026-11-29)
 
 Storefront search and the automatic sign-in after a password reset (decision D32 in docs/DECISIONS.md, owner-approved; human-reviewed core change; the hash manifest was re-locked with the documented `node scripts/check-layers.mjs --update` on the branch `core/search-0.9.0`). The follow-up of the storefront customer features (variants, accounts and the admin settings are the releases before it). Needs the platform change `storefront-customer-features` P1 (search parameters on `GET /shop/products` and the `X-Search-Applied` header) and P2 (the reset confirm endpoint answers `200 {"email"}`); both are additive. No new locked file, no new script tag, no `ctx` change, no CSP / `_headers` / `merchant.headers.json` change.
 
