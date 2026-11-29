@@ -26,7 +26,7 @@ test('D19 is recorded (newest first) with the owner approval, the guard rule cha
   assert.match(cl, /decision D19/);
   assert.doesNotMatch(cl.replace(/^## v0\.5\.1 \(UNRELEASED[^\n]*\n/m, ''), /UNRELEASED/); // D24: only the open v0.5.1 section may say so
   assert.match(cl, /Design-layer action: none; no design file in this template imports outside/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.5.0', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.5.1', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Import-map isolation \(decision D19/);
   assert.match(f('admin/docs/AI-EDIT-SERVICE-NOTES.md'), /decision D19/);
   assert.match(f('admin/README.md'), /Firefox 與 Safari \*\*未驗證/);
