@@ -1,11 +1,11 @@
 ---
 name: uiux-design
-description: UIUX rules every design-layer edit must follow (storefront public/styles.css, app.js, content.js and admin admin/design/**): touch-target sizes, WCAG AA contrast, type scale and zh-TW typography, spacing, motion, states (loading, empty, error), dark mode, and the per-screen checklist. Use together with storefront-design or admin-design whenever you change the look, layout, colours, fonts, spacing or states of any screen, or add a screen. Decision D33. Rules only: it does not widen what you may edit and adds no guard.
+description: UIUX rules every design-layer edit must follow (storefront public/styles.css, app.js, content.js and admin admin/design/**): touch-target sizes, WCAG AA contrast, type scale and zh-TW typography, spacing, motion, states (loading, empty, error), dark mode, and the per-screen checklist. Use together with storefront-design or admin-design whenever you change the look, layout, colours, fonts, spacing or states of any screen, or add a screen. Decision D33. Rules; the contrast rule is also checked automatically by `node scripts/check-uiux.mjs` (D34). It does not widen what you may edit.
 ---
 
 # UIUX rules for the design layer (decision D33)
 
-Read this with `storefront-design` (storefront) or `admin-design` (admin). It does not change WHAT you may edit (only the design paths of the site you work on) and no guard enforces it yet: you enforce it yourself and report against the checklist. Full background, sources and what is verified versus proposed: `references/guideline.md`. Token values: `references/tokens-proposal.md`. Per-screen pass/fail list: `references/screen-checklist.md`.
+Read this with `storefront-design` (storefront) or `admin-design` (admin). It does not change WHAT you may edit (only the design paths of the site you work on) and only part of it is enforced by a guard (the colour-contrast pairs, below): you enforce the rest yourself and report against the checklist. Full background, sources and what is verified versus proposed: `references/guideline.md`. Token values: `references/tokens-proposal.md`. Per-screen pass/fail list: `references/screen-checklist.md`.
 
 The route is a blend: Material 3 structure (named colour roles, state layers, motion tokens, a fixed type scale) with Apple HIG restraint (whitespace, one primary action per view, quiet depth, 44 pt touch targets). Merchants may change role VALUES (colours, fonts, radius step); they may not change the rules below.
 
@@ -33,10 +33,14 @@ Scope: the MUSTs bind what you add or touch. Violations that already exist elsew
 - Report as a table: checklist item, pass or fail, evidence. Say plainly what you could not measure (for example touch size without a browser).
 - Both layouts exist on the storefront (desktop tree and `m-` phone tree): every rule applies to both.
 
+## Automatic check (decision D34)
+
+`node scripts/check-uiux.mjs` (also the "UIUX guard" step of the CI `guards` job) reads the colour tokens of `public/styles.css` and `admin/design/tokens.css`, computes WCAG contrast for the declared text, large-text and UI pairs in `scripts/uiux.config.json`, and FAILS below 4.5:1 (text) or 3:1 (large text, UI). Run it after every colour change and quote its result next to your own ratios. If you add a token that carries text or a surface, tell the owner so a pair can be added (the config is locked; you cannot edit it, and you must never try to allowlist a failing pair: lighten or darken along lightness until it passes). It also WARNS (does not fail) about touch targets under 40 px, font sizes under 12 px, font weight below 400 and raw colour literals outside `:root`; the default design has some, so do not add new ones and report the warning count before and after your change. It cannot see layout, real backgrounds, photos or touch boxes: the checklist and the preview still apply.
+
 ## Escalate (say so and stop; do not work around)
 
 - Locked admin CSS that blocks a correct dark mode (`admin/styles.css` hard-codes colours, for example `#fff` at about lines 158 and 198 and badge colours at about lines 102-103): escalate to the owner; never ship half a dark mode.
-- A rule that needs a locked file: a new check or guard, a change to `admin/styles.css`, to core dialogs, to `public/_headers` or `merchant.headers.json`.
+- A rule that needs a locked file: a new check or guard, an allowlist entry in `scripts/uiux.config.json`, a change to `admin/styles.css`, to core dialogs, to `public/_headers` or `merchant.headers.json`.
 - A request that conflicts with a MUST (for example "make the grey text lighter", "smaller buttons", "remove the focus ring"): explain the rule, offer a passing alternative, and let the owner decide the policy.
 - Fonts or assets from another origin (CSP is human-owned).
 - Turning on storefront dark mode, changing a MUST value, or adding a design system: owner decisions.

@@ -1,0 +1,56 @@
+{
+  "_doc": "D34. Locked core: read by scripts/check-uiux.mjs. kind text = 4.5:1, large and ui = 3:1 (WCAG AA). To except a pair that cannot pass, add an allowlist entry {site, fg, bg, kind, scheme?, reason (10+ chars), maxRatioSeen}; the human reviewer decides, a design/* branch cannot edit this file.",
+  "sites": {
+    "storefront": {
+      "tokens": "public/styles.css",
+      "pairs": [
+        { "fg": "ink", "bg": "paper" },
+        { "fg": "ink-soft", "bg": "paper" },
+        { "fg": "muted", "bg": "paper" },
+        { "fg": "muted-2", "bg": "paper" },
+        { "fg": "muted-3", "bg": "paper" },
+        { "fg": "muted-4", "bg": "paper" },
+        { "fg": "muted-5", "bg": "paper" },
+        { "fg": "clay", "bg": "paper" },
+        { "fg": "accent", "bg": "paper" },
+        { "fg": "error", "bg": "paper" },
+        { "fg": "ink", "bg": "map" },
+        { "fg": "ink-soft", "bg": "map" },
+        { "fg": "muted", "bg": "map" },
+        { "fg": "accent", "bg": "map" },
+        { "fg": "paper", "bg": "ink" },
+        { "fg": "paper", "bg": "accent" },
+        { "fg": "accent", "bg": "paper", "kind": "ui" }
+      ]
+    },
+    "admin": {
+      "tokens": "admin/design/tokens.css",
+      "pairs": [
+        { "fg": "ink", "bg": "paper" },
+        { "fg": "ink", "bg": "card" },
+        { "fg": "ink-soft", "bg": "paper" },
+        { "fg": "ink-soft", "bg": "card" },
+        { "fg": "muted", "bg": "paper" },
+        { "fg": "muted", "bg": "card" },
+        { "fg": "muted-2", "bg": "paper" },
+        { "fg": "muted-2", "bg": "card" },
+        { "fg": "clay", "bg": "paper" },
+        { "fg": "clay", "bg": "card" },
+        { "fg": "accent", "bg": "paper" },
+        { "fg": "accent", "bg": "card" },
+        { "fg": "error", "bg": "paper" },
+        { "fg": "error", "bg": "card" },
+        { "fg": "ok", "bg": "paper" },
+        { "fg": "ok", "bg": "card" },
+        { "fg": "warn", "bg": "paper" },
+        { "fg": "warn", "bg": "card" },
+        { "fg": "paper", "bg": "brand-primary" },
+        { "fg": "card", "bg": "accent" },
+        { "fg": "accent", "bg": "card", "kind": "ui" }
+      ]
+    }
+  },
+  "allowlist": [],
+  "scan": ["public/styles.css", "admin/design/tokens.css", "admin/design/theme.css"],
+  "failOn": []
+}

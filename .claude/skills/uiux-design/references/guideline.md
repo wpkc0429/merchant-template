@@ -49,9 +49,9 @@ URLs: HIG `https://developer.apple.com/design/human-interface-guidelines/<page>`
 
 Targets at least 44 px with spacing; AA contrast in both colour schemes; not colour alone; body 16 px and nothing under 12 px; rem sizing that survives 200 % zoom; roles not colour names; follow the system colour scheme; motion short, purposeful, reducible; custom controls show hover, focus-visible, pressed, disabled; placeholders before spinners; specific error text; gestures have buttons; confirm only irreversible actions. These are the MUST list of `SKILL.md`.
 
-## 5. Automatic checks (PROPOSALS: not implemented; they need a locked-core change)
+## 5. Automatic checks (the first two rows are implemented by D34; the rest are PROPOSALS and need a locked-core change)
 
-Adding or changing anything under `scripts/` or `admin/scripts/` is a human-reviewed core change (D4, D10). This change adds no script and changes no guard.
+Adding or changing anything under `scripts/` or `admin/scripts/` is a human-reviewed core change (D4, D10). D33 added no script and changed no guard; D34 added `scripts/check-uiux.mjs` and `scripts/uiux.config.json` (row 1 as a failing check with an allowlist, a narrower version of row 2 as warnings: touch targets, font sizes under 12 px, font weight below 400, raw colours outside `:root`; a missing `prefers-reduced-motion` block and a missing `:focus-visible` rule are not checked yet).
 
 | Check | Cost | What it would do |
 |---|---|---|

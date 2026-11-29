@@ -72,6 +72,9 @@ jobs:
       - name: Content schema lint (offline; the platform registration is a HUMAN step and is never run here)
         run: node scripts/check-content-schema.mjs --lint
 
+      - name: UIUX guard (token contrast fails below AA; CSS scan warns)
+        run: node scripts/check-uiux.mjs
+
       - name: Admin guard (design layer, ctx, core manifest)
         run: |
           if [ "${{ steps.ctx.outputs.kind }}" = "admin" ]; then

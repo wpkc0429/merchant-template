@@ -1,0 +1,186 @@
+// D34: the first automatic UIUX checks (scripts/check-uiux.mjs + scripts/uiux.config.json). Template-only.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { TEMPLATE, tmp, cleanup, node } from './helpers.mjs';
+import { parseColor, ratio, readTokens, scanCss, run } from '../scripts/check-uiux.mjs';
+
+after(cleanup);
+const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
+
+// A tiny tree: one storefront token file and a config that names only what the fixture defines.
+function tree({ css, allowlist = [], pairs, scan = [], extra = {}, failOn = [] }) {
+  const d = tmp('mt-uiux-');
+  mkdirSync(path.join(d, 'scripts'), { recursive: true });
+  mkdirSync(path.join(d, 'public'), { recursive: true });
+  writeFileSync(path.join(d, 'public/styles.css'), css);
+  for (const [p, c] of Object.entries(extra)) { mkdirSync(path.dirname(path.join(d, p)), { recursive: true }); writeFileSync(path.join(d, p), c); }
+  writeFileSync(path.join(d, 'scripts/uiux.config.json'), JSON.stringify({
+    sites: { storefront: { tokens: 'public/styles.css', pairs: pairs || [{ fg: 'ink', bg: 'paper' }, { fg: 'muted', bg: 'paper' }] } }, allowlist, scan, failOn,
+  }));
+  return d;
+}
+const GOOD = ':root { --paper: #fafafa; --ink: #1c1c1e; --muted: #636366; }';
+const one = (css, pair) => run(tree({ css, pairs: [pair] }));
+
+test('contrast maths: WCAG reference values', () => {
+  assert.equal(ratio(parseColor('#000'), parseColor('#fff')).toFixed(2), '21.00');
+  assert.equal(ratio(parseColor('#777777'), parseColor('#ffffff')).toFixed(2), '4.48');
+  assert.equal(ratio(parseColor('#767676'), parseColor('#ffffff')).toFixed(2), '4.54');
+  assert.equal(parseColor('rgba(0, 0, 0, .5)').a, 0.5);
+  assert.equal(parseColor('red'), null);
+  assert.equal(parseColor('rgb(300,0,0)'), null);
+});
+
+test('the real tree passes: no failure, the allowlist is empty, the scan only warns', () => {
+  const r = node(['scripts/check-uiux.mjs'], TEMPLATE);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /uiux guard ok/);
+  assert.deepEqual(CFG.allowlist, []);
+  assert.deepEqual(CFG.failOn, []);
+  assert.ok(CFG.sites.storefront.pairs.length > 10 && CFG.sites.admin.pairs.length > 10);
+});
+
+test('the real default palette: every declared pair meets its minimum (computed here, independent of the CLI)', () => {
+  for (const [site, spec] of Object.entries(CFG.sites)) {
+    const { light } = readTokens(readFileSync(path.join(TEMPLATE, spec.tokens), 'utf8'));
+    for (const p of spec.pairs) {
+      const f = parseColor(light[p.fg]), b = parseColor(light[p.bg]);
+      assert.ok(f && b, `${site} ${p.fg}/${p.bg}`);
+      assert.ok(ratio(f, b) >= (p.kind === 'large' || p.kind === 'ui' ? 3 : 4.5), `${site} ${p.fg} on ${p.bg}`);
+    }
+  }
+});
+
+test('bad contrast fails (exit 1) and names the pair and the ratio', () => {
+  const d = tree({ css: ':root { --paper: #fafafa; --ink: #1c1c1e; --muted: #8e8e93; }' });
+  const r = node(['scripts/check-uiux.mjs', '--root', d], TEMPLATE);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /FAIL .*--muted on --paper.*3\.\d\d:1 is below AA/);
+  assert.doesNotMatch(r.out, /FAIL .*--ink/);
+});
+
+test('the boundary: 4.5 passes, just under fails; large and ui pairs need only 3', () => {
+  const w = (ink) => `:root { --paper: #ffffff; --ink: ${ink}; }`;
+  assert.equal(one(w('#767676'), { fg: 'ink', bg: 'paper' }).fails.length, 0); // 4.54
+  assert.equal(one(w('#777777'), { fg: 'ink', bg: 'paper' }).fails.length, 1); // 4.48
+  assert.equal(one(w('#949494'), { fg: 'ink', bg: 'paper', kind: 'large' }).fails.length, 0); // 3.03
+  assert.equal(one(w('#949494'), { fg: 'ink', bg: 'paper', kind: 'ui' }).fails.length, 0);
+  assert.equal(one(w('#949494'), { fg: 'ink', bg: 'paper', kind: 'text' }).fails.length, 1);
+  assert.equal(one(w('#aaaaaa'), { fg: 'ink', bg: 'paper', kind: 'ui' }).fails.length, 1); // 2.32
+  assert.equal(one(GOOD, { fg: 'ink', bg: 'paper', kind: 'bogus' }).fails.length, 1);
+});
+
+const BAD = ':root { --paper: #fafafa; --ink: #1c1c1e; --muted: #8e8e93; }';
+const ENTRY = { site: 'storefront', fg: 'muted', bg: 'paper', kind: 'text', reason: 'decorative caption, owner approved 2026-11-29', maxRatioSeen: 3.12 };
+
+test('an allowlisted pair passes with a note; the entry needs a reason and the recorded ratio', () => {
+  const r = run(tree({ css: BAD, allowlist: [ENTRY] }));
+  assert.equal(r.fails.length, 0, r.fails.join('\n'));
+  assert.ok(r.notes.some((n) => /allowlisted/.test(n)));
+  assert.equal(run(tree({ css: BAD, allowlist: [{ ...ENTRY, reason: 'x' }] })).fails.length, 1);
+  assert.equal(run(tree({ css: BAD, allowlist: [{ ...ENTRY, maxRatioSeen: undefined }] })).fails.length, 1);
+});
+
+test('an allowlist entry covers only its own pair, kind and site, and not a lower ratio', () => {
+  assert.equal(run(tree({ css: BAD, allowlist: [{ ...ENTRY, fg: 'ink' }] })).fails.length, 1);
+  assert.equal(run(tree({ css: BAD, allowlist: [{ ...ENTRY, site: 'admin' }] })).fails.length, 1);
+  assert.equal(run(tree({ css: BAD, allowlist: [{ ...ENTRY, kind: 'ui' }] })).fails.length, 1);
+  const worse = run(tree({ css: ':root { --paper: #fafafa; --ink: #1c1c1e; --muted: #b0b0b5; }', allowlist: [ENTRY] }));
+  assert.equal(worse.fails.length, 1);
+  assert.match(worse.fails[0], /lower than the allowlisted/);
+});
+
+test('an allowlist entry that is no longer needed is a warning, not a failure', () => {
+  const r = run(tree({ css: GOOD, allowlist: [ENTRY] }));
+  assert.equal(r.fails.length, 0);
+  assert.ok(r.warns.some((w) => /not needed any more/.test(w)));
+});
+
+test('fail closed on a colour that cannot be read; a missing token only warns; var() chains resolve', () => {
+  const unreadable = run(tree({ css: ':root { --paper: #fafafa; --ink: hsl(0 0% 10%); --muted: #636366; }' }));
+  assert.equal(unreadable.fails.length, 1);
+  assert.match(unreadable.fails[0], /cannot read/);
+  const missing = run(tree({ css: ':root { --paper: #fafafa; --ink: #1c1c1e; }' }));
+  assert.equal(missing.fails.length, 0);
+  assert.ok(missing.warns.some((w) => /--muted is not defined/.test(w)));
+  assert.equal(run(tree({ css: ':root { --paper: #fafafa; --base: #8e8e93; --ink: #1c1c1e; --muted: var(--base); }' })).fails.length, 1);
+  assert.equal(run(tree({ css: ':root { --paper: #fafafa; --base: #636366; --ink: #1c1c1e; --muted: var(--base); }' })).fails.length, 0);
+});
+
+test('a missing token file, a missing config and an invalid config are failures', () => {
+  const d = tree({ css: GOOD });
+  const cfg = path.join(d, 'scripts/uiux.config.json');
+  writeFileSync(cfg, JSON.stringify({ sites: { storefront: { tokens: 'public/nope.css', pairs: [] } } }));
+  assert.equal(run(d).fails.length, 1);
+  writeFileSync(cfg, '{ nope');
+  assert.equal(run(d).fails.length, 1);
+  assert.equal(run(tmp('mt-uiux-')).fails.length, 1);
+});
+
+test('transparency: a translucent foreground is composited over its background', () => {
+  assert.equal(one(':root { --paper: #fff; --ink: rgba(0,0,0,.5); }', { fg: 'ink', bg: 'paper' }).fails.length, 1);
+  assert.equal(one(':root { --paper: #fff; --ink: rgba(0,0,0,.7); }', { fg: 'ink', bg: 'paper' }).fails.length, 0);
+});
+
+test('dark scheme: a prefers-color-scheme: dark block is checked as its own scheme over the light values', () => {
+  const pair = { fg: 'ink', bg: 'paper' };
+  assert.equal(one(':root { --paper: #fff; --ink: #111; }\n@media (prefers-color-scheme: dark) { :root { --paper: #111; --ink: #ddd; } }', pair).fails.length, 0);
+  const r = one(':root { --paper: #fff; --ink: #111; }\n@media (prefers-color-scheme: dark) { :root { --paper: #111; --ink: #333; } }', pair);
+  assert.equal(r.fails.length, 1);
+  assert.match(r.fails[0], /dark/);
+  assert.equal(run(tree({ css: GOOD + '\n@media (min-width: 900px) { :root { --gutter: 32px; } }' })).fails.length, 0);
+});
+
+test('comments and strings do not hide or fake tokens', () => {
+  const r = run(tree({ css: '/* :root { --muted: #000; } */\n:root { --paper: #fafafa; --ink: #1c1c1e; --muted: #8e8e93; }' }));
+  assert.equal(r.fails.length, 1);
+});
+
+test('CSS scan: finds the four warning classes and ignores clean or token-only rules', () => {
+  const css = [
+    ':root { --c: #ff0000; --t: 8px; }',
+    '.btn-x { height: 30px; font-size: 11px; font-weight: 300; color: #333; }',
+    '.card { width: 20px; background: rgba(0,0,0,.1); font-size: .7rem; }',
+    '.btn-ok { min-height: 44px; height: 3rem; font-size: 1rem; font-weight: 400; color: var(--ink); }',
+    'a:focus-visible { min-width: 24px; }',
+    '.a::before { width: 4px; }',
+    '@media (max-width: 600px) { button.go { min-height: 36px; } }',
+    '@keyframes k { from { color: #fff; } }',
+  ].join('\n');
+  const h = scanCss(css, 'x.css');
+  const by = (r) => h.filter((x) => x.rule === r);
+  assert.equal(by('touch-target').length, 3); // .btn-x height, a:focus-visible min-width, button.go in @media
+  assert.equal(by('font-size').length, 2); // 11px and .7rem
+  assert.equal(by('font-weight').length, 1);
+  assert.equal(by('raw-colour').length, 2); // .btn-x color, .card background; not :root, not keyframes
+  assert.ok(!h.some((x) => /btn-ok|before/.test(x.text)));
+});
+
+test('CSS scan results are warnings unless failOn or --strict promotes them', () => {
+  const extra = { 'public/x.css': '.btn { height: 20px; font-weight: 200; }' };
+  const warn = run(tree({ css: GOOD, extra, scan: ['public/x.css'] }));
+  assert.equal(warn.fails.length, 0);
+  assert.equal(warn.warns.length, 2);
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'], failOn: ['font-weight'] })).fails.length, 1);
+  const d = tree({ css: GOOD, extra, scan: ['public/x.css'] });
+  assert.equal(run(d, { strict: true }).fails.length, 2);
+  assert.equal(node(['scripts/check-uiux.mjs', '--root', d, '--strict'], TEMPLATE).status, 1);
+  assert.equal(node(['scripts/check-uiux.mjs', '--bogus'], TEMPLATE).status, 2);
+});
+
+test('wiring: locked paths, CI step, skill mention, decision and changelog', () => {
+  const rd = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '\n');
+  const tj = JSON.parse(rd('template.json'));
+  for (const p of ['scripts/check-uiux.mjs', 'scripts/uiux.config.json']) assert.ok(tj.lockedPaths.includes(p), p);
+  assert.match(rd('.github/workflows/guards.yml'), /name: UIUX guard[^\n]*\n\s+run: node scripts\/check-uiux\.mjs\n/);
+  assert.match(rd('.claude/skills/uiux-design/SKILL.md'), /node scripts\/check-uiux\.mjs/);
+  const dec = rd('docs/DECISIONS.md');
+  assert.ok(dec.indexOf('### D34.') > 0 && dec.indexOf('### D34.') < dec.indexOf('### D33.'));
+  for (const n of ['maxRatioSeen', 'fail closed', 'WARNINGS today', 'lockedPaths']) assert.ok(dec.includes(n), n);
+  const cl = rd('docs/CORE-CHANGELOG.md');
+  assert.ok(cl.indexOf('## v0.8.0 (UNRELEASED)') >= 0 && cl.indexOf('## v0.8.0') < cl.indexOf('## v0.7.0'));
+  assert.match(cl, /^Design-layer action: none for D34/m);
+  assert.equal(tj.version, '0.7.0');
+});
