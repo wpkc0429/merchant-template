@@ -2,7 +2,7 @@
 // to the platform once and is cleared; the screen shows only the host and a masked tail the platform returns. The signing secret of a rotation is shown ONCE in a core dialog
 // (closed shadow root as well) with a copy button and is wiped when the dialog closes: it is never stored, never written to the page outside that dialog. Every text is core text
 // (lib/fixed-text.js, `st.*`). No storage, no network, no logging here (core/settings.js is the controller).
-import { h, button, busy, toast, pageHeader, takeCoreUi } from "./kit.js";
+import { h, button, busy, toast, pageHeader, takeCoreUi, closedRootAvailable } from "./kit.js";
 import { coreText } from "../lib/fixed-text.js";
 import { formatDateTime } from "./format.js";
 import { secretPanel, secretField } from "./settings-root.js";
@@ -82,11 +82,11 @@ export function hookPage(ctl) {
           const t = r.ok ? coreText("st.hook.fire.ok", { code: r.httpStatus }) : coreText("st.hook.fire.fail", { status: statusLabel(r.result), code: r.httpStatus });
           redraw(await fresh(st), t);
         }),
-        mk(coreText("st.hook.rotate"), "hook-rotate", async () => {
+        closedRootAvailable() ? mk(coreText("st.hook.rotate"), "hook-rotate", async () => {
           const secret = await ctl.rotate();
           if (secret === null) return; // shown even when the route changed meanwhile: the old secret is already invalid and this is the only time the new one exists
           showSecret(secret);
-        }),
+        }) : "",
         mk(coreText("st.hook.remove"), "hook-remove", async () => {
           const done = await ctl.remove();
           if (!ctl.alive() || !done) return;

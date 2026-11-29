@@ -187,6 +187,7 @@ let coreDialogsOpen = 0;
 export const coreDialogOpen = () => coreDialogsOpen > 0;
 /** The ONE place in the shipped code that creates a shadow root: always CLOSED (the core dialogs and the secret fields of the settings screens, D31). */
 const closedRoot = (host) => host.attachShadow({ mode: "closed" });
+export const closedRootAvailable = () => supportsShadow();
 const supportsShadow = () => { try { return typeof CSSStyleSheet === "function" && "replaceSync" in CSSStyleSheet.prototype && typeof ShadowRoot === "function"; } catch { return false; } };
 const HOST_STYLE = [["all", "initial"], ["display", "block"], ["position", "static"], ["visibility", "visible"], ["opacity", "1"], ["filter", "none"], ["transform", "none"],
   ["clip-path", "none"], ["mask", "none"], ["direction", "ltr"], ["unicode-bidi", "normal"], ["zoom", "1"], ["pointer-events", "auto"], ["contain", "none"]];
