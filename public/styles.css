@@ -1473,3 +1473,37 @@ button { cursor: pointer; }
 .order-item__opt { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
 .order-item__qty { color: var(--muted); white-space: nowrap; }
 .order-item__amt { white-space: nowrap; }
+
+/* ---------- Customer account (v0.7.0): login / register / reset forms, my account, order list and detail, points ---------- */
+.auth-page { max-width: 520px; }
+.auth-form { margin-top: 18px; display: grid; gap: 22px; }
+.auth-form .fields { display: grid; gap: 22px; }
+.auth-check { display: flex; align-items: center; gap: 10px; font-family: var(--f-sans); font-size: 13px; color: var(--ink-soft); }
+.auth-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.auth-submit { width: 100%; height: 52px; }
+.auth-links { margin-top: 22px; display: flex; gap: 22px; flex-wrap: wrap; align-items: center; }
+.auth-notice { border-left: 2px solid var(--accent); padding: 12px 14px; margin-bottom: 18px; font-family: var(--f-sans); font-size: 13px; line-height: 1.7; color: var(--ink-soft); overflow-wrap: anywhere; }
+.auth-hint { font-size: 12.5px; margin: 6px 0 18px; }
+.auth-hint a { border-bottom: 1px solid currentColor; }
+.auth-actions { margin-top: 20px; display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.auth-btn { display: inline-block; padding: 14px 32px; text-align: center; }
+.auth-btn--ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-8); }
+.auth-btn--ghost:hover { background: transparent; border-color: var(--ink); }
+.account-card .account-row span:last-child { text-align: right; overflow-wrap: anywhere; }
+.order-list { margin-top: 14px; border-top: 1px solid var(--line-6); }
+.order-row { display: flex; align-items: baseline; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line-6); font-size: 13.5px; flex-wrap: wrap; }
+.order-row__id { min-width: 64px; }
+.order-row__date { color: var(--muted); font-size: 12px; }
+.order-row__state { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink-soft); }
+.order-row__amt { white-space: nowrap; }
+.pager { display: flex; gap: 22px; align-items: center; margin-top: 22px; }
+.pager .is-disabled { opacity: .4; pointer-events: none; }
+.order-ships { margin-top: 24px; }
+.order-ship { margin-top: 12px; }
+.order-ship__meta { font-size: 12px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
+.m-account .account-card { max-width: none; padding: 22px 18px; margin-bottom: 14px; }
+.simple-page .account-card { max-width: 560px; }
+@media (max-width: 720px) {
+  .auth-page, .simple-page .account-card { max-width: 100%; }
+  .header-meta { gap: 14px; flex-wrap: wrap; }
+}
