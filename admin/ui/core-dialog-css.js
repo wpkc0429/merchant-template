@@ -25,6 +25,7 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
 .dlg-rv .dlg__warning { display: block; font-weight: 400; padding: 10px 12px; border: 1px solid {err}; border-radius: {rsm}; background: {warnbg}; color: {ink}; font-size: 14px; line-height: 1.55; margin-top: 8px; }
 .dlg__msg:empty { display: none; }
 .dlg__detail { margin-top: 10px; padding: 10px 12px; max-height: 40vh; overflow: auto; background: {band}; border-radius: {rsm}; font: 13px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dlg__secret { user-select: none; -webkit-user-select: none; } /* the secret leaves only through the copy button: a selection could be read by a script with getSelection() */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 22px; border-radius: 100px; border: 1px solid {edge}; background: transparent;
   color: {ink}; font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; text-decoration: none; }
 .btn:hover { border-color: {ink}; }

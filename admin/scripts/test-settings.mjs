@@ -196,8 +196,8 @@ const can = (who, perm) => perm.every((p) => PERMS[who].includes(p));
   const defaults = (await imp("design-defaults/copy.js")).default;
   ok("no st.* or settings confirm key exists in the copy (the wording is core-owned)", !Object.keys(defaults).some((k) => /^st\./.test(k) || /^confirm\.(changeTimezone|saveEcpayCredentials|setPublishHook|fireHook|deletePublishHook|rotateHookSecret)\./.test(k)) && keys.length > 50);
   ok("copy cannot define a fixed warning of the new ids", ["adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"].every((id) => validateCopy({ [`confirm.${id}.warning`]: "x" }, defaults).warnings.some((w) => /FIXED/.test(w))));
-  ok("seven new warned ids; six of them core-owned (title and buttons not in copy)", ["adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"].every((id) => WARNED_CONFIRM_IDS.includes(id) && FIXED_WARNINGS[id])
-    && ["changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"].every((id) => CORE_CONFIRM_IDS.includes(id) && CORE_TEXT[`cf.${id}.title`] && CORE_TEXT[`cf.${id}.yes`]) && !CORE_CONFIRM_IDS.includes("adjustPoints"));
+  ok("seven new warned ids, all core-owned (title and buttons not in copy)", ["adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"].every((id) => WARNED_CONFIRM_IDS.includes(id) && FIXED_WARNINGS[id])
+    && ["adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"].every((id) => CORE_CONFIRM_IDS.includes(id) && CORE_TEXT[`cf.${id}.title`] && CORE_TEXT[`cf.${id}.yes`]));
   ok("the fixed warnings carry the owner's wording", /無法刪除，只能再做一筆反向調整/.test(FIXED_WARNINGS.adjustPoints) && /日界線會改變/.test(FIXED_WARNINGS.changeTimezone) && /不會再顯示 HashKey／HashIV/.test(FIXED_WARNINGS.saveEcpayCredentials)
     && /網址等同授權/.test(FIXED_WARNINGS.setPublishHook) && /呼叫上限/.test(FIXED_WARNINGS.fireHook) && /舊的簽章會立刻失效/.test(FIXED_WARNINGS.rotateHookSecret));
 }

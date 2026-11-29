@@ -133,8 +133,7 @@ export const CORE_TEXT = Object.freeze({
   "st.hook.reason.manual": "手動停用", "st.hook.reason.consecutive_failures": "連續失敗，自動停用", "st.hook.reason.other": "其他",
   "st.hook.failed": "這個 hook 因連續失敗已被自動停用。請確認接收端正常後，按「重新啟用」。",
   "st.hook.url.label": "新的發佈網址", "st.hook.url.help": "貼上完整的 https 網址。送出前會先請平台檢查，並顯示將呼叫的主機。這個欄位不會保存內容。",
-  "st.hook.url.show": "顯示網址", "st.hook.url.hide": "隱藏網址",
-  "st.hook.check": "檢查網址", "st.hook.checked": "將呼叫主機：{host}。確認無誤再按「設定這個網址」。",
+    "st.hook.check": "檢查網址", "st.hook.checked": "將呼叫主機：{host}。確認無誤再按「設定這個網址」。",
   "st.hook.set": "設定這個網址", "st.hook.set.saved": "已設定發佈 hook。",
   "st.hook.enable": "啟用", "st.hook.disable": "停用", "st.hook.reenable": "重新啟用", "st.hook.toggled": "已更新狀態。",
   "st.hook.test": "測試呼叫", "st.hook.fire": "手動觸發重新部署", "st.hook.remove": "刪除 hook", "st.hook.rotate": "產生新的簽章 secret",
@@ -142,8 +141,9 @@ export const CORE_TEXT = Object.freeze({
   "st.hook.fire.ok": "已觸發：接收端回應 {code}。", "st.hook.fire.fail": "觸發沒有成功：{status}（接收端狀態碼 {code}）。",
   "st.hook.removed": "已刪除發佈 hook。",
   "st.hook.secret.title": "新的簽章 secret", "st.hook.secret.once": "這個值只會顯示這一次。請現在複製並交給接收端；關閉這個視窗後無法再取得，只能重新產生。",
-  "st.hook.secret.copy": "複製", "st.hook.secret.copied": "已複製。", "st.hook.secret.copyFail": "無法自動複製，請手動選取上面的文字。", "st.hook.secret.close": "我已保存，關閉",
+  "st.hook.secret.copy": "複製", "st.hook.secret.copied": "已複製。", "st.unsupported": "這個瀏覽器版本太舊，無法安全地輸入機密欄位，所以不顯示這個表單。請更新瀏覽器。", "st.hook.secret.copyFail": "這個瀏覽器無法自動複製（需要 https 的後台網址）。請關閉後在安全連線下重新產生。", "st.hook.secret.close": "我已保存，關閉",
   "st.hook.secret.empty": "平台沒有回傳 secret，請稍後再試。",
+  "cf.adjustPoints.title": "調整點數？", "cf.adjustPoints.yes": "確認調整",
   "cf.changeTimezone.title": "變更時區？", "cf.changeTimezone.yes": "變更時區",
   "cf.saveEcpayCredentials.title": "更新綠界憑證？", "cf.saveEcpayCredentials.yes": "儲存憑證",
   "cf.setPublishHook.title": "設定發佈 hook？", "cf.setPublishHook.yes": "設定這個網址",
@@ -226,7 +226,7 @@ export const CORE_TEXT = Object.freeze({
   "cf.noPrompt": "（沒有需求原文）", "cf.noVersion": "（無）",
 });
 /** Confirmation ids whose title and button labels are CORE text (above), not copy. They have no copy key at all. */
-export const CORE_CONFIRM_IDS = Object.freeze(["approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"]);
+export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"]);
 /** CORE_TEXT lookup with {name} placeholders. Throws on an unknown key (a programming error). */
 export function coreText(key, params) {
   const s = CORE_TEXT[key];

@@ -54,7 +54,7 @@ test('the design layer got exactly one function and nothing about ECPay, hooks o
     assert.doesNotMatch(c, /"st\.|"adj\.|"cf\.(changeTimezone|saveEcpayCredentials|setPublishHook|fireHook|deletePublishHook|rotateHookSecret)\./, `${file} has no core-owned key`);
     assert.doesNotMatch(c, /confirm\.(changeTimezone|saveEcpayCredentials|setPublishHook|fireHook|deletePublishHook|rotateHookSecret)\./, `${file} has no copy for the core-owned confirmations`);
     assert.match(c, /"nav\.settings": "設定"/);
-    assert.match(c, /"confirm\.adjustPoints\.title"/); assert.match(c, /"member\.points\.adjust\.title"/); assert.match(c, /"member\.points\.adjust\.err\.unknown"/);
+    assert.doesNotMatch(c, /confirm\.adjustPoints\./); assert.match(c, /"member\.points\.adjust\.title"/); assert.match(c, /"member\.points\.adjust\.err\.unknown"/);
   }
   assert.equal(f('admin/design/views/member-detail.js'), f('admin/design-defaults/views/member-detail.js'), 'the shipped design view is the default view');
   assert.match(f('admin/design-defaults/views/member-detail.js'), /actions\.adjustMemberPoints/);

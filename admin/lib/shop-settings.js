@@ -53,7 +53,7 @@ export function validateBranding(raw) {
   const logo = trimEdges(raw?.logo_url ?? ""), primary = trimEdges(raw?.primary_color ?? ""), accent = trimEdges(raw?.accent_color ?? "");
   if (logo) {
     let okUrl = !hasControl(logo) && logo.length <= 2048 && !/\s/.test(logo);
-    if (okUrl) { try { const u = new URL(logo); okUrl = (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password; } catch { okUrl = false; } }
+    if (okUrl) { try { const u = new URL(logo); okUrl = u.protocol === "https:" && !u.username && !u.password; } catch { okUrl = false; } }
     if (!okUrl) fields["/logo_url"] = "logo";
   }
   if (primary && !COLOR_RE.test(primary)) fields["/primary_color"] = "color";

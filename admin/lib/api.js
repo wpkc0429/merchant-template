@@ -80,7 +80,8 @@ async function accessAwareFetch(url, init) {
     res = await fetch(url, init);
   } catch (e) {
     // A cross-domain redirect to the Cloudflare Access login surfaces as TypeError.
-    if (reloadForAccess()) return new Promise(() => {});
+    // Only a READ may reload the page for a lost Access session: a write whose answer is lost must reach the caller (it may have been applied; core/actions.js adjustMemberPoints re-reads the balance).
+    if (!init || !init.method || /^(GET|HEAD)$/i.test(init.method)) { if (reloadForAccess()) return new Promise(() => {}); }
     throw e;
   }
   const type = res.headers.get("content-type") || "";

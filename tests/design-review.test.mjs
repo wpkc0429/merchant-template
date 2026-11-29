@@ -33,7 +33,7 @@ test('CORE-CHANGELOG describes step 2 under v0.5.0', () => {
 test('ctx: exactly the three actions were added; ctx.ui and every other namespace is unchanged', () => {
   const api = JSON.parse(f('admin/lib/public-api.json'));
   for (const n of ['openDesignReview', 'requestDesignRevert', 'cancelDesignRequest']) assert.ok(api['ctx.actions'].includes(n), n);
-  assert.equal(api['ctx.actions'].length, 35, 'the 32 actions of v0.4.2 plus exactly three');
+  assert.equal(api['ctx.actions'].length, 36, 'the 32 actions of v0.4.2 plus exactly three, plus adjustMemberPoints (D31)');
   assert.equal(api['ctx.data'].length, 37);
   assert.ok(!api['ctx.ui'].some((n) => /design|review|shot|image/i.test(n)), 'no ui function for screenshots or the review');
   assert.equal(api.ctx.length, 20);
@@ -57,7 +57,7 @@ test('the five fixed warnings carry the approved texts, are in WARNED_CONFIRM_ID
     for (const part of ['title', 'text', 'yes']) { const k = `confirm.${id}.${part}`; assert.ok(!f('admin/design-defaults/copy.js').includes(`"${k}"`) && !f('admin/design/copy.js').includes(`"${k}"`), `${k} must NOT be a copy key (core text)`); }
     assert.ok(!new RegExp(`confirm\\.${id}\\.(warn|message)`).test(f('admin/design-defaults/copy.js') + f('admin/design/copy.js')), `${id} has no warning or message copy key`);
   }
-  assert.equal(WARNED_CONFIRM_IDS.length, 14 + 5);
+  assert.equal(WARNED_CONFIRM_IDS.length, 14 + 5 + 7, 'the 19 of v0.5.0 plus the seven of D31');
 });
 
 test('review code: no console output, no HTML injection, nothing that can put a signed URL into storage, an address or a log', () => {
