@@ -90,12 +90,14 @@ Behaviour of the locked code is unchanged except for the items marked **(behavio
 
 ## 3. Known limitations
 
-* **The variant option key is `size` (S / M / L).** The storefront reads `sku.options.size`; `S`, `M`, `L` are listed
-  first and in that order, any other value (`Free`, `XL`, `500ml`) is listed after them with its raw text as the label;
-  the default price on cards is the `M` SKU, else the first SKU. A SKU without `options.size` cannot be added to the cart
-  (no size button is rendered). The admin product editor offers exactly S / M / L (other SKUs of a product are kept
-  untouched and reported, never deleted), and its e2e suite assumes S/M/L. Supporting other option schemes is a core
-  change (storefront `app.js` display + `cart.add` call, admin `lib/catalog.js` / product form).
+* **Variants: any option axis on the storefront (v0.6.0), only S / M / L in the admin editor.** The storefront reads every key
+  of `sku.options` through `ShopCommerce.variants` (size, color, volume, material, ...; D29): `size` is the first axis with S, M, L
+  first, the other axes and values follow in the order the SKUs were created, the product page draws one chooser per axis, cards
+  show "NT$x 起" when prices differ, the cart, checkout and order screens show the options (`optionLabels` in `content.js` names the
+  axes and values; an axis with no entry shows its raw key). A product with one SKU needs no chooser. The admin product editor still
+  offers exactly S / M / L (other SKUs of a product are kept untouched and reported, never deleted), and its e2e suite assumes S/M/L:
+  a merchant creates colour variants with `scripts/import-catalog.mjs` or the platform admin until the follow-up change
+  `admin-generic-variants` (admin `lib/catalog.js` / product form) is done.
 * The core is Taiwan-flavoured: TWD integer amounts, `Asia/Taipei` dates, Traditional Chinese copy, the `new-arrivals`
   category slug (the admin offers to create a category called 本季新品 with that slug).
 * The hash manifests protect `public/commerce/**` and `public/config.js` (storefront) and the whole admin core, not the
@@ -129,8 +131,8 @@ Items 1 to 3 were decided on 2026-11-25 (docs/DECISIONS.md D5): merchants are cr
    source (the script only needs a clean checkout whose version is higher).
 4. **`config.js` placement**: it is locked and hash-protected but merchant-owned. A cleaner long-term shape may be a
    separate merchant-owned file outside the locked layer; kept as is because the guard and the skills rely on it.
-5. **Generalising the `size` assumption** (limitation above): whether to schedule a core change for arbitrary option
-   schemes before more categories of merchants are onboarded.
+5. **Generalising the `size` assumption in the admin editor** (limitation above): the storefront was generalised in v0.6.0 (D29);
+   whether and when to schedule the admin product editor change (`admin-generic-variants`).
 6. **Branch protection / required workflows** on GitHub and a code-owner rule for `.github/**` and the locked paths.
 7. **Template CI**: `tests/run.mjs` runs in CI for the template only (the workflow step is skipped in merchant repos).
    Decide whether to also run the throwaway-stack e2e in CI (needs the platform repo and Docker).

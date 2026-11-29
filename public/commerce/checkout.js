@@ -120,6 +120,7 @@
 
   Object.freeze(C.cart);
   Object.freeze(C.checkout);
+  if (C.variants) Object.freeze(C.variants);   // variants.js must load before this file (it adds C.variants)
   if (C.content) Object.freeze(C.content);   // content.js must load before this file (it adds C.content)
   Object.freeze(C);
 })(window);

@@ -126,7 +126,7 @@ test('the content.js defaults and the content schema defaults agree (every conte
   assert.deepEqual(T('product_info').items.default, C.pinfo);
   assert.ok(!('titleHtml' in C.hero) && !('titleHtml' in C.story), 'titles are plain text; the design layer renders newlines as <br>');
   // design constants stay out of the schema on purpose
-  for (const k of ['storyImage', 'navPages', 'sorts']) assert.ok(k in C && !JSON.stringify(schema).includes(`"${k}"`), k);
+  for (const k of ['storyImage', 'navPages', 'sorts', 'optionLabels']) assert.ok(k in C && !JSON.stringify(schema).includes(`"${k}"`), k);
 });
 
 test('app.js renders title newlines as <br> and escapes them (no raw HTML from content)', () => {

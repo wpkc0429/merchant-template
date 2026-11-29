@@ -8,7 +8,10 @@
   ],
   "ShopCommerce.cart": [
     "lines", "count", "subtotal", "isEmpty",
-    "add", "inc", "dec", "remove", "clear", "reconcile"
+    "add", "inc", "dec", "remove", "clear", "reconcile", "addFromOrder"
+  ],
+  "ShopCommerce.variants": [
+    "axes", "resolve", "defaultSelection", "label", "priceRange"
   ],
   "ShopCommerce.checkout": [
     "newKey", "getOrderToken", "placeOrder",
