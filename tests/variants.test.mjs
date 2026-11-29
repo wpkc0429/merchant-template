@@ -131,3 +131,10 @@ test('SKUs are ordered by id, not by array order (the merchant controls the disp
   const a = sku({ color: '紅' }), b = sku({ color: '藍' }), c = sku({ color: '綠' });
   assert.deepEqual(plain(V.axes(prod(c, a, b))[0].values.map((v) => v.value)), ['紅', '藍', '綠']);
 });
+
+test('resolve: twins with the same options: a sellable one wins over a sold-out one; a sold-out twin is still returned when nothing is sellable', () => {
+  const a = sku({ size: 'M' }, { stock_qty: 0 }), b = sku({ size: 'M' }), c = sku({ size: 'L' });
+  assert.equal(V.resolve(prod(a, b, c), { size: 'M' }).sku, b);
+  const d = sku({ size: 'M' }, { stock_qty: 0 }), e = sku({ size: 'L' });
+  assert.equal(V.resolve(prod(d, e), { size: 'M' }).sku, d);
+});

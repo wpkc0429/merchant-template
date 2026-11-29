@@ -156,7 +156,9 @@
         if (!hit && typeof it.sku_code === 'string' && byCode[it.sku_code]) {
           var cands = byCode[it.sku_code];
           var same = cands.filter(function (h) { return h.product.id === it.product_id; });
-          hit = same.length === 1 ? same[0] : (!same.length && cands.length === 1 ? cands[0] : null);
+          // the same product first; a code found only in ANOTHER product counts only when the item's own product is no longer in the catalogue
+          var ownGone = !(Array.isArray(products) && products.some(function (p) { return p && p.id === it.product_id; }));
+          hit = same.length === 1 ? same[0] : (!same.length && ownGone && cands.length === 1 ? cands[0] : null);
         }
         var qty = it.quantity;
         if (!hit || typeof qty !== 'number' || !isFinite(qty) || qty < 1 || Math.floor(qty) !== qty) { res.skipped.push({ title: title, label: lbl, reason: 'gone' }); return; }

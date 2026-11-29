@@ -446,9 +446,17 @@ function checkCsp(headersText, indexHtml, tpl = true) {
     // v0.6.0: commerce/variants.js anywhere before commerce/checkout.js (which freezes ShopCommerce). An error in the template; in a merchant repo a
     // warning until its design layer adopts it, so a sync-core can pass its check before the design layer is updated (cart.js copes without it).
     {
-      const vi = srcs.indexOf('commerce/variants.js'), ci = srcs.indexOf('commerce/checkout.js');
+      const vi = srcs.indexOf('commerce/variants.js'), ci = srcs.indexOf('commerce/checkout.js'), ai = srcs.indexOf('commerce/api.js');
       if (vi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/variants.js (v0.6.0 generic variants: add <script src="commerce/variants.js"></script> before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
       else if (ci >= 0 && vi > ci) fail('public/index.html loads commerce/variants.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
+      else if (ai >= 0 && vi < ai) fail('public/index.html loads commerce/variants.js before commerce/api.js (api.js creates ShopCommerce: variants.js must come after it)');
+    }
+    // every commerce/*.js tag must be a plain classic blocking script: async / defer / type=module change the run order, so a script could run after checkout.js has frozen ShopCommerce
+    for (const sc of scanHtml(readFileSync(ip, 'utf8')).scripts) {
+      const src = sc.attrs.get('src') || '';
+      if (!/^commerce\/[\w.-]+\.js$/.test(src)) continue;
+      const ty = sc.attrs.has('type') ? String(sc.attrs.get('type')).trim() : '';
+      if (sc.attrs.has('async') || sc.attrs.has('defer') || (ty !== '' && !/^(text|application)\/javascript$/i.test(ty))) fail(`public/index.html: ${src} must be a plain blocking classic script (no async, defer or type other than text/javascript): the load order decides what checkout.js freezes`);
     }
   }
 }
