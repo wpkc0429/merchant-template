@@ -19,6 +19,12 @@ First automatic UIUX checks (decision D34 in docs/DECISIONS.md, owner-approved 2
 
 Hardening of D34 (same unreleased v0.8.0): the contrast guard now FAILS (it only warned) when a core token is renamed or removed (`ink`, `paper` of the storefront; `ink`, `paper`, `card` of the admin) or when more than 2 declared pairs per site name an unresolved token (`maxUnresolvedPairs` in `scripts/uiux.config.json`); `var(--x, fallback)` is resolved; the static limits (`@layer`, `@supports`, other `@media`, `[data-theme]` and other selectors, `body {}` or class redefinitions, direct element colours are not seen) are documented in D34 and the uiux-design skill. A merchant that renames roles needs a reviewed core change to the locked pair table, not a design-file edit.
 
+Cleanup of the D34 guard after the review of #32 (same unreleased v0.8.0): token lookups use own properties only (`--muted: var(--constructor, #ccc)` now fails closed instead of crashing with a TypeError), a token in a `var()` cycle is invalid (unresolved) as in CSS, `required` must be an array of strings or the site fails with a clear message, and the `!important` order limit and the pair-count wording of `maxUnresolvedPairs` are documented in D34. The guard stays read-only and no check is weakened.
+
+UIUX working process (decision D35, documentation only): new `.claude/skills/uiux-design/references/process.md` and a short Process section in the skill (design brief and one slice first, four self-critique questions, rendered-frame screening, anti-generic list, state checklist, capability is not authorization) and the list of what is deliberately not adopted (external CDN or fonts, WebGL, scroll hijacking, heavy animation, paid or external APIs). No guard, script or locked path changes.
+
+Design-layer action: none for D35 (documentation only; no ShopCommerce, SHOP_CONFIG, ctx or copy-key change).
+
 Design-layer action: none for D34 (no ShopCommerce, SHOP_CONFIG, ctx or copy-key change). Note for a merchant that renamed or removed `--ink` or `--paper` (admin also `--card`) or more than 2 of the declared pair tokens: after the sync the `guards` job turns RED until the tokens are restored (design layer) or a reviewed core change adapts the pair table; run `node scripts/check-uiux.mjs` before the sync PR. Note for a merchant with its own palette: after the sync, `node scripts/check-uiux.mjs` fails if a declared pair is below AA; fix the colour along its lightness (the uiux-design skill) before pushing.
 
 ## v0.7.0 (2026-11-29)
