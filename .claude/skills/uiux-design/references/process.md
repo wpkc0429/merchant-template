@@ -12,7 +12,7 @@ Before you change anything, write a brief of at most 15 lines in your report:
 - which tokens you will change and which you will leave alone;
 - what you will NOT touch (locked core, checkout, copy keys).
 
-Then build one slice first: the first screen, or the core action (find, add to bag, reach checkout), or one state (empty bag). Check it against section 3, show it, and only then extend to the rest. A whole-site redesign in one pass hides mistakes; one slice makes a mistake cheap. Commerce checkout stays first: a change that makes the path to checkout longer, slower or less clear is rejected whatever it looks like.
+Then build one slice first: the first screen, or the core action (find, add to bag, reach checkout), or one state (empty bag). Check it against section 3, show it, and only then extend to the rest. "Show it" adds no extra approval stop: report it at the normal stop point of the storefront-design or admin-design flow, then continue as that flow allows. A whole-site redesign in one pass hides mistakes; one slice makes a mistake cheap. Commerce checkout stays first: a change that makes the path to checkout longer, slower or less clear is rejected whatever it looks like.
 
 ## 2. Four self-critique questions
 
@@ -25,7 +25,7 @@ Ask them of the rendered slice (not of the code) and write one line of answer fo
 
 ## 3. Rendered-frame screening (verify against what you actually saw)
 
-Take the checks on a rendered page, not from the source. Frames: desktop 1280x800 and a phone width (375 px); light and, where dark values exist, dark; once with `prefers-reduced-motion: reduce`. Look for:
+Take the checks on a rendered page, not from the source. Frames: desktop 1280x800 and a phone width (375 px); light and, where dark values exist, dark (the storefront has no dark values yet: they are reserved, so storefront screening is light-only until the owner enables dark); once with `prefers-reduced-motion: reduce`. Look for:
 
 - horizontal overflow (page wider than the viewport) and clipped or cut-off text, including at 200 % text zoom;
 - text overlapping text, or fixed chrome (header, tab bar, banner, sticky bar) covering content or the focused element;

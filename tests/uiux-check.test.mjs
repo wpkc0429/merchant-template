@@ -273,7 +273,7 @@ test('wiring: locked paths, CI step, skill mention, decision and changelog', () 
   assert.ok(dec.indexOf('### D34.') > 0 && dec.indexOf('### D34.') < dec.indexOf('### D33.'));
   for (const n of ['maxRatioSeen', 'fail closed', 'WARNINGS today', 'lockedPaths']) assert.ok(dec.includes(n), n);
   const cl = rd('docs/CORE-CHANGELOG.md');
-  assert.ok(cl.indexOf('## v0.8.0 (UNRELEASED)') >= 0 && cl.indexOf('## v0.8.0') < cl.indexOf('## v0.7.0'));
+  assert.ok(cl.indexOf('## v0.8.0 (2026-11-30)') >= 0 && cl.indexOf('## v0.8.0') < cl.indexOf('## v0.7.0'));
   assert.match(cl, /^Design-layer action: none for D34/m);
   assert.match(tj.version, /^\d+\.\d+\.\d+$/); // not pinned: a release bump must not break this wiring test
   assert.match(rd('docs/DECISIONS.md'), /Token rename or removal FAILS/);
