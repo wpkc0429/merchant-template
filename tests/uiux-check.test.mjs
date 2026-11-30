@@ -150,7 +150,47 @@ test('var(--x, fallback): the fallback is used when --x is undefined, and read f
   const none = one(':root { --paper: #fff; --ink: var(--nope); }', pair);
   assert.ok(none.warns.some((w) => /not defined/.test(w)));
   assert.ok(one(':root { --paper: #fff; --ink: var(--nope, ); }', pair).warns.some((w) => /not defined/.test(w)));
-  assert.ok(one(':root { --paper: #fff; --a: var(--b); --b: var(--a, #111); --ink: var(--a); }', pair).fails.length === 0); // cycle ends in the fallback
+});
+
+test('a token in a var() cycle is INVALID (unresolved), not resolved to its fallback', () => {
+  const pair = { fg: 'ink', bg: 'paper' };
+  const cyc = one(':root { --paper: #fff; --a: var(--b, #111); --b: var(--a, #111); --ink: var(--a, #111); }', pair); // a, b are cyclic; ink uses its own fallback because --a is invalid
+  assert.equal(cyc.fails.length, 0);
+  const direct = one(':root { --paper: #fff; --ink: var(--a); --a: var(--b); --b: var(--a, #111); }', pair);
+  assert.equal(direct.fails.length, 0);
+  assert.ok(direct.warns.some((w) => /not defined/.test(w)), 'ink -> a (cyclic, invalid) has no fallback: unresolved');
+  const self = one(':root { --paper: #fff; --ink: var(--ink, #111); }', pair); // self reference: invalid even with a fallback
+  assert.ok(self.warns.some((w) => /--ink is not defined/.test(w)));
+  const lowCyc = one(':root { --paper: #fff; --a: var(--b, #aaa); --b: var(--a, #aaa); --ink: var(--a); }', pair);
+  assert.equal(lowCyc.fails.length, 0); // not silently "resolved" to the low-contrast fallback either
+  assert.ok(lowCyc.warns.some((w) => /not defined/.test(w)));
+  // a required core token in a cycle fails closed
+  assert.ok(run(tree({ css: ':root { --paper: #fff; --ink: var(--ink, #111); }', required: ['ink', 'paper'] })).fails.some((f) => /core token --ink/.test(f)));
+  assert.ok(run(tree({ css: ':root { --paper: #fff; --x: var(--ink); --ink: var(--x, #111); }', required: ['ink', 'paper'] })).fails.some((f) => /core token --ink/.test(f)));
+});
+
+test('prototype names never resolve: var(--constructor, #ccc) fails closed without a crash', () => {
+  const pair = { fg: 'muted', bg: 'paper' };
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    const r = one(`:root { --paper: #fafafa; --muted: var(--${name}, #ccc); }`, pair); // the fallback #ccc is read, fails AA, no TypeError
+    assert.equal(r.fails.length, 1, name + ': ' + r.fails.join('|'));
+    const r2 = one(`:root { --paper: #fafafa; --muted: var(--${name}); }`, pair); // no fallback: unresolved warning, no crash
+    assert.ok(r2.warns.some((w) => /not defined/.test(w)), name);
+    const r3 = run(tree({ css: ':root { --paper: #fafafa; --ink: #111; --muted: #636366; }', pairs: [{ fg: name, bg: 'paper' }], required: [name, 'paper'] }));
+    assert.ok(r3.fails.some((f) => new RegExp(`core token --${name} is not defined`).test(f)), name);
+  }
+  const cli = node(['scripts/check-uiux.mjs', '--root', tree({ css: ':root { --paper: #fafafa; --ink: #111; --muted: var(--constructor, #ccc); }' })], TEMPLATE);
+  assert.equal(cli.status, 1, cli.out);
+  assert.doesNotMatch(cli.out, /TypeError/);
+});
+
+test('"required" must be an array of strings, else the site fails closed with a clear message', () => {
+  for (const bad of ['ink', { ink: 1 }, [1, 'ink'], [''], [null], 5]) {
+    const r = run(tree({ css: GOOD, required: bad }));
+    assert.ok(r.fails.some((f) => /"required" in scripts\/uiux\.config\.json must be an array of token names/.test(f)), JSON.stringify(bad) + ' ' + r.fails.join('|'));
+  }
+  assert.equal(run(tree({ css: GOOD, required: ['ink', 'paper'] })).fails.length, 0);
+  assert.equal(run(tree({ css: GOOD, required: [] })).fails.length, 0);
 });
 
 test('static limits (documented in D34): overrides outside plain :root and the top-level dark block are NOT seen', () => {
@@ -238,4 +278,12 @@ test('wiring: locked paths, CI step, skill mention, decision and changelog', () 
   assert.match(tj.version, /^\d+\.\d+\.\d+$/); // not pinned: a release bump must not break this wiring test
   assert.match(rd('docs/DECISIONS.md'), /Token rename or removal FAILS/);
   assert.match(rd('.claude/skills/uiux-design/SKILL.md'), /does not see/);
+  // D35 (documentation only): process reference, skill pointer, decision, changelog line, no external code or repo link in the skill
+  const skill = rd('.claude/skills/uiux-design/SKILL.md'), proc = rd('.claude/skills/uiux-design/references/process.md');
+  assert.match(skill, /references\/process\.md/);
+  for (const n of ['15 lines', 'ONE slice', 'visual anchor', 'about the first 60 stops', 'could not verify', 'denied or offline', 'not authorization', 'WebGL']) assert.ok((skill + proc).includes(n), n);
+  assert.doesNotMatch(skill + proc, /akseolabs|cinematic-ui|https?:\/\//i);
+  assert.ok(dec.indexOf('### D35.') > 0 && dec.indexOf('### D35.') < dec.indexOf('### D34.'));
+  assert.ok(dec.includes('akseolabs-seo/cinematic-ui') && dec.includes('Deliberately NOT adopted') && dec.includes('`!important` order') && dec.includes('counts declared PAIRS, not tokens'));
+  assert.match(cl, /^Design-layer action: none for D35/m);
 });

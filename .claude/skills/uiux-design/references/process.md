@@ -1,0 +1,70 @@
+# Design process: brief, one slice, self-critique, rendered check (decision D35)
+
+Method for design-layer work, in our own words. It adds a way of working to the rules in `SKILL.md`; it never loosens a MUST and never widens what you may edit. A source of ideas is named in `docs/DECISIONS.md` D35 only; nothing here is copied code or text.
+
+## 1. Brief first, then ONE slice
+
+Before you change anything, write a brief of at most 15 lines in your report:
+
+- who the shopper is and what the screen is for (one sentence);
+- ONE main rule that the whole look follows (for example "one accent, used only for the primary action");
+- ONE deliberate contrast (for example "large quiet product photo against small dense price text");
+- which tokens you will change and which you will leave alone;
+- what you will NOT touch (locked core, checkout, copy keys).
+
+Then build one slice first: the first screen, or the core action (find, add to bag, reach checkout), or one state (empty bag). Check it against section 3, show it, and only then extend to the rest. A whole-site redesign in one pass hides mistakes; one slice makes a mistake cheap. Commerce checkout stays first: a change that makes the path to checkout longer, slower or less clear is rejected whatever it looks like.
+
+## 2. Four self-critique questions
+
+Ask them of the rendered slice (not of the code) and write one line of answer for each:
+
+1. **Visual anchor.** Where does the eye land first, and is that the thing the shopper needs (product, price, primary action)? If two things compete, demote one.
+2. **Rhythm.** Do spacing and size change in a pattern from the scale (tight inside a group, loose between groups), or is everything evenly spaced and equally loud?
+3. **Anti-generic ("AI tell") check.** Walk the list in section 4. Anything that could sit unchanged on any other shop's page is a candidate to change or cut.
+4. **Five-second task.** Could a first-time shopper finish the core task (find a product, add it, start checkout) in about five seconds, without reading help text? If you cannot show this from the render, say it is unverified.
+
+## 3. Rendered-frame screening (verify against what you actually saw)
+
+Take the checks on a rendered page, not from the source. Frames: desktop 1280x800 and a phone width (375 px); light and, where dark values exist, dark; once with `prefers-reduced-motion: reduce`. Look for:
+
+- horizontal overflow (page wider than the viewport) and clipped or cut-off text, including at 200 % text zoom;
+- text overlapping text, or fixed chrome (header, tab bar, banner, sticky bar) covering content or the focused element;
+- hidden or invisible focus: tab through roughly the first 60 stops and confirm each shows a visible ring and is not trapped or lost behind chrome;
+- the state of the primary action at every size (reachable, at least 48 px high, not covered).
+
+Rules for the report:
+
+- Every conclusion rests on a screenshot or a measurement you actually took (a computed size, a ratio, a scroll width). Name it.
+- Say plainly what you could not verify (no browser, one theme only, no real data, a state you could not reach). "Not verified" is an acceptable answer; an invented pass is not.
+- Run `node scripts/check-uiux.mjs` and quote it beside your own numbers. A green guard means the declared token table passes, not that the page does.
+
+## 4. Anti-generic list for merchant storefronts
+
+Treat each item as a prompt to look again, not as a ban on a plain design:
+
+- Fake or placeholder data on a finished screen: lorem ipsum, "Product 1", stock-looking names, invented reviews or counts. Use the shop's real catalogue and copy keys.
+- Purple or blue glow gradients, neon shadows and glass blur used as decoration with no job.
+- The same equal card repeated everywhere (equal size, equal weight, equal radius). Vary scale where the content differs in importance.
+- Everything centred. Left-aligned text with a clear edge reads faster in zh-TW and in price lists.
+- The default-font look: the system stack with no hierarchy. We only have system fonts (CSP), so make hierarchy from size, weight (400 and up), spacing and colour roles instead. Do not ask for a named web font.
+- Decoration that does not carry meaning: icons beside every line, emoji as bullets, stacked badges.
+- A brand colour used everywhere, so nothing is the one important thing.
+
+## 5. States and motion
+
+For every screen or control you touch, confirm each of these exists and looks intended: default, loading (placeholder at once, spinner only after about 1 s), empty, error (what happened, one sentence of cause, one next step), and denied or offline (what is blocked and what the shopper can still do). Reduced motion is a requirement: with `prefers-reduced-motion: reduce` nothing slides, scales or loops, and the state change is still understandable without the motion.
+
+Capability is not authorization. That a browser, a script or an API CAN do something (upload a photo, call a service, generate an image, send a message, spend money) is never a reason to do it. Anything that uploads data, calls a paid or external service, or costs money needs an explicit owner decision; the design layer does not add one.
+
+## 6. What we deliberately do NOT adopt, and why
+
+| Not adopted | Why |
+| --- | --- |
+| External CDN animation libraries, web fonts or any asset from another origin | The content security policy is strict and human-owned: no external hosts, CDNs or fonts. Everything is local and system fonts. |
+| WebGL or canvas 3D scenes | Heavy, hard to make accessible, bad on low-end phones, and it competes with the checkout path. |
+| Smooth-scroll hijacking (replacing native scrolling) | Breaks native scroll, keyboard, find-in-page and reduced motion; adds a script to a locked core page. |
+| Heavy multi-trigger or scroll-scrubbed animation | Motion is at most 400 ms, never blocks input, and never runs on frequent actions (MUST 7). |
+| Paid or external generation APIs (images, copy, video) | No paid or external API in the design layer (section 5); costs and data leaving the shop are owner decisions. |
+| Redesigning the whole site in one pass | Checkout comes first and the core is locked; we work in slices (section 1). |
+
+If a request needs one of these, stop and tell the owner (see Escalate in `SKILL.md`).

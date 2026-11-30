@@ -125,19 +125,32 @@ export function readTokens(css) {
   }
   return { light, dark };
 }
-/* A value that is var(--x) or var(--x, fallback): follow --x; when --x is undefined (or cyclic) use the fallback, which may itself be a var(). */
-function resolveValue(table, v, seen) {
+/* A value that is var(--x) or var(--x, fallback): follow --x; when --x is undefined use the fallback, which may itself be a var().
+   Own-property lookups only: a token named "constructor" or "__proto__" must not reach Object.prototype. A token that takes part in a
+   var() cycle is INVALID (unresolved), as in CSS; it does not fall back to a fallback of its own. */
+const own = (table, k) => Object.hasOwn(table, k);
+function inCycle(table, name) {
+  const seen = new Set(), todo = [name];
+  while (todo.length) {
+    const t = todo.pop();
+    if (!own(table, t)) continue;
+    for (const m of String(table[t]).matchAll(/var\(\s*--([\w-]+)/g)) {
+      if (m[1] === name) return true;
+      if (!seen.has(m[1])) { seen.add(m[1]); todo.push(m[1]); }
+    }
+  }
+  return false;
+}
+function resolveValue(table, v) {
   const m = /^var\(\s*--([\w-]+)\s*(?:,([\s\S]*))?\)$/.exec(v.trim());
   if (!m) return v;
-  const hit = m[1] in table && !seen.has(m[1]) ? resolve(table, m[1], seen) : undefined;
+  const hit = own(table, m[1]) ? resolve(table, m[1]) : undefined;
   if (hit !== undefined) return hit;
-  return m[2] !== undefined && m[2].trim() ? resolveValue(table, m[2], seen) : undefined;
+  return m[2] !== undefined && m[2].trim() ? resolveValue(table, m[2]) : undefined;
 }
-function resolve(table, name, seen = new Set()) {
-  const v = table[name];
-  if (v === undefined || seen.has(name)) return undefined;
-  seen.add(name);
-  return resolveValue(table, v, seen);
+function resolve(table, name) {
+  if (!own(table, name) || inCycle(table, name)) return undefined;
+  return resolveValue(table, table[name]);
 }
 
 /* ---- check 1: token contrast ---- */
@@ -150,6 +163,7 @@ export function checkContrast(root, config, out) {
     const { light, dark } = readTokens(readFileSync(file, 'utf8'));
     const schemes = [['light', light]];
     if (Object.keys(dark).length) schemes.push(['dark', { ...light, ...dark }]);
+    if (spec.required !== undefined && !(Array.isArray(spec.required) && spec.required.every((t) => typeof t === 'string' && t))) { out.fail(`${site}: "required" in scripts/uiux.config.json must be an array of token names (strings); the core-token check cannot run, so it fails closed`); continue; }
     const maxUnresolved = Number.isInteger(spec.maxUnresolvedPairs) ? spec.maxUnresolvedPairs : Number.isInteger(config.maxUnresolvedPairs) ? config.maxUnresolvedPairs : 0;
     for (const [scheme, table] of schemes) {
       for (const t of spec.required || []) {
