@@ -80,12 +80,12 @@ test('ctx.enums exposes exactly the core limits (read-only numbers) and public-a
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /ADJUST_MAX REASON_MAX/);
 });
 
-test('the changelog describes the fix under an unreleased section with a parseable Design-layer action', async () => {
+test('the changelog describes the fix under the released section with a parseable Design-layer action', async () => {
   const { parseChangelog, designActions } = await import(pathToFileURL(path.join(TEMPLATE, 'scripts/sync-core.mjs')).href);
   const log = f('docs/CORE-CHANGELOG.md');
   const sec = parseChangelog(log).find((s) => /ADJUST_MAX/.test(s.body));
   assert.ok(sec, 'a changelog section mentions ADJUST_MAX');
-  assert.match(log, new RegExp(`## v${sec.version.replace(/\./g, '\\.')} \\(UNRELEASED`));
+  assert.match(log, new RegExp(`## v${sec.version.replace(/\./g, '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\)`));
   const acts = designActions({ fromVersion: '0.8.0', toVersion: sec.version, changelogText: log, apiPairs: [] });
   assert.equal(acts.length, 1);
   assert.match(acts[0], /member-detail/);
