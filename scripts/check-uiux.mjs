@@ -11,8 +11,14 @@
       prefers-color-scheme: dark block where one exists, checked as its own scheme with the light values underneath).
       A pair below its minimum fails unless it is in the "allowlist" of the same file (site, fg, bg, kind, a written
       reason, and the exact ratio rounded down to 2 decimals as "maxRatioSeen": a later change of a colour that makes the
-      ratio lower than the recorded one fails again). A token that a pair names but the file lacks is a warning (a
-      merchant may rename roles); a colour the script cannot parse (not hex, rgb(a), or var() of one) FAILS, because it
+      ratio lower than the recorded one fails again). A token that a pair names but the file lacks is a warning, but the site FAILS when a "required" core token
+      (the base text and background roles the pairs depend on) cannot be resolved, or when more than "maxUnresolvedPairs"
+      declared pairs are unresolved in one scheme (config default 2). A merchant that really renames roles gets a
+      reviewed core change to the locked pair table, never a design-file edit. var(--x, fallback) is resolved (the
+      fallback is used when --x is undefined). STATIC LIMITS: only :root / html rules outside any at-rule and the one
+      top-level prefers-color-scheme: dark block are read; overrides inside @layer / @supports / other @media, under
+      :root[data-theme=...] or any other selector, a redefinition under body{} or a class, and a colour set directly on
+      an element are not seen; a colour the script cannot parse (not hex, rgb(a), or var() of one) FAILS, because it
       cannot be verified. A semi-transparent foreground is composited over its background; a semi-transparent background
       over --paper (or white).
    2. CSS SCAN (WARNINGS only today; the default design violates some of these, so they must not block the CI):
@@ -119,12 +125,19 @@ export function readTokens(css) {
   }
   return { light, dark };
 }
+/* A value that is var(--x) or var(--x, fallback): follow --x; when --x is undefined (or cyclic) use the fallback, which may itself be a var(). */
+function resolveValue(table, v, seen) {
+  const m = /^var\(\s*--([\w-]+)\s*(?:,([\s\S]*))?\)$/.exec(v.trim());
+  if (!m) return v;
+  const hit = m[1] in table && !seen.has(m[1]) ? resolve(table, m[1], seen) : undefined;
+  if (hit !== undefined) return hit;
+  return m[2] !== undefined && m[2].trim() ? resolveValue(table, m[2], seen) : undefined;
+}
 function resolve(table, name, seen = new Set()) {
-  let v = table[name];
+  const v = table[name];
   if (v === undefined || seen.has(name)) return undefined;
   seen.add(name);
-  const m = /^var\(\s*--([\w-]+)\s*(?:,[^)]*)?\)$/.exec(v.trim());
-  return m ? resolve(table, m[1], seen) : v;
+  return resolveValue(table, v, seen);
 }
 
 /* ---- check 1: token contrast ---- */
@@ -137,14 +150,19 @@ export function checkContrast(root, config, out) {
     const { light, dark } = readTokens(readFileSync(file, 'utf8'));
     const schemes = [['light', light]];
     if (Object.keys(dark).length) schemes.push(['dark', { ...light, ...dark }]);
+    const maxUnresolved = Number.isInteger(spec.maxUnresolvedPairs) ? spec.maxUnresolvedPairs : Number.isInteger(config.maxUnresolvedPairs) ? config.maxUnresolvedPairs : 0;
     for (const [scheme, table] of schemes) {
+      for (const t of spec.required || []) {
+        if (resolve(table, t) === undefined) out.fail(`${site} ${scheme}: core token --${t} is not defined in ${spec.tokens} (renamed or removed?); the contrast guard cannot work without it. A deliberate rename needs a reviewed core change to scripts/uiux.config.json`);
+      }
+      let unresolved = 0;
       for (const p of spec.pairs) {
         const kind = p.kind || 'text', min = MIN[kind];
         const label = `${site} ${scheme}: --${p.fg} on --${p.bg} (${kind}, needs ${min}:1)`;
         if (!min) { out.fail(`${site}: pair ${p.fg}/${p.bg} has unknown kind "${kind}"`); continue; }
         if (p.schemes && !p.schemes.includes(scheme)) continue;
         const rf = resolve(table, p.fg), rb = resolve(table, p.bg);
-        if (rf === undefined || rb === undefined) { out.warn(`${label}: token ${rf === undefined ? '--' + p.fg : '--' + p.bg} is not defined in ${spec.tokens}; pair not checked`); continue; }
+        if (rf === undefined || rb === undefined) { unresolved++; out.warn(`${label}: token ${rf === undefined ? '--' + p.fg : '--' + p.bg} is not defined in ${spec.tokens}; pair not checked`); continue; }
         const f = parseColor(rf), b0 = parseColor(rb);
         if (!f || !b0) { out.fail(`${label}: cannot read "${f ? rb : rf}" as a colour (use hex or rgb(); it cannot be verified)`); continue; }
         const paper = parseColor(resolve(table, 'paper') || '#ffffff') || { r: 255, g: 255, b: 255, a: 1 };
@@ -162,6 +180,7 @@ export function checkContrast(root, config, out) {
         }
         out.fail(`${label}: ${val}:1 is below AA`);
       }
+      if (unresolved > maxUnresolved) out.fail(`${site} ${scheme}: ${unresolved} of ${spec.pairs.length} declared pairs could not be resolved (limit ${maxUnresolved}); too much of the contrast check is blind. Restore the token names, or make a reviewed core change to the pair table in scripts/uiux.config.json`);
     }
   }
   allow.forEach((e, i) => { if (!used.has(i)) out.warn(`allowlist entry ${e.site}/${e.fg}/${e.bg} is not needed any more (the pair passes or is gone); remove it`); });

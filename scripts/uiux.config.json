@@ -1,8 +1,10 @@
 {
-  "_doc": "D34. Locked core: read by scripts/check-uiux.mjs. kind text = 4.5:1, large and ui = 3:1 (WCAG AA). To except a pair that cannot pass, add an allowlist entry {site, fg, bg, kind, scheme?, reason (10+ chars), maxRatioSeen}; the human reviewer decides, a design/* branch cannot edit this file.",
+  "_doc": "D34. Locked core: read by scripts/check-uiux.mjs. kind text = 4.5:1, large and ui = 3:1 (WCAG AA). To except a pair that cannot pass, add an allowlist entry {site, fg, bg, kind, scheme?, reason (10+ chars), maxRatioSeen}; the human reviewer decides, a design/* branch cannot edit this file. required = core tokens that must resolve per site (the base text and background roles the pairs depend on); a missing one FAILS. maxUnresolvedPairs = at most this many declared pairs per site and scheme may name a renamed or removed token before the guard FAILS; 2 tolerates one or two renamed accents but not a wholesale rename that would blind the check (conservative on purpose: 17 and 21 pairs are declared). A legitimate rename of roles is a reviewed core change to the pair table here, never an edit of a design file.",
+  "maxUnresolvedPairs": 2,
   "sites": {
     "storefront": {
       "tokens": "public/styles.css",
+      "required": ["ink", "paper"],
       "pairs": [
         { "fg": "ink", "bg": "paper" },
         { "fg": "ink-soft", "bg": "paper" },
@@ -25,6 +27,7 @@
     },
     "admin": {
       "tokens": "admin/design/tokens.css",
+      "required": ["ink", "paper", "card"],
       "pairs": [
         { "fg": "ink", "bg": "paper" },
         { "fg": "ink", "bg": "card" },
