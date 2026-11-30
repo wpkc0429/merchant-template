@@ -98,4 +98,5 @@ export const enums = {
   SIZES: catalog.SIZES, NEW_ARRIVALS_SLUG: catalog.NEW_ARRIVALS_SLUG,
   LOW_STOCK_THRESHOLD: dashboard.LOW_STOCK_THRESHOLD,
   ORDERS_PAGE_SIZE: orders.ORDERS_PAGE_SIZE, MEMBERS_PAGE_SIZE: members.MEMBERS_PAGE_SIZE,
+  ADJUST_MAX: members.ADJUST_MAX, REASON_MAX: members.REASON_MAX, // read-only limits of one manual points adjustment, for the form help text
 };

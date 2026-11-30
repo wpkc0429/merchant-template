@@ -222,7 +222,7 @@ reports team more logout back up down left right plus close image content`.
 `summarizeSkus skuForSize flattenTree remainingQty hasUnshipped canCancelOrder shipBlocker(order, shipments) -> "" |
 cancelled | returned | unpaid | allShipped` · `isOpenDelivery timeline blockedReason presetRange fillDays maxDays
 rangeDays isDate`. `ctx.enums`: `ORDER_STATUS PAYMENT FULFILLMENT SHIPMENT SIZES NEW_ARRIVALS_SLUG LOW_STOCK_THRESHOLD
-ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE`.
+ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE ADJUST_MAX REASON_MAX` (the last two are the limits of one manual points adjustment, in points and in reason characters; pass them to the `member.points.adjust.deltaHint` / `reasonHint` copy as `{max}` and `{reasonMax}`).
 
 ### `ctx.actions` (every one enforces permission + state + validation in the core)
 | Function | Notes |

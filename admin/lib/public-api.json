@@ -117,6 +117,7 @@
     "unshippedPaidCount"
   ],
   "ctx.enums": [
+    "ADJUST_MAX",
     "FULFILLMENT",
     "LOW_STOCK_THRESHOLD",
     "MEMBERS_PAGE_SIZE",
@@ -124,6 +125,7 @@
     "ORDERS_PAGE_SIZE",
     "ORDER_STATUS",
     "PAYMENT",
+    "REASON_MAX",
     "SHIPMENT",
     "SIZES"
   ],
