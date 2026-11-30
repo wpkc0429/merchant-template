@@ -23,7 +23,7 @@ test('D18 is recorded (newest first) with the owner approval, the five items, th
   assert.match(body.trim(), /\.$/);
   const cl = f('docs/CORE-CHANGELOG.md');
   assert.match(cl, /decision D18/);
-  assert.doesNotMatch(cl.replace(/^## v0\.[6789]\.0 \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release)
+  assert.doesNotMatch(cl.replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release)
   assert.equal(JSON.parse(f('template.json')).version, '0.8.0', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Runtime hardening \(decision D18/);
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Preview hosts: what the operator sets/);

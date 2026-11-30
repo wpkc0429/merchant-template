@@ -24,7 +24,7 @@ test('D19 is recorded (newest first) with the owner approval, the guard rule cha
   assert.match(body.trim(), /\.$/);
   const cl = f('docs/CORE-CHANGELOG.md');
   assert.match(cl, /decision D19/);
-  assert.doesNotMatch(cl.replace(/^## v0\.[6789]\.0 \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release); v0.6.0 is released
+  assert.doesNotMatch(cl.replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release); v0.6.0 is released
   assert.match(cl, /Design-layer action: none; no design file in this template imports outside/);
   assert.equal(JSON.parse(f('template.json')).version, '0.8.0', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Import-map isolation \(decision D19/);
