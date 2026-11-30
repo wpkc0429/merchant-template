@@ -4,7 +4,7 @@ import { formatPoints, identity } from "../parts/member-parts.js";
 
 export default async function memberDetail(root, ctx) {
   const { h, clear, pageHeader, errorState, badge, card, button, input, field, toast, busy, clearFieldErrors, applyFieldErrors } = ctx.ui;
-  const { t, can, data, actions, format, errorMessage } = ctx;
+  const { t, can, data, actions, format, enums, errorMessage } = ctx;
   const id = Number(ctx.route.params.id);
 
   let m;
@@ -25,8 +25,8 @@ export default async function memberDetail(root, ctx) {
   function adjustForm() {
     const delta = input({ name: "delta", inputmode: "numeric", autocomplete: "off", "data-testid": "adjust-delta" });
     const reason = input({ name: "reason", autocomplete: "off", "data-testid": "adjust-reason" });
-    const wDelta = field(t("member.points.adjust.delta"), delta, { pointer: "/points_delta", hint: t("member.points.adjust.deltaHint") });
-    const wReason = field(t("member.points.adjust.reason"), reason, { pointer: "/reason", hint: t("member.points.adjust.reasonHint") });
+    const wDelta = field(t("member.points.adjust.delta"), delta, { pointer: "/points_delta", hint: t("member.points.adjust.deltaHint", { max: format.number(enums.ADJUST_MAX) }) });
+    const wReason = field(t("member.points.adjust.reason"), reason, { pointer: "/reason", hint: t("member.points.adjust.reasonHint", { reasonMax: enums.REASON_MAX }) });
     const quick = h("div", { class: "form__row" }, [1, 2, 3].map((n) => button(t(`member.points.adjust.quick.${n}`), { "data-testid": `adjust-quick-${n}`, onClick: () => { reason.value = t(`member.points.adjust.quick.${n}`); reason.focus(); } })));
     const status = h("p", { class: "field__hint", role: "status", "data-testid": "adjust-status" });
     const submit = button(t("member.points.adjust.submit"), { kind: "primary", type: "submit", "data-testid": "adjust-submit" });
