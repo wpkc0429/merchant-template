@@ -10,14 +10,14 @@ after(cleanup);
 const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
 
 // A tiny tree: one storefront token file and a config that names only what the fixture defines.
-function tree({ css, allowlist = [], pairs, scan = [], extra = {}, failOn = [] }) {
+function tree({ css, allowlist = [], pairs, scan = [], extra = {}, failOn = [], required, maxUnresolvedPairs = 2 }) {
   const d = tmp('mt-uiux-');
   mkdirSync(path.join(d, 'scripts'), { recursive: true });
   mkdirSync(path.join(d, 'public'), { recursive: true });
   writeFileSync(path.join(d, 'public/styles.css'), css);
   for (const [p, c] of Object.entries(extra)) { mkdirSync(path.dirname(path.join(d, p)), { recursive: true }); writeFileSync(path.join(d, p), c); }
   writeFileSync(path.join(d, 'scripts/uiux.config.json'), JSON.stringify({
-    sites: { storefront: { tokens: 'public/styles.css', pairs: pairs || [{ fg: 'ink', bg: 'paper' }, { fg: 'muted', bg: 'paper' }] } }, allowlist, scan, failOn,
+    sites: { storefront: { tokens: 'public/styles.css', required, maxUnresolvedPairs, pairs: pairs || [{ fg: 'ink', bg: 'paper' }, { fg: 'muted', bg: 'paper' }] } }, allowlist, scan, failOn,
   }));
   return d;
 }
@@ -98,7 +98,7 @@ test('an allowlist entry that is no longer needed is a warning, not a failure', 
   assert.ok(r.warns.some((w) => /not needed any more/.test(w)));
 });
 
-test('fail closed on a colour that cannot be read; a missing token only warns; var() chains resolve', () => {
+test('fail closed on a colour that cannot be read; a missing non-core token only warns (within the limit); var() chains resolve', () => {
   const unreadable = run(tree({ css: ':root { --paper: #fafafa; --ink: hsl(0 0% 10%); --muted: #636366; }' }));
   assert.equal(unreadable.fails.length, 1);
   assert.match(unreadable.fails[0], /cannot read/);
@@ -107,6 +107,59 @@ test('fail closed on a colour that cannot be read; a missing token only warns; v
   assert.ok(missing.warns.some((w) => /--muted is not defined/.test(w)));
   assert.equal(run(tree({ css: ':root { --paper: #fafafa; --base: #8e8e93; --ink: #1c1c1e; --muted: var(--base); }' })).fails.length, 1);
   assert.equal(run(tree({ css: ':root { --paper: #fafafa; --base: #636366; --ink: #1c1c1e; --muted: var(--base); }' })).fails.length, 0);
+});
+
+const REQ = { required: ['ink', 'paper'] };
+const PAIRS5 = ['a', 'b', 'c', 'd', 'e'].map((n) => ({ fg: n, bg: 'paper' }));
+const DEF5 = (n) => ':root { --paper: #fff; --ink: #111; ' + ['a', 'b', 'c', 'd', 'e'].slice(0, n).map((x) => '--' + x + ': #111;').join(' ') + ' }';
+
+test('a core token (ink, paper) that is renamed or removed FAILS, in light and in the dark scheme', () => {
+  const noInk = run(tree({ css: ':root { --paper: #fafafa; --text: #1c1c1e; --muted: #636366; }', ...REQ }));
+  assert.ok(noInk.fails.some((f) => /core token --ink is not defined/.test(f)), noInk.fails.join('\n'));
+  assert.ok(run(tree({ css: ':root { --bg: #fafafa; --ink: #1c1c1e; --muted: #636366; }', ...REQ })).fails.some((f) => /core token --paper/.test(f)));
+  assert.ok(run(tree({ css: ':root { --paper: var(--gone); --ink: #111; }', ...REQ })).fails.some((f) => /core token --paper/.test(f)));
+  assert.equal(run(tree({ css: GOOD, ...REQ })).fails.length, 0);
+  const r = node(['scripts/check-uiux.mjs', '--root', tree({ css: ':root { --paper: #fafafa; --text: #111; }', ...REQ })], TEMPLATE);
+  assert.equal(r.status, 1, r.out);
+});
+
+test('the unresolved-pair limit: at the limit passes, one over FAILS; counted per scheme', () => {
+  assert.equal(run(tree({ css: DEF5(3), pairs: PAIRS5 })).fails.length, 0); // 2 unresolved = limit
+  const over = run(tree({ css: DEF5(2), pairs: PAIRS5 })); // 3 unresolved
+  assert.equal(over.fails.length, 1);
+  assert.match(over.fails[0], /3 of 5 declared pairs could not be resolved \(limit 2\)/);
+  assert.equal(run(tree({ css: DEF5(2), pairs: PAIRS5, maxUnresolvedPairs: 3 })).fails.length, 0);
+  assert.equal(run(tree({ css: DEF5(4), pairs: PAIRS5, maxUnresolvedPairs: 0 })).fails.length, 1);
+  assert.equal(run(tree({ css: DEF5(5), pairs: PAIRS5, maxUnresolvedPairs: 0 })).fails.length, 0);
+  // no limit in the config at all: strict default 0
+  const d = tree({ css: DEF5(4), pairs: PAIRS5 });
+  const cfg = path.join(d, 'scripts/uiux.config.json');
+  const j = JSON.parse(readFileSync(cfg, 'utf8')); delete j.sites.storefront.maxUnresolvedPairs;
+  writeFileSync(cfg, JSON.stringify(j));
+  assert.equal(run(d).fails.length, 1);
+});
+
+test('var(--x, fallback): the fallback is used when --x is undefined, and read for contrast', () => {
+  const pair = { fg: 'ink', bg: 'paper' };
+  assert.equal(one(':root { --paper: #fff; --ink: var(--nope, #111); }', pair).fails.length, 0);
+  assert.equal(one(':root { --paper: #fff; --ink: var(--nope, #aaa); }', pair).fails.length, 1); // fallback is low contrast
+  assert.equal(one(':root { --paper: #fff; --base: #111; --ink: var(--nope, var(--base)); }', pair).fails.length, 0);
+  assert.equal(one(':root { --paper: #fff; --ink: var(--nope, rgb(17, 17, 17)); }', pair).fails.length, 0);
+  assert.equal(one(':root { --paper: #fff; --base: #111; --ink: var(--base, #aaa); }', pair).fails.length, 0); // defined: fallback ignored
+  assert.equal(one(':root { --paper: #fff; --base: #aaa; --ink: var(--base, #111); }', pair).fails.length, 1);
+  const none = one(':root { --paper: #fff; --ink: var(--nope); }', pair);
+  assert.ok(none.warns.some((w) => /not defined/.test(w)));
+  assert.ok(one(':root { --paper: #fff; --ink: var(--nope, ); }', pair).warns.some((w) => /not defined/.test(w)));
+  assert.ok(one(':root { --paper: #fff; --a: var(--b); --b: var(--a, #111); --ink: var(--a); }', pair).fails.length === 0); // cycle ends in the fallback
+});
+
+test('static limits (documented in D34): overrides outside plain :root and the top-level dark block are NOT seen', () => {
+  const pair = { fg: 'ink', bg: 'paper' };
+  const low = '#aaa';
+  for (const extra of [
+    `@layer x { :root { --ink: ${low}; } }`, `@supports (color: red) { :root { --ink: ${low}; } }`, `@media (min-width: 1px) { :root { --ink: ${low}; } }`,
+    `:root[data-theme="dark"] { --ink: ${low}; }`, `body { --ink: ${low}; }`, `.card { --ink: ${low}; color: ${low}; }`,
+  ]) assert.equal(one(':root { --paper: #fff; --ink: #111; } ' + extra, pair).fails.length, 0, extra);
 });
 
 test('a missing token file, a missing config and an invalid config are failures', () => {
@@ -182,5 +235,7 @@ test('wiring: locked paths, CI step, skill mention, decision and changelog', () 
   const cl = rd('docs/CORE-CHANGELOG.md');
   assert.ok(cl.indexOf('## v0.8.0 (UNRELEASED)') >= 0 && cl.indexOf('## v0.8.0') < cl.indexOf('## v0.7.0'));
   assert.match(cl, /^Design-layer action: none for D34/m);
-  assert.equal(tj.version, '0.7.0');
+  assert.match(tj.version, /^\d+\.\d+\.\d+$/); // not pinned: a release bump must not break this wiring test
+  assert.match(rd('docs/DECISIONS.md'), /Token rename or removal FAILS/);
+  assert.match(rd('.claude/skills/uiux-design/SKILL.md'), /does not see/);
 });

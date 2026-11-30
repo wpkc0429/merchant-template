@@ -51,7 +51,7 @@ Targets at least 44 px with spacing; AA contrast in both colour schemes; not col
 
 ## 5. Automatic checks (the first two rows are implemented by D34; the rest are PROPOSALS and need a locked-core change)
 
-Adding or changing anything under `scripts/` or `admin/scripts/` is a human-reviewed core change (D4, D10). D33 added no script and changed no guard; D34 added `scripts/check-uiux.mjs` and `scripts/uiux.config.json` (row 1 as a failing check with an allowlist, a narrower version of row 2 as warnings: touch targets, font sizes under 12 px, font weight below 400, raw colours outside `:root`; a missing `prefers-reduced-motion` block and a missing `:focus-visible` rule are not checked yet).
+Adding or changing anything under `scripts/` or `admin/scripts/` is a human-reviewed core change (D4, D10). D33 added no script and changed no guard; D34 added `scripts/check-uiux.mjs` and `scripts/uiux.config.json` (row 1 as a failing check with an allowlist, a narrower version of row 2 as warnings: touch targets, font sizes under 12 px, font weight below 400, raw colours outside `:root`; the contrast check also fails when `--ink` / `--paper` (admin `--card`) disappear or more than 2 pairs lose their token, and it only reads plain `:root` and the one top-level dark block (it does not see `@layer`, `@supports`, other `@media`, `[data-theme]` or other selectors, `body {}` or class redefinitions, or direct element colours); a missing `prefers-reduced-motion` block and a missing `:focus-visible` rule are not checked yet).
 
 | Check | Cost | What it would do |
 |---|---|---|
