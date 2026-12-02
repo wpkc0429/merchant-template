@@ -376,6 +376,7 @@ if (PREVIEW) {
   ok("preview: every controller says readOnly", ctl.shop(() => true).readOnly && ctl.payments(() => true).readOnly && ctl.hook(() => true).readOnly);
   const K = rnd(), I = rnd();
   for (const [name, fn] of [["saveTimezone", () => ctl.shop(() => true).saveTimezone("UTC", null)], ["saveBranding", () => ctl.shop(() => true).saveBranding({ logo_url: "", primary_color: "", accent_color: "" })],
+    ["saveCancelPolicy", () => ctl.shop(() => true).saveCancelPolicy("off")],
     ["payments.save", () => ctl.payments(() => true).save({ merchantId: "2000132", hashKey: K, hashIv: I }, { hashKeySet: true, hashIvSet: true })], ["hook.setUrl", () => ctl.hook(() => true).setUrl("https://api.cloudflare.com/client/v4/x")],
     ["hook.rotate", () => ctl.hook(() => true).rotate()], ["hook.fire", () => ctl.hook(() => true).fire()], ["hook.remove", () => ctl.hook(() => true).remove()], ["hook.test", () => ctl.hook(() => true).test()], ["hook.setEnabled", () => ctl.hook(() => true).setEnabled(true)]]) {
     const e = await rejects(fn);
@@ -406,6 +407,11 @@ if (PREVIEW) {
   ok("hook.rotate: editor -> permission error, no dialog", e && e.kind === "permission" && calls.length === 0 && seenDialogs.length === 0);
   e = await rejects(() => ed.saveBranding({ logo_url: "", primary_color: "#112233", accent_color: "" }));
   ok("saveBranding: editor (no shop.update) -> permission error", e && e.kind === "permission" && calls.length === 0);
+  e = await rejects(() => ed.saveCancelPolicy("off"));
+  ok("saveCancelPolicy: editor (no shop.update) -> permission error, nothing sent", e && e.kind === "permission" && calls.length === 0);
+  as("staff"); reset();
+  e = await rejects(() => ctl.shop(() => true).saveCancelPolicy("off"));
+  ok("saveCancelPolicy: staff -> permission error, nothing sent", e && e.kind === "permission" && calls.length === 0);
   as("owner");
 
   // shop settings: two saves, each sends only its own part
@@ -430,6 +436,40 @@ if (PREVIEW) {
   reset(); on("PUT", "/settings", { status: 422, body: { error: { code: "validation_failed", message: "PLATFORM RAW", details: [{ pointer: "/logo_url", message: "RAW2" }] } } });
   e = await rejects(() => so.saveBranding({ logo_url: "https://evil.example/l.png", primary_color: "", accent_color: "" }));
   ok("saveBranding: a 422 on the logo -> the fixed logo text, never the platform's", e && e.fields["/logo_url"] === coreText("st.err.logo") && !/RAW/.test(e.message + JSON.stringify(e.fields)));
+
+  // customer order cancel policy: only {customer_cancel_policy} is sent; the stored cutoff survives; every refusal is fixed text
+  {
+    const policyBody = (o = {}) => settingsBody({ timezone: "Asia/Tokyo", admin_branding: { logo_url: "https://img.example.com/a.png", primary_color: "#112233", accent_color: "" }, customer_cancel_policy: { mode: "unpaid_only" }, ...o });
+    reset(); on("GET", "/settings", policyBody()); on("PUT", "/settings", (c) => policyBody({ customer_cancel_policy: c.body.customer_cancel_policy }));
+    cur = await so.load();
+    ok("cancel policy: load exposes {mode, cutoffHours:null} (frozen), none when the platform sends no policy", cur.cancelPolicy.mode === "unpaid_only" && cur.cancelPolicy.cutoffHours === null && Object.isFrozen(cur.cancelPolicy) && so.cancelModes.join() === "off,unpaid_only,unpaid_and_unshipped");
+    reset(); on("GET", "/settings", settingsBody()); cur = await so.load();
+    ok("cancel policy: an older platform (no customer_cancel_policy) -> cancelPolicy is null", cur.cancelPolicy === null);
+    reset(); on("GET", "/settings", policyBody()); on("PUT", "/settings", (c) => policyBody({ customer_cancel_policy: c.body.customer_cancel_policy }));
+    r = await so.saveCancelPolicy("unpaid_and_unshipped");
+    const put = calls.filter((c) => c.method === "PUT");
+    ok("saveCancelPolicy: ONE PUT whose body is only {customer_cancel_policy:{mode}} (no timezone, no branding), no confirmation", put.length === 1 && put[0].raw === '{"customer_cancel_policy":{"mode":"unpaid_and_unshipped"}}' && seenDialogs.length === 0 && r.cancelPolicy.mode === "unpaid_and_unshipped");
+    ok("saveCancelPolicy: the answer does not touch the other settings", r.timezone === "Asia/Tokyo" && r.branding.primary_color === "#112233");
+    reset(); on("GET", "/settings", policyBody({ customer_cancel_policy: { mode: "unpaid_only", cutoff_hours_before_delivery: 48 } })); on("PUT", "/settings", (c) => policyBody({ customer_cancel_policy: c.body.customer_cancel_policy }));
+    r = await so.saveCancelPolicy("off");
+    ok("saveCancelPolicy: the stored cutoff is read again and carried over (not wiped)", calls.at(-1).raw === '{"customer_cancel_policy":{"mode":"off","cutoff_hours_before_delivery":48}}' && r.cancelPolicy.cutoffHours === 48);
+    for (const bad of ["", "unpaid", "OFF", null, undefined, 1, {}, ["off"]]) {
+      reset(); e = await rejects(() => so.saveCancelPolicy(bad));
+      ok(`saveCancelPolicy: ${JSON.stringify(bad)} is refused locally (invalid_input), nothing sent`, e && e.reason === "invalid_input" && e.fields["/customer_cancel_policy/mode"] === coreText("st.v.cancel") && calls.length === 0);
+    }
+    reset(); on("GET", "/settings", policyBody()); on("PUT", "/settings", { status: 422, body: { error: { code: "validation_failed", message: "PLATFORM RAW", details: [{ pointer: "/customer_cancel_policy/mode", message: "RAW2" }] } } });
+    e = await rejects(() => so.saveCancelPolicy("off"));
+    ok("saveCancelPolicy: a 422 on the mode -> the fixed text on that field, never the platform's", e && e.fields["/customer_cancel_policy/mode"] === coreText("st.err.cancel") && !/RAW/.test(e.message + JSON.stringify(e.fields)));
+    for (const [status, key] of [[0, "st.err.network"], [401, "st.err.auth"], [403, "st.err.forbidden"], [429, "st.err.rate"], [500, "st.err.server"]]) {
+      reset(); on("GET", "/settings", policyBody()); on("PUT", "/settings", status === 0 ? new TypeError("Failed to fetch") : { status, body: { error: { code: "x_y", message: "PLATFORM RAW" } } });
+      e = await rejects(() => so.saveCancelPolicy("off"));
+      ok(`saveCancelPolicy: status ${status} -> ${key}`, e && e.message === coreText(key, { minutes: 1 }) && !e.message.includes("PLATFORM"));
+    }
+    reset(); on("GET", "/settings", { status: 500, body: { error: { code: "x_y", message: "PLATFORM RAW" } } });
+    e = await rejects(() => so.saveCancelPolicy("off"));
+    ok("saveCancelPolicy: if the re-read fails nothing is sent (no PUT)", e && e.message === coreText("st.err.server") && calls.every((c) => c.method === "GET"));
+    ok("cancel policy texts exist for every mode", ["off", "unpaid_only", "unpaid_and_unshipped"].every((m) => coreText(`st.cancel.mode.${m}`).length > 2));
+  }
 
   // the fixed answers for every status, on every screen: never the platform's text, never an input
   const answers = [[0, "st.err.network"], [401, "st.err.auth"], [403, "st.err.forbidden"], [422, "st.err.rejected"], [429, "st.err.rate"], [500, "st.err.server"], [503, "st.err.server"], [418, "st.err.generic"]];

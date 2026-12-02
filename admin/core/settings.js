@@ -13,7 +13,7 @@ import { session } from "../lib/session.js";
 import { can } from "../lib/perm.js";
 import { isReadOnly } from "../lib/preview.js";
 import { coreText } from "../lib/fixed-text.js";
-import { takeShopSettingsApi, failure, validateTimezone, validateBranding, TIMEZONES } from "../lib/shop-settings.js";
+import { takeShopSettingsApi, failure, validateTimezone, validateBranding, validateCancelMode, CANCEL_MODES, TIMEZONES } from "../lib/shop-settings.js";
 import { takeEcpayApi, validateCredentials, CHOOSE_PAYMENT, MERCHANT_ID_MAX, HASH_MAX } from "../lib/ecpay.js";
 import { takeHookApi, validateHookUrl, URL_MAX } from "../lib/publish-hook.js";
 import { intentKeeper } from "../lib/idempotency-key.js";
@@ -62,13 +62,15 @@ function friendly(e, opts = {}) {
 
 // ── /settings ──────────────────────────────────────────────────────────
 const SHOP_FIELDS = { "/timezone": "st.err.tz", "/logo_url": "st.err.logo", "/primary_color": "st.err.color", "/accent_color": "st.err.color", "/admin_branding": "st.err.logo",
-  "/admin_branding/logo_url": "st.err.logo", "/admin_branding/primary_color": "st.err.color", "/admin_branding/accent_color": "st.err.color" };
+  "/admin_branding/logo_url": "st.err.logo", "/admin_branding/primary_color": "st.err.color", "/admin_branding/accent_color": "st.err.color",
+  "/customer_cancel_policy": "st.err.cancel", "/customer_cancel_policy/mode": "st.err.cancel" };
 
 const shopController = (alive) => Object.freeze({
   alive, readOnly: isReadOnly(),
   canEdit: can("shop.update"),
   cards: Object.freeze({ payments: can("payment_credential.manage"), hook: can("content.manage") }),
   timezones: TIMEZONES,
+  cancelModes: CANCEL_MODES,
   load: async () => { try { return await shopApi.get(S()); } catch (e) { throw friendly(e, { load: true }); } },
   /** value: "" (the platform default) or an IANA name; `current`: the stored value or null. Resolves to the new settings, or null when the person declined. */
   saveTimezone: async (value, current) => {
@@ -91,6 +93,16 @@ const shopController = (alive) => Object.freeze({
     try { r = await shopApi.saveBranding(S(), v.value); } catch (e) { throw friendly(e, { fields: SHOP_FIELDS }); }
     try { applyBranding(r.branding, session.shopName); } catch { /* the page keeps working without it */ }
     return r;
+  },
+  /**
+   * mode: one of CANCEL_MODES (the customer order cancel policy). Only {customer_cancel_policy} is sent (lib/shop-settings.js), so the time zone and the branding stay as they are.
+   * No confirmation: it is a reversible setting, not an irreversible action. Resolves to the new settings.
+   */
+  saveCancelPolicy: async (mode) => {
+    need("shop.update"); mustWrite();
+    const v = validateCancelMode(mode);
+    if (!v.ok) throw fail(coreText("st.v.cancel"), "invalid_input", 422, { "/customer_cancel_policy/mode": coreText("st.v.cancel") });
+    try { return await shopApi.saveCancelPolicy(S(), v.value); } catch (e) { throw friendly(e, { fields: SHOP_FIELDS }); }
   },
 });
 
