@@ -20,7 +20,8 @@ test('the changelog has an UNRELEASED v0.10.0 section above v0.9.0 with an accur
   const log = f('docs/CORE-CHANGELOG.md');
   const i = log.indexOf('## v0.10.0 (UNRELEASED)');
   assert.ok(i >= 0 && i < log.indexOf('## v0.9.0'));
-  const body = log.slice(i, log.indexOf('## v0.9.0'));
+  const next = log.indexOf('## v', i + 5);
+  const body = log.slice(i, next);
   for (const n of ['markRefundHandled', 'order.refund', 'refund_not_needed', 'refund_already_handled', 'can_cancel', 'CANCEL_REASON', 'REFUND_NOTE_MAX', 'refund_needed_count', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: /m);
   assert.doesNotMatch(body, /Design-layer action: none/);
