@@ -16,16 +16,16 @@ test('admin/scripts/test-refund.mjs passes (cancel flow, mark refund handled, re
   assert.match(r.stdout, /\[preview\] test-refund: \d+ passed, 0 failed/);
 });
 
-test('the changelog has an UNRELEASED v0.10.0 section above v0.9.0 with an accurate Design-layer action', () => {
+test('the changelog has a v0.10.0 section above v0.9.0 with an accurate Design-layer action', () => {
   const log = f('docs/CORE-CHANGELOG.md');
-  const i = log.indexOf('## v0.10.0 (UNRELEASED)');
+  const i = log.search(/^## v0\.10\.0 \((UNRELEASED|\d{4}-\d{2}-\d{2})\)/m);
   assert.ok(i >= 0 && i < log.indexOf('## v0.9.0'));
   const next = log.indexOf('## v', i + 5);
   const body = log.slice(i, next);
   for (const n of ['markRefundHandled', 'order.refund', 'refund_not_needed', 'refund_already_handled', 'can_cancel', 'CANCEL_REASON', 'REFUND_NOTE_MAX', 'refund_needed_count', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: /m);
   assert.doesNotMatch(body, /Design-layer action: none/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.9.0', 'no version bump');
+  assert.equal(JSON.parse(f('template.json')).version, '0.10.0', 'template.json carries the release version');
 });
 
 test('the default views use the new copy keys, every key is defined in both copy files, and design/ matches design-defaults/ for the changed views', () => {
