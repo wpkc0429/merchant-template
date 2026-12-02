@@ -76,6 +76,30 @@ export function settingsPage(ctl) {
     } }, h("h3", {}, coreText("st.brand.title")), logo.wrap, primary.wrap, accent.wrap, general, h("div", { class: "settings__actions" }, save), status);
   }
 
+  function cancelForm(cur, repaint) {
+    const select = h("select", { class: "input", name: "customer_cancel_policy", "data-testid": "settings-cancel", disabled: !editable });
+    select.append(...ctl.cancelModes.map((m) => h("option", { value: m }, coreText(`st.cancel.mode.${m}`))));
+    select.value = cur.cancelPolicy.mode;
+    const f = plainField({ label: coreText("st.cancel.label"), hint: coreText("st.cancel.help"), control: select, id: "st-cancel" });
+    const now = h("p", { class: "settings__now", "data-testid": "settings-cancel-now" }, coreText("st.cancel.now", { mode: coreText(`st.cancel.mode.${cur.cancelPolicy.mode}`) }));
+    const status = h("p", { class: "settings__status", role: "status", "data-testid": "settings-cancel-status" });
+    const save = button(coreText("st.cancel.save"), { kind: "primary", type: "submit", "data-testid": "settings-cancel-save", disabled: !editable });
+    return h("form", { class: "settings__form", novalidate: true, "data-testid": "settings-cancel-form", onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (!editable) return;
+      f.set(""); status.textContent = "";
+      if (select.value === cur.cancelPolicy.mode) { status.textContent = coreText("st.cancel.unchanged"); return; }
+      await busy(save, async () => {
+        try {
+          const r = await ctl.saveCancelPolicy(select.value);
+          if (!ctl.alive() || !r) return;
+          toast(coreText("st.cancel.saved"), "ok");
+          repaint(r, "cancel");
+        } catch (e) { if (!ctl.alive()) return; const p = errorParts(e); f.set(p.fields["/customer_cancel_policy/mode"] || p.message); select.focus(); }
+      });
+    } }, h("h3", {}, coreText("st.cancel.title")), f.wrap, now, h("div", { class: "settings__actions" }, save), status);
+  }
+
   function cards() {
     const items = [];
     if (ctl.cards.payments) items.push(h("a", { class: "settings__card", href: "#/settings/payments", "data-testid": "settings-card-payments" }, h("strong", {}, coreText("st.card.payments.title")), h("span", { class: "muted" }, coreText("st.card.payments.text"))));
@@ -87,14 +111,21 @@ export function settingsPage(ctl) {
     const tzBox = h("div", { class: "card", "data-testid": "settings-tz-card" });
     const brandBox = h("div", { class: "card", "data-testid": "settings-brand-card" });
     // After a save only the part that was saved is redrawn, so what the person typed in the other form stays.
-    const repaint = (r, which) => { if (which === "tz") tzBox.replaceChildren(tzForm(r, repaint)); else brandBox.replaceChildren(brandForm(r, repaint)); };
+    // The cancel policy card exists only when the platform sent the policy (an older platform does not: then there is nothing to show or save).
+    const cancelBox = cur.cancelPolicy ? h("div", { class: "card", "data-testid": "settings-cancel-card" }) : "";
+    const repaint = (r, which) => {
+      if (which === "tz") tzBox.replaceChildren(tzForm(r, repaint));
+      else if (which === "cancel" && cancelBox && r.cancelPolicy) cancelBox.replaceChildren(cancelForm(r, repaint));
+      else brandBox.replaceChildren(brandForm(r, repaint));
+    };
     tzBox.append(tzForm(cur, repaint));
     brandBox.append(brandForm(cur, repaint));
+    if (cancelBox) cancelBox.append(cancelForm(cur, repaint));
     body.replaceChildren(
       h("p", { class: "settings__intro" }, coreText("st.shop.intro")),
       !ctl.canEdit ? h("p", { class: "notice", "data-testid": "settings-viewonly" }, coreText("st.viewOnly")) : "",
       ro ? h("p", { class: "notice", "data-testid": "settings-readonly" }, coreText("st.readOnly")) : "",
-      tzBox, brandBox, cards());
+      tzBox, brandBox, cancelBox, cards());
   }
 
   async function start() {
