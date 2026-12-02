@@ -363,6 +363,34 @@
     });
   }
 
+  // customer-order-cancel helpers (private to this file, duplicated in checkout.js: the exported surface is public-api.json).
+  // A 409 keeps error.code = conflict; the stable reason is error.details.code (shipped, refunding, policy_off, paid_not_allowed,
+  // too_close_to_delivery, already_cancelled, order_changed). A 429 carries rate_limited.
+  function cancelBody(o) {
+    var b = {};
+    if (o && typeof o.reasonCode === 'string' && o.reasonCode) b.reason_code = o.reasonCode;
+    if (o && typeof o.reason === 'string' && o.reason.trim()) b.reason = o.reason.trim();
+    return Object.keys(b).length ? b : undefined;
+  }
+  function cancelResult(r) {
+    if (r.status === 200 && r.data && typeof r.data === 'object' && r.data.id != null) return { kind: 'cancelled', order: r.data };
+    var err = (r.data && r.data.error) || {};
+    var d = err.details && !Array.isArray(err.details) && typeof err.details === 'object' ? err.details : {};
+    return { kind: 'error', status: r.status, code: err.code || '', reason: typeof d.code === 'string' ? d.code : '', message: err.message || '' };
+  }
+
+  // POST /shop/orders/{id}/cancel (customer-order-cancel). Optional {reasonCode, reason}. A repeat cancel of the caller's own order is a
+  // 200 replay, so retrying after a dropped connection is safe. The platform decides eligibility (order.can_cancel).
+  // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; reason = error.details.code of a 409)
+  function cancelOrder(id, o) {
+    var n = orderId(id);
+    if (!n) return Promise.resolve({ kind: 'error', status: 404, code: 'not_found', reason: '', message: '' });
+    return authed('/api/v1/shop/orders/' + n + '/cancel', { method: 'POST', body: cancelBody(o) }).then(function (x) {
+      if (x.reason) return { kind: 'error', status: x.reason === 'offline' ? 0 : 401, code: x.reason === 'offline' ? '' : 'unauthorized', reason: '', message: '' };
+      return cancelResult(x.r);
+    });
+  }
+
   function loadOrderShipments(id) {
     var n = orderId(id);
     if (!n) return Promise.resolve({ ok: false, reason: 'not_found', error: '' });
@@ -434,6 +462,7 @@
     listOrders: listOrders,
     loadOrder: loadOrder,
     loadOrderShipments: loadOrderShipments,
+    cancelOrder: cancelOrder,
     startPayment: startPayment
   };
 })(window);

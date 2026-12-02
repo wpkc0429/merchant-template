@@ -40,6 +40,22 @@
     form.submit();
   }
 
+  // customer-order-cancel helpers (private to this file, duplicated in member.js: the exported surface is public-api.json).
+  // A 409 keeps error.code = conflict; the stable reason is error.details.code (shipped, refunding, policy_off, paid_not_allowed,
+  // too_close_to_delivery, already_cancelled, order_changed). A 429 carries rate_limited.
+  function cancelBody(o) {
+    var b = {};
+    if (o && typeof o.reasonCode === 'string' && o.reasonCode) b.reason_code = o.reasonCode;
+    if (o && typeof o.reason === 'string' && o.reason.trim()) b.reason = o.reason.trim();
+    return Object.keys(b).length ? b : undefined;
+  }
+  function cancelResult(r) {
+    if (r.status === 200 && r.data && typeof r.data === 'object' && r.data.id != null) return { kind: 'cancelled', order: r.data };
+    var err = (r.data && r.data.error) || {};
+    var d = err.details && !Array.isArray(err.details) && typeof err.details === 'object' ? err.details : {};
+    return { kind: 'error', status: r.status, code: err.code || '', reason: typeof d.code === 'string' ? d.code : '', message: err.message || '' };
+  }
+
   C.checkout = {
     // Fresh idempotency key for one checkout attempt.
     newKey: function () {
@@ -101,6 +117,14 @@
     redirectToPayment: function (result) {
       if (result.kind === 'form') submitPaymentForm(result.form);
       else if (result.kind === 'url') root.location.href = result.url;
+    },
+
+    // POST /guest/order/cancel with the stored order access token (customer-order-cancel); the token names the order.
+    // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; 401 = token missing or expired)
+    cancelOrder: function (o) {
+      var token = getOrderToken();
+      if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
+      return apiFetch('/api/v1/shop/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
     },
 
     // -> { ok:true, order } | { ok:false, reason:'no_token' | 'api', error }

@@ -19,11 +19,11 @@
     "register", "login", "logout",
     "requestPasswordReset", "completePasswordReset",
     "loadProfile", "loadPointHistory",
-    "listOrders", "loadOrder", "loadOrderShipments", "startPayment"
+    "listOrders", "loadOrder", "loadOrderShipments", "startPayment", "cancelOrder"
   ],
   "ShopCommerce.checkout": [
     "newKey", "getOrderToken", "placeOrder",
-    "startPayment", "redirectToPayment", "loadOrderStatus"
+    "startPayment", "redirectToPayment", "loadOrderStatus", "cancelOrder"
   ],
   "ShopCommerce.content": [
     "ready", "all", "get", "onChange", "isPreview",

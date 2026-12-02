@@ -60,7 +60,7 @@ test('check-layers: a design layer cannot touch the session key, storage or the 
 test('check-layers: public-api.json must list exactly what ShopCommerce.member exports, and member must be frozen', () => {
   const d = fresh().dir;
   const api = JSON.parse(read(d, 'public/commerce/public-api.json'));
-  assert.deepEqual(api['ShopCommerce.member'].slice().sort(), ['completePasswordReset', 'listOrders', 'loadOrder', 'loadOrderShipments', 'loadPointHistory', 'loadProfile', 'login', 'logout', 'onChange', 'ready', 'register', 'requestPasswordReset', 'startPayment', 'status']);
+  assert.deepEqual(api['ShopCommerce.member'].slice().sort(), ['cancelOrder', 'completePasswordReset', 'listOrders', 'loadOrder', 'loadOrderShipments', 'loadPointHistory', 'loadProfile', 'login', 'logout', 'onChange', 'ready', 'register', 'requestPasswordReset', 'startPayment', 'status']);
   const keep = JSON.stringify(api, null, 2);
   api['ShopCommerce.member'].push('hidden');
   write(d, 'public/commerce/public-api.json', JSON.stringify(api, null, 2));

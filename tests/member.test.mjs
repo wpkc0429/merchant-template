@@ -410,7 +410,7 @@ test('no token is reachable from the page; the namespace is frozen; _internal is
     const text = JSON.stringify(res);
     for (const s of secrets) assert.ok(!text.includes(s));
   }
-  assert.deepEqual(Object.keys(t.M).sort(), ['completePasswordReset', 'listOrders', 'loadOrder', 'loadOrderShipments', 'loadPointHistory', 'loadProfile', 'login', 'logout', 'onChange', 'ready', 'register', 'requestPasswordReset', 'startPayment', 'status']);
+  assert.deepEqual(Object.keys(t.M).sort(), ['cancelOrder', 'completePasswordReset', 'listOrders', 'loadOrder', 'loadOrderShipments', 'loadPointHistory', 'loadProfile', 'login', 'logout', 'onChange', 'ready', 'register', 'requestPasswordReset', 'startPayment', 'status']);
 });
 
 test('onChange fires on sign in and sign out and can be unsubscribed; a throwing listener does not break the session', async () => {
