@@ -8,7 +8,7 @@ import { takeApi } from "./api.js";
 import { capability } from "./boot.js";
 import { trimEdges, hasControl } from "./shop-settings.js";
 
-const { api } = takeApi(); // boot phase only (lib/api.js)
+const { api, apiRaw } = takeApi(); // boot phase only (lib/api.js)
 
 export const URL_MAX = 512;
 /** {ok, value} or {ok:false, code: "required" | "long" | "control" | "scheme"}. The platform enforces the host allowlist; this checks the shape only. */
@@ -42,7 +42,14 @@ const setEnabled = async (shopID, enabled) => pick(await api("PUT", base(shopID)
 const test = async (shopID) => callResult(await api("POST", `${base(shopID)}/test`, {}));
 const fire = async (shopID) => callResult(await api("POST", `${base(shopID)}/fire`, {}));
 const remove = async (shopID) => { await api("DELETE", base(shopID)); };
-/** Resolves to the new signing secret (a string), which the caller shows once and drops. */
-const rotate = async (shopID) => { const d = await api("POST", `${base(shopID)}/signing-secret`, {}); return typeof d?.signing_secret === "string" ? d.signing_secret : ""; };
+/**
+ * Resolves to {secret, issued}: the new signing secret (shown once by the caller, then dropped), or, when the same Idempotency-Key is replayed, no secret and
+ * issued: true (the platform rotated on the first request and never stores the secret, so it cannot be shown again).
+ */
+const rotate = async (shopID, idempotencyKey = "") => {
+  const d = (await apiRaw("POST", `${base(shopID)}/signing-secret`, {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined)).data;
+  const secret = typeof d?.signing_secret === "string" ? d.signing_secret : "";
+  return Object.freeze({ secret, issued: !secret && d?.signing_secret_issued === true });
+};
 /** Boot phase only (lib/boot.js, D19): core/settings.js takes it once. */
 export const takeHookApi = capability("publish hook api", Object.freeze({ get, dryRun, setUrl, setEnabled, test, fire, remove, rotate }));

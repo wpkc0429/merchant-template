@@ -1,7 +1,7 @@
 // Customers (members), their points, and member tiers.
 import { takeApi } from "./api.js";
 
-const { api } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
+const { api, apiRaw } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
 import { listOrders } from "./orders.js";
 
 const base = (shopID) => `/admin/shops/${shopID}`;
@@ -47,9 +47,10 @@ export function validateAdjustment({ delta, reason } = {}) {
   else if (n > REASON_MAX) fields["/reason"] = "long";
   return Object.keys(fields).length ? { ok: false, fields } : { ok: true, delta, reason: text };
 }
-/** POST .../points/adjust. The caller has validated; this sends exactly the two fields the platform takes. Resolves to {points, level}. */
-export async function adjustPoints(shopID, id, { delta, reason }) {
-  const d = await api("POST", `${base(shopID)}/members/${id}/points/adjust`, { points_delta: delta, reason });
+/** POST .../points/adjust. The caller has validated; this sends exactly the two fields the platform takes (and the key, when given). Resolves to {points, level}. */
+export async function adjustPoints(shopID, id, { delta, reason }, idempotencyKey = "") {
+  // The optional Idempotency-Key makes a re-send of the SAME adjustment apply once (a replay answers with the first result). No key: unchanged.
+  const d = (await apiRaw("POST", `${base(shopID)}/members/${id}/points/adjust`, { points_delta: delta, reason }, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined)).data;
   return { points: d.points, level: d.level ?? null };
 }
 

@@ -16,6 +16,7 @@ import { coreText } from "../lib/fixed-text.js";
 import { takeShopSettingsApi, failure, validateTimezone, validateBranding, TIMEZONES } from "../lib/shop-settings.js";
 import { takeEcpayApi, validateCredentials, CHOOSE_PAYMENT, MERCHANT_ID_MAX, HASH_MAX } from "../lib/ecpay.js";
 import { takeHookApi, validateHookUrl, URL_MAX } from "../lib/publish-hook.js";
+import { intentKeeper } from "../lib/idempotency-key.js";
 import { applyBranding } from "../ui/kit.js";
 import { need } from "./guard.js";
 import { ask } from "./confirm.js";
@@ -134,10 +135,11 @@ const hookErr = (e, extra = {}) => {
   if (f.status === 429 && f.code === "hook_daily_cap_reached") return fail(coreText("st.err.hookCap"), "limit", 429);
   if (f.status === 429 && extra.rate) return fail(coreText("st.err.hookRate"), "rate_limited", 429);
   if (f.status === 409 && extra.disabled) return fail(coreText("st.err.hookDisabled"), "state", 409);
-  return friendly(e, { byStatus: extra.gone === false ? undefined : hookBy, fields: { "/url": "st.err.hookUrl" }, rejected: "st.err.hookUrl", codes: HOOK_CODES });
+  return friendly(e, { byStatus: extra.gone === false ? undefined : hookBy, fields: { "/url": "st.err.hookUrl" }, rejected: extra.rejected || "st.err.hookUrl", codes: HOOK_CODES });
 };
 const urlProblem = (code) => fail(coreText(`st.v.url.${code}`), "invalid_input", 422, { "/url": coreText(`st.v.url.${code}`) });
 
+const rotateKey = intentKeeper();
 const hookController = (alive) => Object.freeze({
   alive, readOnly: isReadOnly(), urlMax: URL_MAX,
   load: async () => { need("content.manage"); try { return await hookApi.get(S()); } catch (e) { throw friendly(e, { load: true }); } },
@@ -167,10 +169,18 @@ const hookController = (alive) => Object.freeze({
   rotate: async () => {
     need("content.manage"); mustWrite();
     if (!(await ask("confirm.rotateHookSecret", {}))) return null;
-    let secret;
-    try { secret = await hookApi.rotate(S()); } catch (e) { throw hookErr(e, { rate: true }); }
-    if (!secret) throw fail(coreText("st.hook.secret.empty"), "error", 200);
-    return secret;
+    // One Idempotency-Key per rotation intent. If the answer was lost (network, 5xx) or the first request is still running (409), the key is kept, so confirming
+    // again cannot rotate twice: the platform replays the first outcome, and because it never stores the secret that replay carries none (see below).
+    let r;
+    try { r = await hookApi.rotate(S(), rotateKey.pick(String(S()))); } catch (e) {
+      const f = failure(e);
+      if (!(f.status === 0 || f.status >= 500 || (f.status === 409 && f.code === "idempotency_key_in_progress"))) rotateKey.settle();
+      throw hookErr(e, { rate: true, rejected: "st.err.rejected" });
+    }
+    rotateKey.settle();
+    if (r.issued) throw fail(coreText("st.hook.secret.issued"), "error", 200); // rotated by the earlier request, whose secret cannot be shown again
+    if (!r.secret) throw fail(coreText("st.hook.secret.empty"), "error", 200);
+    return r.secret;
   },
 });
 

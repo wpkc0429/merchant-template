@@ -74,7 +74,7 @@ let routes = [];
 g.fetch = async (url, init = {}) => {
   const u = String(url), method = init.method || "GET";
   const body = init.body ? JSON.parse(init.body) : undefined;
-  calls.push({ method, url: u.replace("http://localhost:8080/api/v1", ""), body, raw: init.body || "" });
+  calls.push({ method, url: u.replace("http://localhost:8080/api/v1", ""), body, raw: init.body || "", idem: (init.headers || {})["Idempotency-Key"] || "" });
   const r = routes.find((x) => x.method === method && u.includes(x.match));
   if (!r) return new Response(JSON.stringify({ error: { code: "not_found", message: "no stub" } }), { status: 404, headers: { "content-type": "application/json" } });
   const out = typeof r.reply === "function" ? r.reply({ url: u, body, n: (r.n = (r.n || 0) + 1) }) : r.reply;
@@ -286,6 +286,31 @@ const adjustApi = (reply) => on("POST", "/members/5/points/adjust", reply);
       ok(`adjust: ${label} and the re-read fails too -> unknown_outcome, ONE POST`, e && e.reason === "unknown_outcome" && posts().length === 1);
     }
 
+    // Idempotency-Key: one per intent. Same values re-submitted after an unknown outcome reuse it; changed values, or a success, get a new one.
+    const KEY_RE = /^[\x21-\x7e]{8,255}$/;
+    reset(); on("GET", "/members/5", { body: member(120) }); adjustApi({ body: { points: 130 } });
+    await actions.adjustMemberPoints(5, { delta: 10, reason: "k1" });
+    const k1 = posts()[0].idem;
+    ok("adjust: the POST carries a valid Idempotency-Key (8-255 visible ASCII)", KEY_RE.test(k1), k1);
+    await actions.adjustMemberPoints(5, { delta: 10, reason: "k1" });
+    ok("adjust: after a success the SAME values get a NEW key (a deliberate second adjustment)", posts().length === 2 && KEY_RE.test(posts()[1].idem) && posts()[1].idem !== k1);
+    reset(); on("GET", "/members/5", { body: member(120) }); adjustApi(new TypeError("Failed to fetch"));
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "k2" }));
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "k2" }));
+    ok("adjust: after an unknown outcome a re-submit of the same values REUSES the key", posts().length === 2 && posts()[0].idem && posts()[0].idem === posts()[1].idem);
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 11, reason: "k2" }));
+    ok("adjust: a different amount gets a new key", posts().length === 3 && posts()[2].idem && posts()[2].idem !== posts()[1].idem);
+    reset(); on("GET", "/members/5", { body: member(120) }); adjustApi({ status: 422, body: { error: { code: "idempotency_key_reused", message: "x" } } });
+    e = await rejects(() => actions.adjustMemberPoints(5, { delta: 12, reason: "k3" }));
+    const kr = posts()[0].idem;
+    ok("adjust: 422 idempotency_key_reused -> the existing calm invalid error", e && e.kind === "invalid" && !/idempotency/i.test(e.message));
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 12, reason: "k3" }));
+    ok("adjust: after a definite refusal the key is dropped (the next try gets a new one)", posts()[1].idem && posts()[1].idem !== kr);
+    reset(); on("GET", "/members/5", { body: member(120) }); adjustApi({ status: 409, body: { error: { code: "idempotency_key_in_progress", message: "x" } } });
+    e = await rejects(() => actions.adjustMemberPoints(5, { delta: 13, reason: "k4" }));
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 13, reason: "k4" }));
+    ok("adjust: 409 idempotency_key_in_progress -> an error, and the key is KEPT for the re-submit", e && e.kind && posts().length === 2 && posts()[0].idem === posts()[1].idem);
+
     // double submit: the second call is refused while the first is in flight
     reset(); let release; const gate = new Promise((res) => { release = res; });
     g.__slow = true;
@@ -474,6 +499,24 @@ if (PREVIEW) {
   const secret = await hc.rotate();
   ok("hook.rotate: the fixed warning, one POST, the secret comes back once", secret === SIGNING && seenDialogs[0].warning === FIXED_WARNINGS.rotateHookSecret && posts().length === 1);
   noSecretIn("the rotate confirmation", seenDialogs[0].text, seenDialogs[0].detail, seenDialogs[0].warning);
+  ok("hook.rotate: the POST carries a valid Idempotency-Key", /^[\x21-\x7e]{8,255}$/.test(posts()[0].idem), "");
+  const rk = posts()[0].idem;
+  reset(); on("POST", "/publish-hook/signing-secret", { body: { signing_secret: SIGNING } });
+  await hc.rotate();
+  ok("hook.rotate: after a success the next rotation gets a NEW key", posts()[0].idem && posts()[0].idem !== rk);
+  reset(); on("POST", "/publish-hook/signing-secret", new TypeError("Failed to fetch"));
+  await rejects(() => hc.rotate()); await rejects(() => hc.rotate());
+  const lostKey = posts()[0].idem;
+  ok("hook.rotate: after a lost answer the confirm-again REUSES the key", posts().length === 2 && lostKey && posts()[1].idem === lostKey);
+  reset(); on("POST", "/publish-hook/signing-secret", { body: { signing_secret_issued: true, note: "already issued" } });
+  e = await rejects(() => hc.rotate());
+  ok("hook.rotate: a replay (no secret, signing_secret_issued) -> its own fixed text, no secret, same key", e && e.message === coreText("st.hook.secret.issued") && posts()[0].idem === lostKey);
+  reset(); on("POST", "/publish-hook/signing-secret", { body: { signing_secret: SIGNING } });
+  await hc.rotate();
+  ok("hook.rotate: after a replay the key is dropped (a new rotation gets a new key)", posts()[0].idem && posts()[0].idem !== lostKey);
+  reset(); on("POST", "/publish-hook/signing-secret", { status: 422, body: { error: { code: "idempotency_key_reused", message: "x" } } });
+  e = await rejects(() => hc.rotate());
+  ok("hook.rotate: 422 idempotency_key_reused -> the calm fixed rejection", e && e.message === coreText("st.err.rejected"));
   reset(); auto = "no"; on("POST", "/publish-hook/signing-secret", { body: { signing_secret: SIGNING } });
   ok("hook.rotate: declined -> null, nothing sent", (await hc.rotate()) === null && calls.length === 0);
   reset(); on("POST", "/publish-hook/signing-secret", { body: { note: "no secret" } });
