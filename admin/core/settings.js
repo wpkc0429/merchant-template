@@ -140,6 +140,7 @@ const hookErr = (e, extra = {}) => {
 const urlProblem = (code) => fail(coreText(`st.v.url.${code}`), "invalid_input", 422, { "/url": coreText(`st.v.url.${code}`) });
 
 const rotateKey = intentKeeper();
+const ROTATE_SIG = "rotate"; // one rotation intent at a time (the platform scopes the key to the shop)
 const hookController = (alive) => Object.freeze({
   alive, readOnly: isReadOnly(), urlMax: URL_MAX,
   load: async () => { need("content.manage"); try { return await hookApi.get(S()); } catch (e) { throw friendly(e, { load: true }); } },
@@ -172,12 +173,12 @@ const hookController = (alive) => Object.freeze({
     // One Idempotency-Key per rotation intent. If the answer was lost (network, 5xx) or the first request is still running (409), the key is kept, so confirming
     // again cannot rotate twice: the platform replays the first outcome, and because it never stores the secret that replay carries none (see below).
     let r;
-    try { r = await hookApi.rotate(S(), rotateKey.pick(String(S()))); } catch (e) {
+    try { r = await hookApi.rotate(S(), rotateKey.pick(ROTATE_SIG)); } catch (e) {
       const f = failure(e);
-      if (!(f.status === 0 || f.status >= 500 || (f.status === 409 && f.code === "idempotency_key_in_progress"))) rotateKey.settle();
+      if (!(f.status === 0 || f.status === 408 || f.status >= 500 || (f.status === 409 && f.code === "idempotency_key_in_progress"))) rotateKey.settle(ROTATE_SIG);
       throw hookErr(e, { rate: true, rejected: "st.err.rejected" });
     }
-    rotateKey.settle();
+    rotateKey.settle(ROTATE_SIG);
     if (r.issued) throw fail(coreText("st.hook.secret.issued"), "error", 200); // rotated by the earlier request, whose secret cannot be shown again
     if (!r.secret) throw fail(coreText("st.hook.secret.empty"), "error", 200);
     return r.secret;

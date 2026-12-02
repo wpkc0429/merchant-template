@@ -230,17 +230,19 @@ async function adjustMemberPoints(memberId, input) {
     const detail = [coreText("adj.detail.member", { who }), coreText("adj.detail.delta", { delta: signed(v.delta) }), coreText("adj.detail.before", { before: formatNumber(before) }),
       coreText("adj.detail.after", { after: formatNumber(after) }), coreText("adj.detail.reason", { reason: v.reason })].join("\n");
     if (!(await ask("confirm.adjustPoints", { email: who, delta: signed(v.delta), before: formatNumber(before), after: formatNumber(after) }, { danger: v.delta < 0, detail }))) return CANCELLED;
+    const sig = `${S()}|${id}|${v.delta}|${v.reason}`;
     try {
-      const r = await members.adjustPoints(S(), id, v, adjustKey.pick(`${S()}|${id}|${v.delta}|${v.reason}`));
-      adjustKey.settle();
+      const r = await members.adjustPoints(S(), id, v, adjustKey.pick(sig));
+      adjustKey.settle(sig);
       return { ok: true, points: r.points, level: r.level };
     } catch (e) {
-      // 409 idempotency_key_in_progress: the first request is still running, so the key stays (the same re-submit is safe later). Every other client error ended the attempt.
-      if (definite(e)) { if (!(e.status === 409 && e.code === "idempotency_key_in_progress")) adjustKey.settle(); throw adjustRefused(e); }
+      // 409 idempotency_key_in_progress: the first request is still running, so its outcome is unknown: the key stays (the same re-submit is safe later) and the person is told to check the ledger.
+      if (e instanceof ApiError && e.status === 409 && e.code === "idempotency_key_in_progress") throw new ActionError("state", t("member.points.adjust.err.unknown"), { reason: "unknown_outcome" });
+      if (definite(e)) { adjustKey.settle(sig); throw adjustRefused(e); } // every other client error ended the attempt
       // The answer is unknown (the request may or may not have been applied). Never send it again: read the balance instead.
       let fresh = null;
       try { fresh = await members.getMember(S(), id); } catch { /* still unknown */ }
-      if (fresh && Number(fresh.points) === after) { adjustKey.settle(); return { ok: true, points: fresh.points, level: fresh.level ?? null, recovered: true }; }
+      if (fresh && Number(fresh.points) === after) { adjustKey.settle(sig); return { ok: true, points: fresh.points, level: fresh.level ?? null, recovered: true }; }
       throw new ActionError("state", t("member.points.adjust.err.unknown"), { reason: "unknown_outcome" });
     }
   } finally { adjusting.delete(id); }

@@ -17,20 +17,31 @@ export function newIdempotencyKey() {
 /** How long a kept key may be reused (the platform keeps one for 24 h; a person who comes back later is making a new decision). */
 export const INTENT_MAX_AGE_MS = 30 * 60 * 1000;
 
+/** The most intents kept at once (a person adjusts a handful of members at a time); the oldest is dropped beyond this. */
+export const INTENT_MAX_KEPT = 20;
+
 /**
- * Keeps the key of ONE write intent across attempts. `sig` identifies what is being sent (the same values -> the same key).
- * pick(sig): the kept key when the signature is the same and young enough, else a new one (which is then kept). settle(): forget it.
+ * Keeps the key of each write intent across attempts. `sig` identifies what is being sent (the same values -> the same key); intents with
+ * different signatures never affect each other (member A's unknown outcome survives member B's success).
+ * pick(sig): the kept key when that signature has one that is young enough, else a new one (which is then kept). settle(sig): forget that signature's key.
  * An attempt whose outcome is unknown keeps the key (so a re-submit is deduplicated); success or a definite refusal settles it.
  */
 export function intentKeeper(now = () => Date.now()) {
-  let kept = null;
+  const kept = new Map(); // sig -> {key, at}, insertion order = age
+  const prune = () => {
+    const t = now();
+    for (const [s, v] of kept) if (t - v.at >= INTENT_MAX_AGE_MS) kept.delete(s);
+    while (kept.size >= INTENT_MAX_KEPT) kept.delete(kept.keys().next().value);
+  };
   return {
     pick(sig) {
-      if (kept && kept.sig === sig && now() - kept.at < INTENT_MAX_AGE_MS) return kept.key;
+      const k = kept.get(sig);
+      if (k && now() - k.at < INTENT_MAX_AGE_MS) return k.key;
+      kept.delete(sig);
       const key = newIdempotencyKey();
-      kept = key ? { sig, key, at: now() } : null;
+      if (key) { prune(); kept.set(sig, { key, at: now() }); }
       return key;
     },
-    settle() { kept = null; },
+    settle(sig) { kept.delete(sig); },
   };
 }
