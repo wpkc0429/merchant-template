@@ -101,6 +101,7 @@ const lib = await imp("lib/shop-settings.js");
 const ecpay = await imp("lib/ecpay.js");
 const hook = await imp("lib/publish-hook.js");
 const members = await imp("lib/members.js");
+const { intentKeeper, INTENT_MAX_AGE_MS, INTENT_MAX_KEPT } = await imp("lib/idempotency-key.js");
 const { ROUTES, NAV } = await imp("core/routes.js");
 const { ROUTE_IDS, ICON_NAMES, WARNED_CONFIRM_IDS, validateRoutes, validateCopy } = await imp("lib/design-schema.js");
 const { CORE_TEXT, CORE_CONFIRM_IDS, coreText } = await imp("lib/fixed-text.js");
@@ -311,6 +312,34 @@ const adjustApi = (reply) => on("POST", "/members/5/points/adjust", reply);
     await rejects(() => actions.adjustMemberPoints(5, { delta: 13, reason: "k4" }));
     ok("adjust: 409 idempotency_key_in_progress -> an error, and the key is KEPT for the re-submit", e && e.kind && posts().length === 2 && posts()[0].idem === posts()[1].idem);
 
+    // the 409 in progress is an unknown outcome: the ledger text, key kept (above); not the generic error
+    ok("adjust: 409 idempotency_key_in_progress shows the unknown-outcome (check the ledger) text, not the generic one", e && e.reason === "unknown_outcome" && /不要重複送出/.test(e.message));
+    // GETs never carry the key
+    ok("no GET (member read) carries an Idempotency-Key", calls.filter((c) => c.method === "GET").every((c) => c.idem === "") && calls.some((c) => c.method === "GET"));
+    // interleaving: A (member 5) unknown, B (member 6) success, A re-submitted reuses A's key
+    reset(); on("GET", "/members/5", { body: member(120) }); on("GET", "/members/6", { body: { ...member(50), id: 6 } });
+    adjustApi(new TypeError("Failed to fetch")); on("POST", "/members/6/points/adjust", { body: { points: 60 } });
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "ia" }));
+    await actions.adjustMemberPoints(6, { delta: 10, reason: "ib" });
+    await rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "ia" }));
+    const pa = posts().filter((c) => c.url.includes("/members/5/"));
+    ok("adjust: member A unknown, member B success, A re-submitted REUSES A's key (B's success does not wipe it)", pa.length === 2 && pa[0].idem && pa[0].idem === pa[1].idem && posts().find((c) => c.url.includes("/members/6/")).idem !== pa[0].idem);
+    // concurrent A and B in flight keep both
+    reset(); on("GET", "/members/5", { body: member(120) }); on("GET", "/members/6", { body: { ...member(50), id: 6 } });
+    adjustApi(new TypeError("Failed to fetch")); on("POST", "/members/6/points/adjust", new TypeError("Failed to fetch"));
+    await Promise.all([rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "ca" })), rejects(() => actions.adjustMemberPoints(6, { delta: 10, reason: "cb" }))]);
+    await Promise.all([rejects(() => actions.adjustMemberPoints(5, { delta: 10, reason: "ca" })), rejects(() => actions.adjustMemberPoints(6, { delta: 10, reason: "cb" }))]);
+    const byM = (m) => posts().filter((c) => c.url.includes(`/members/${m}/`));
+    ok("adjust: two concurrent unknown outcomes each keep their own key for the re-submit", byM(5).length === 2 && byM(6).length === 2 && byM(5)[0].idem === byM(5)[1].idem && byM(6)[0].idem === byM(6)[1].idem && byM(5)[0].idem !== byM(6)[0].idem);
+    // the keeper itself: expiry with an injectable clock, signature isolation, size cap
+    { let now = 1000; const kp = intentKeeper(() => now);
+      const a = kp.pick("a"), b = kp.pick("b");
+      ok("keeper: the same signature gets the same key, another signature a different one", kp.pick("a") === a && a && b && a !== b);
+      kp.settle("a"); ok("keeper: settle(sig) forgets only that signature", kp.pick("b") === b && kp.pick("a") !== a);
+      const b1 = kp.pick("b"); now += INTENT_MAX_AGE_MS - 1; ok("keeper: still reused just under 30 minutes", kp.pick("b") === b1);
+      now += 2; ok("keeper: a new key after 30 minutes", kp.pick("b") !== b1);
+      const kc = intentKeeper(() => now); const first = kc.pick("s0"); for (let i = 1; i <= INTENT_MAX_KEPT; i++) kc.pick(`s${i}`);
+      ok("keeper: the number of kept intents is capped (the oldest is dropped)", kc.pick("s0") !== first); }
     // double submit: the second call is refused while the first is in flight
     reset(); let release; const gate = new Promise((res) => { release = res; });
     g.__slow = true;
@@ -517,6 +546,9 @@ if (PREVIEW) {
   reset(); on("POST", "/publish-hook/signing-secret", { status: 422, body: { error: { code: "idempotency_key_reused", message: "x" } } });
   e = await rejects(() => hc.rotate());
   ok("hook.rotate: 422 idempotency_key_reused -> the calm fixed rejection", e && e.message === coreText("st.err.rejected"));
+  reset(); on("POST", "/publish-hook/signing-secret", { status: 408, body: { error: { code: "timeout", message: "x" } } });
+  await rejects(() => hc.rotate()); await rejects(() => hc.rotate());
+  ok("hook.rotate: a 408 is an unknown outcome, the key is KEPT (consistent with the adjustment)", posts().length === 2 && posts()[0].idem && posts()[0].idem === posts()[1].idem);
   reset(); auto = "no"; on("POST", "/publish-hook/signing-secret", { body: { signing_secret: SIGNING } });
   ok("hook.rotate: declined -> null, nothing sent", (await hc.rotate()) === null && calls.length === 0);
   reset(); on("POST", "/publish-hook/signing-secret", { body: { note: "no secret" } });
