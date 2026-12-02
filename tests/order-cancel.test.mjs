@@ -150,26 +150,25 @@ test('public surface: both functions are listed in public-api.json and exported;
   assert.equal(typeof C.checkout.cancelOrder, 'function');
   assert.deepEqual(Object.keys(C.member).sort(), api['ShopCommerce.member'].slice().sort());
   assert.deepEqual(Object.keys(C.checkout).sort(), api['ShopCommerce.checkout'].slice().sort());
-  assert.equal(C.cancelBody, undefined);
-  assert.equal(C.member.cancelResult, undefined);
+  for (const ns of [C, C.member, C.checkout]) for (const k of ['cancelBody', 'cancelResult']) assert.ok(!(k in ns), k + ' stays private');
 });
 
 test('the commerce-api reference documents both functions', () => {
   const doc = f('.claude/skills/storefront-design/references/commerce-api.md');
-  assert.match(doc, /member\.cancelOrder\(id, ?\{ ?reasonCode\?, ?reason\? ?\}\)|`cancelOrder\(id, ?\{ ?reasonCode\?, ?reason\? ?\}\)`/);
+  assert.match(doc, /^\| `cancelOrder\(id, ?\{ ?reasonCode\?, ?reason\? ?\}\)` \| POST \/shop\/orders\/\{id\}\/cancel/m);
   assert.match(doc, /`cancelOrder\(\{ ?reasonCode\?, ?reason\? ?\}\)`/);
   assert.match(doc, /error\.details\.code|`reason`/);
 });
 
-test('the changelog has an open UNRELEASED section for it with a parseable Design-layer action; template.json is not bumped', async () => {
+test('the changelog documents the cancel functions under a v0.9.0 section with a parseable Design-layer action', async () => {
   const { parseChangelog, designActions } = await import(pathToFileURL(path.join(TEMPLATE, 'scripts/sync-core.mjs')).href);
   const log = f('docs/CORE-CHANGELOG.md');
-  const m = log.match(/^## (v\d+\.\d+\.\d+) \(UNRELEASED[^\n]*\n/m);
-  assert.ok(m, 'an UNRELEASED section exists');
+  const m = log.match(/^## v0\.9\.0 \((UNRELEASED|\d{4}-\d{2}-\d{2})\)[^\n]*\n/m);
+  assert.ok(m, 'a v0.9.0 section exists');
   assert.ok(log.indexOf(m[0]) < log.indexOf('## v0.8.1'), 'newest first');
-  const sec = parseChangelog(log).find((s) => s.version === m[1].slice(1));
-  assert.match(sec.body, /cancelOrder/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.8.1');
-  const acts = designActions({ fromVersion: '0.8.1', toVersion: sec.version, changelogText: log, apiPairs: [] });
-  assert.ok(acts.some((a) => /cancelOrder/.test(a)), 'sync-core lists the Design-layer action');
+  const sec = parseChangelog(log).find((s) => s.version === '0.9.0');
+  assert.match(sec.body, /ShopCommerce\.member\.cancelOrder/);
+  assert.match(sec.body, /ShopCommerce\.checkout\.cancelOrder/);
+  const acts = designActions({ fromVersion: '0.8.1', toVersion: '0.9.0', changelogText: log, apiPairs: [] });
+  assert.ok(acts.some((a) => /member\.cancelOrder/.test(a) && /checkout\.cancelOrder/.test(a)), 'sync-core lists the Design-layer action');
 });
