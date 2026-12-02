@@ -19,14 +19,14 @@ test('admin/scripts/test-settings.mjs passes with the cancel policy cases (valid
   assert.ok(Number(/\[normal\] test-settings: (\d+) passed/.exec(r.stdout)[1]) >= 216 && Number(/\[preview\] test-settings: (\d+) passed/.exec(r.stdout)[1]) >= 76);
 });
 
-test('the changelog has an UNRELEASED v0.11.0 section above v0.10.0 with the API contract and an accurate Design-layer action', () => {
+test('the changelog has a v0.11.0 section above v0.10.0 with the API contract and an accurate Design-layer action', () => {
   const log = f('docs/CORE-CHANGELOG.md');
-  const i = log.search(/^## v0\.11\.0 \(UNRELEASED\)/m);
+  const i = log.search(/^## v0\.11\.0 \((UNRELEASED|\d{4}-\d{2}-\d{2})\)/m);
   assert.ok(i >= 0 && i < log.indexOf('## v0.10.0'));
   const body = log.slice(i, log.indexOf('\n## v0.10.0'));
   for (const n of ['customer_cancel_policy', 'unpaid_and_unshipped', 'shop.update', 'cutoff_hours_before_delivery', 'no confirmation', 'no `ctx` function', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: none/m);
-  assert.equal(JSON.parse(f('template.json')).version, '0.10.0', 'the version is bumped by the release PR, not by this change');
+  assert.equal(JSON.parse(f('template.json')).version, '0.11.0', 'template.json carries the release version');
 });
 
 test('the policy card is wired in the core: lib (enum, sealed capability), controller (permission, validation, no confirmation), ui (select, busy guard), fixed text', async () => {
