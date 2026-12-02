@@ -220,6 +220,11 @@ export const CORE_TEXT = Object.freeze({
   "cf.rejectDesign.title": "拒絕這個版本？", "cf.rejectDesign.yes": "拒絕這個版本",
   "cf.cancelDesign.title": "取消這次改版？", "cf.cancelDesign.yes": "取消這次改版",
   "cf.revertDesign.title": "改成「{tag}」這個版本？", "cf.revertDesign.yes": "建立還原請求",
+  // manual refund tracking (admin-refund-support; wording to be confirmed by the owner). Title and buttons of the mark-handled confirmation are core-owned;
+  // "cancel.detail.refund" is shown by the core inside the cancel dialog of an order that holds payment (the refund is never automatic).
+  "cf.markRefundHandled.title": "標記訂單 #{id} 的退款已處理？", "cf.markRefundHandled.yes": "標記為已退款",
+  "cancel.detail.refund": "這筆訂單已付款。取消後系統不會自動退款：訂單會列入「待退款」，請自行到綠界後台或用銀行轉帳退款給顧客，再回到訂單按「標記退款已處理」。",
+  "refund.detail.note": "備註：{note}",
   "cf.no": "先不要",
   "dlg.display": "這個視窗的顯示被改動了（縮放或位置不正常），為了安全沒有送出。請重新載入頁面後再操作。",
   "cf.cancelTarget": "要取消的請求（核心讀取）",
@@ -227,7 +232,7 @@ export const CORE_TEXT = Object.freeze({
   "cf.noPrompt": "（沒有需求原文）", "cf.noVersion": "（無）",
 });
 /** Confirmation ids whose title and button labels are CORE text (above), not copy. They have no copy key at all. */
-export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"]);
+export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret", "markRefundHandled"]);
 /** CORE_TEXT lookup with {name} placeholders. Throws on an unknown key (a programming error). */
 export function coreText(key, params) {
   const s = CORE_TEXT[key];

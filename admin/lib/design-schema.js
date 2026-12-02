@@ -46,7 +46,9 @@ export const WARNED_CONFIRM_IDS = ["cancelOrder", "shipDelivered", "shipReturned
   // design history (T1-T4 PR2, D14): approving a design or a revert puts it live for everyone; reject and cancel end a request; revert creates one
   "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign",
   // settings and manual points (D31): a point adjustment is permanent (the ledger has no delete); the other six sit on core-owned screens (no copy key at all, lib/fixed-text.js CORE_CONFIRM_IDS)
-  "adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret"];
+  "adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret",
+  // manual refund tracking (admin-refund-support): declaring a refund done cannot be undone; core-owned title and buttons
+  "markRefundHandled"];
 
 const CONFIRM_KEY_RE = /^confirm\.([A-Za-z0-9]+)\.(.+)$/;
 const FIXED_WARNING_MSG = "the warning of an irreversible confirmation is FIXED by the core (core/warnings.js) and cannot be defined, reworded or removed in copy; edit only title, text and the button labels";

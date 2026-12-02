@@ -151,7 +151,7 @@ export default async function shipping(root, ctx) {
   slug or a SKU code gets the core's validation error back (`err.fields`, `{pointer: message}`; show them with
   `ctx.ui.applyFieldErrors(formEl, err.fields)` on elements created by `ctx.ui.field(label, input, { pointer })`).
   A form that omits an existing SKU size leaves that SKU untouched; no screen can delete a SKU.
-* Irreversible actions (`cancelOrder`, `advanceShipment` to delivered/returned, `deleteProduct`, `deleteImage`,
+* Irreversible actions (`cancelOrder`, `markRefundHandled`, `advanceShipment` to delivered/returned, `deleteProduct`, `deleteImage`,
   `deleteCategory`, `setMemberActive`, `revokeInvitation`, `createNewArrivalsCategory`) show the core's confirmation
   dialog themselves and return `{ cancelled: true }` if declined, or `{ ok: true, ... }`. Do not build your own
   confirmation as a substitute: it is not needed and does not replace the core's.
@@ -202,7 +202,7 @@ reports team more logout back up down left right plus close image content`.
 | `listProducts({q,status})`, `productCount(status)`, `getProduct(id)`, `listImages(productId)`, `lowStockSkus()` | `product.view` |
 | `categoryTree()`, `getProductOrder(categoryId)` | `category.view` |
 | `listShippingMethods()` | `shipping_method.view` |
-| `listOrders({page,status,payment,fulfillment,from,to,q,memberID})`, `getOrder(id)`, `deliveriesOn(date?)`, `unshippedPaidCount()` | `order.view` |
+| `listOrders({page,status,payment,fulfillment,refund,from,to,q,memberID})` (`refund`: 1 = refund needed, 2 = handled), `getOrder(id)`, `deliveriesOn(date?)`, `unshippedPaidCount()` | `order.view` |
 | `listOrderPayments(id)` | `payment.view` |
 | `listOrderShipments(id)` | `shipment.view` |
 | `listMembers({page,q})`, `getMember(id)` | `member.view` |
@@ -222,7 +222,7 @@ reports team more logout back up down left right plus close image content`.
 `summarizeSkus skuForSize flattenTree remainingQty hasUnshipped canCancelOrder shipBlocker(order, shipments) -> "" |
 cancelled | returned | unpaid | allShipped` · `isOpenDelivery timeline blockedReason presetRange fillDays maxDays
 rangeDays isDate`. `ctx.enums`: `ORDER_STATUS PAYMENT FULFILLMENT SHIPMENT SIZES NEW_ARRIVALS_SLUG LOW_STOCK_THRESHOLD
-ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE ADJUST_MAX REASON_MAX` (the last two are the limits of one manual points adjustment, in points and in reason characters; pass them to the `member.points.adjust.deltaHint` / `reasonHint` copy as `{max}` and `{reasonMax}`).
+ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE REFUND CANCEL_REASON CANCEL_REASON_MAX REFUND_NOTE_MAX ADJUST_MAX REASON_MAX` (`REFUND` = `{NONE: 0, NEEDED: 1, HANDLED: 2}` for the order's `refund_state`; `CANCEL_REASON` = the seven platform reason codes; the two `*_MAX` are character limits; `ADJUST_MAX` and `REASON_MAX` are the limits of one manual points adjustment, in points and in reason characters; pass them to the `member.points.adjust.deltaHint` / `reasonHint` copy as `{max}` and `{reasonMax}`).
 
 ### `ctx.actions` (every one enforces permission + state + validation in the core)
 | Function | Notes |
@@ -235,7 +235,8 @@ ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE ADJUST_MAX REASON_MAX` (the last two are the 
 | `createShippingMethod({name,carrier,flatRate,isActive})`, `updateShippingMethod(id, {...})`, `setShippingActive(id, bool)` | `shipping_method.*` |
 | `createMemberTier({name,minPoints,discountPercent})`, `updateMemberTier(id, {...})` | `member_tier.*` |
 | `adjustMemberPoints(memberId, {delta, reason})` -> `{ok: true, points, level}` (plus `recovered: true` when the answer was lost and the core confirmed the change by reading the balance again) or `{cancelled: true}` (D31). `delta` must be a JavaScript integer number (parse the field yourself), not zero, at most 100,000 in absolute value; `reason` 1 to 200 characters (counted as code points; control and bidirectional characters are refused). The core reads a FRESH balance, refuses a balance below zero without a request, asks for the confirmation on EVERY adjustment (title, button labels, lines with the change, the balance before and after and the reason, and the warning that the ledger entry cannot be deleted, are the core's and cannot be changed), and sends ONE request: when the answer is lost it reads the balance again instead of sending twice, and throws an ActionError `kind: "state"`, `reason: "unknown_outcome"` ("check the ledger, do not retry") if the balance did not change. Other errors: `invalid` with `e.fields` (`/points_delta`, `/reason`), `permission`, `limit` (429), `state` with `reason` `in_progress` (a second call for the same member while one runs; keep the button busy with `ctx.ui.busy`), `gone`. Copy keys: `member.points.adjust.*` (all in `design-defaults/copy.js`; a missing key falls back to the default text). `point.adjust` + `member.view` |
-| `cancelOrder(id)` | confirm; only unpaid + unshipped; `order.cancel` |
+| `cancelOrder(id, {reasonCode?, reason?})` -> `{ok: true, refundNeeded}` or `{cancelled: true}` | confirm (fixed warning; for an order that holds payment the dialog also shows a core text saying the refund is NOT automatic and must be done by hand); follows the platform's `order.can_cancel` (a paid, unshipped order can be cancelled; shipped or refunding cannot), `order.cancel`. `reasonCode` is one of `ctx.enums.CANCEL_REASON` or empty, `reason` is free text up to `ctx.enums.CANCEL_REASON_MAX` characters (bad input -> `invalid` with `fields`). `refundNeeded` is true when the order now waits for a manual refund. A 409 becomes an `ActionError` with a calm text |
+| `markRefundHandled(id, {note?})` -> `{ok: true}` or `{cancelled: true}` | owner declaration that the manual refund was done outside the system (`order.refund`, plus `order.view`); `note` up to `ctx.enums.REFUND_NOTE_MAX` characters; confirm with the core-owned title, buttons and fixed warning (no copy key for them); cannot be undone and is not verified by the platform. A 409 (`refund_not_needed` / `refund_already_handled`, the platform's `error.details.code`) becomes an `ActionError` of kind `state` with a calm text |
 | `createShipment(orderId, {carrier, tracking, quantities})` | state rule (`shipBlocker`) + quantities checked against a fresh read; `shipment.create` |
 | `advanceShipment(orderId, shipmentId, "delivered"\|"returned")` | confirm; `shipment.update` (+ `shipment.return`) |
 | `inviteMember({email, roleId})`, `revokeInvitation(id)` (confirm), `setMemberActive(userId, active)` (confirm) | `user.manage_members`; assignable roles only; owner/self protected |
