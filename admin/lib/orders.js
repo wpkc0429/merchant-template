@@ -13,13 +13,26 @@ export const PAYMENT = { UNPAID: 0, PAID: 1, REFUNDED: 2, PARTIAL_REFUND: 3 };
 export const FULFILLMENT = { NONE: 0, SHIPPED: 1, DELIVERED: 2, RETURNED: 3, PARTIAL: 4 };
 export const SHIPMENT = { SHIPPED: 1, DELIVERED: 2, RETURNED: 3 };
 
+/** Manual refund tracking (the platform never refunds by itself): 0 none, 1 refund needed, 2 handled by the merchant (a declaration, not the payment provider's fact). */
+export const REFUND = { NONE: 0, NEEDED: 1, HANDLED: 2 };
+/** The fixed list of cancel reason codes the platform accepts (CancelOrderRequest.reason_code). */
+export const CANCEL_REASON = {
+  CHANGED_MIND: "changed_mind", ORDERED_BY_MISTAKE: "ordered_by_mistake", WRONG_DELIVERY_DETAILS: "wrong_delivery_details",
+  DELIVERY_TIME_UNSUITABLE: "delivery_time_unsuitable", DUPLICATE_ORDER: "duplicate_order", MERCHANT_UNAVAILABLE: "merchant_unavailable", OTHER: "other",
+};
+const CANCEL_REASON_CODES = Object.values(CANCEL_REASON);
+/** Platform limits: the free-text cancel reason is at most 200 characters, the refund note at most 500. */
+export const CANCEL_REASON_MAX = 200;
+export const REFUND_NOTE_MAX = 500;
+
 export const ORDERS_PAGE_SIZE = 20;
 
-/** Filters: {page, status, payment, fulfillment, from, to, q, memberID}; blank values are omitted. */
+/** Filters: {page, status, payment, fulfillment, refund, from, to, q, memberID}; blank values are omitted. */
 export async function listOrders(shopID, f = {}) {
   const p = new URLSearchParams({ page: String(f.page || 1), page_size: String(f.pageSize || ORDERS_PAGE_SIZE) });
   const put = (k, v) => { if (v !== "" && v !== undefined && v !== null) p.set(k, String(v)); };
   put("status", f.status); put("payment_status", f.payment); put("fulfillment_status", f.fulfillment);
+  put("refund_state", f.refund);
   put("delivery_from", f.from); put("delivery_to", f.to); put("member_id", f.memberID);
   if (f.q && f.q.trim()) p.set("q", f.q.trim());
   const d = await api("GET", `${base(shopID)}/orders?${p}`);
@@ -29,7 +42,33 @@ export async function listOrders(shopID, f = {}) {
 export const getOrder = (shopID, id) => api("GET", `${base(shopID)}/orders/${id}`);
 export const listOrderPayments = async (shopID, id) => (await api("GET", `${base(shopID)}/orders/${id}/payments`)).payments || [];
 export const listOrderShipments = async (shopID, id) => (await api("GET", `${base(shopID)}/orders/${id}/shipments`)).shipments || [];
-export const cancelOrder = (shopID, id) => api("POST", `${base(shopID)}/orders/${id}/cancel`);
+/** reasonCode / reason are optional; with neither the request has no body (as before). */
+export function cancelOrder(shopID, id, { reasonCode, reason } = {}) {
+  const body = {};
+  if (reasonCode) body.reason_code = reasonCode;
+  if (reason) body.reason = reason;
+  return api("POST", `${base(shopID)}/orders/${id}/cancel`, Object.keys(body).length ? body : undefined);
+}
+/** Declares that the manual refund of a cancelled order was done outside the system (needs order.refund). note is optional. */
+export const markRefundHandled = (shopID, id, note) =>
+  api("POST", `${base(shopID)}/orders/${id}/refund-handled`, note ? { note } : undefined);
+
+// Free text from a screen: control and bidi-control characters become spaces, then trimmed.
+const cleanText = (v) => [...String(v ?? "")].map((c) => { const n = c.codePointAt(0); return n < 32 || (n >= 127 && n <= 159) || n === 0x2028 || n === 0x2029 || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069) ? " " : c; }).join("").trim();
+/** Normalizes the cancel input from a screen: {ok:true, reasonCode, reason} or {ok:false, fields:{pointer: code}} (code | long). */
+export function validateCancelInput(input) {
+  const reasonCode = String(input?.reasonCode ?? "").trim();
+  const reason = cleanText(input?.reason);
+  const fields = {};
+  if (reasonCode && !CANCEL_REASON_CODES.includes(reasonCode)) fields["/reason_code"] = "code";
+  if ([...reason].length > CANCEL_REASON_MAX) fields["/reason"] = "long";
+  return Object.keys(fields).length ? { ok: false, fields } : { ok: true, reasonCode, reason };
+}
+/** The refund note: {ok:true, note} (possibly empty) or {ok:false} when over 500 characters. */
+export function validateRefundNote(note) {
+  const text = cleanText(note);
+  return [...text].length > REFUND_NOTE_MAX ? { ok: false } : { ok: true, note: text };
+}
 
 /** items omitted = ship everything not yet shipped (the server's definition); otherwise [{order_item_id, quantity}]. */
 export function createShipment(shopID, orderID, { carrier, tracking, items }) {
@@ -46,8 +85,20 @@ export const advanceShipment = (shopID, orderID, shipmentID, target) =>
 export const remainingQty = (item) => Math.max(0, Number(item.quantity) - Number(item.shipped_quantity || 0));
 export const hasUnshipped = (order) => (order.items || []).some((i) => remainingQty(i) > 0);
 
-/** The API refuses to cancel an order that is paid or shipped (409). */
-export const canCancelOrder = (o) => o.status === ORDER_STATUS.PROCESSING && o.payment_status === PAYMENT.UNPAID && o.fulfillment_status === FULFILLMENT.NONE;
+/**
+ * Whether to OFFER cancel. The platform computes `can_cancel` for the admin caller (a paid, unshipped order can be cancelled by the
+ * merchant, which opens a manual refund); when it is present it decides. Without it (an older platform) the old rule applies:
+ * unpaid and unshipped only. The API still re-checks (409).
+ */
+export const canCancelOrder = (o) => o.status === ORDER_STATUS.PROCESSING &&
+  (typeof o.can_cancel === "boolean" ? o.can_cancel : o.payment_status === PAYMENT.UNPAID && o.fulfillment_status === FULFILLMENT.NONE);
+
+/** The platform's reason code why cancel is not possible (shipped, refunding, ...), or "" when it sent none. */
+export const cancelBlockedReason = (o) => (typeof o.cancel_blocked_reason === "string" ? o.cancel_blocked_reason : "");
+/** True when money was received for the order, so cancelling it leaves a refund to do by hand. */
+export const holdsPayment = (o) => o.payment_status === PAYMENT.PAID || o.payment_status === PAYMENT.PARTIAL_REFUND;
+/** 0 | 1 | 2 (a missing or unknown value from an older platform is 0). */
+export const refundState = (o) => (o.refund_state === REFUND.NEEDED || o.refund_state === REFUND.HANDLED ? o.refund_state : REFUND.NONE);
 
 /** "" when shipping may be offered; otherwise the reason code ("cancelled" | "returned" | "unpaid" | "allShipped"). Wording lives in the copy (shipBlocker.<code>). */
 export function shipBlocker(o, shipments) {

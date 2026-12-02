@@ -95,6 +95,8 @@ export const logic = {
 
 export const enums = {
   ORDER_STATUS: orders.ORDER_STATUS, PAYMENT: orders.PAYMENT, FULFILLMENT: orders.FULFILLMENT, SHIPMENT: orders.SHIPMENT,
+  REFUND: orders.REFUND, CANCEL_REASON: orders.CANCEL_REASON, // manual refund tracking (0 none, 1 needed, 2 handled) and the fixed cancel reason codes
+  CANCEL_REASON_MAX: orders.CANCEL_REASON_MAX, REFUND_NOTE_MAX: orders.REFUND_NOTE_MAX, // read-only limits (characters), for the form help text
   SIZES: catalog.SIZES, NEW_ARRIVALS_SLUG: catalog.NEW_ARRIVALS_SLUG,
   LOW_STOCK_THRESHOLD: dashboard.LOW_STOCK_THRESHOLD,
   ORDERS_PAGE_SIZE: orders.ORDERS_PAGE_SIZE, MEMBERS_PAGE_SIZE: members.MEMBERS_PAGE_SIZE,

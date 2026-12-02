@@ -20,6 +20,7 @@ export function orderChips(ctx, o) {
   return h("span", { class: "chips" },
     o.status === 1 ? badge(ctx.t("order.cancelled"), "bad") : "",
     paymentChip(ctx, o), fulfillmentChip(ctx, o),
+    o.refund_state === ctx.enums.REFUND.NEEDED ? badge(ctx.t("refund.badge.needed"), "warn") : o.refund_state === ctx.enums.REFUND.HANDLED ? badge(ctx.t("refund.badge.handled"), "ok") : "",
     hasGift(o) ? badge(ctx.t("order.hasGift"), "gift") : "");
 }
 

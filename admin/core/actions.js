@@ -241,12 +241,51 @@ async function adjustMemberPoints(memberId, input) {
 }
 
 // ── Orders and shipments ───────────────────────────────────────────────
-async function cancelOrder(id) {
+// The stable machine code of a 409 (the platform's error.details.code; error.code itself stays "conflict"), or "".
+const conflictCode = (e) => (e instanceof ApiError && e.status === 409 && e.body?.error?.details && typeof e.body.error.details.code === "string" ? e.body.error.details.code : "");
+const CANCEL_BLOCKED = ["shipped", "refunding", "already_cancelled"]; // the 409 / cancel_blocked_reason codes that have their own calm text; anything else gets the generic one
+const cancelBlockedError = (why) => blocked("notCancellable", CANCEL_BLOCKED.includes(why) ? t(`cancelBlocked.${why}`) : t("err.cancelBlocked"));
+const refundConflict = (code) => blocked(code === "refund_already_handled" ? "refundAlreadyHandled" : "refundNotNeeded", t(code === "refund_already_handled" ? "refund.err.alreadyHandled" : "refund.err.notNeeded"));
+
+/**
+ * input (optional) = {reasonCode: one of ctx.enums.CANCEL_REASON values | "", reason: free text up to ctx.enums.CANCEL_REASON_MAX characters}.
+ * Follows the platform's can_cancel (a paid, unshipped order can be cancelled; the dialog then says the refund must be done by hand).
+ * Resolves {ok: true, refundNeeded} or {cancelled: true}; refundNeeded is true when the order now waits for a manual refund.
+ */
+async function cancelOrder(id, input = {}) {
   need("order.cancel");
+  const v = orders.validateCancelInput(input);
+  if (!v.ok) throw invalid(Object.fromEntries(Object.entries(v.fields).map(([p, code]) => [p, t(code === "long" ? "order.cancel.err.reasonLong" : "order.cancel.err.reasonCode", { max: orders.CANCEL_REASON_MAX })])));
   const o = await orders.getOrder(S(), id);
-  if (!orders.canCancelOrder(o)) throw blocked("notCancellable", t("err.cancelBlocked"));
-  if (!(await ask("confirm.cancelOrder", { id: o.id }, { cancelKey: "confirm.cancelOrder.no" }))) return CANCELLED;
-  await orders.cancelOrder(S(), o.id);
+  if (!orders.canCancelOrder(o)) throw cancelBlockedError(orders.cancelBlockedReason(o));
+  const detail = orders.holdsPayment(o) ? coreText("cancel.detail.refund") : "";
+  if (!(await ask("confirm.cancelOrder", { id: o.id }, { cancelKey: "confirm.cancelOrder.no", detail }))) return CANCELLED;
+  let res;
+  try { res = await orders.cancelOrder(S(), o.id, v); } catch (e) {
+    if (conflictCode(e)) throw cancelBlockedError(conflictCode(e));
+    throw e;
+  }
+  return { ok: true, refundNeeded: orders.refundState(res || {}) === orders.REFUND.NEEDED };
+}
+
+/**
+ * Declares that the manual refund of a cancelled order was made outside the system (owner only: order.refund). input = {note: optional text, up to
+ * ctx.enums.REFUND_NOTE_MAX characters}. The declaration is not verified by the platform and cannot be undone, so the core always asks first.
+ * Resolves {ok: true} or {cancelled: true}; a 409 (nothing to mark, or already marked) throws an ActionError of kind "state" with a calm text.
+ */
+async function markRefundHandled(id, input = {}) {
+  need("order.refund", "order.view");
+  const n = orders.validateRefundNote(input?.note);
+  if (!n.ok) throw invalid({ "/note": t("refund.err.noteLong", { max: orders.REFUND_NOTE_MAX }) });
+  const o = await orders.getOrder(S(), id);
+  const st = orders.refundState(o);
+  if (st !== orders.REFUND.NEEDED) throw refundConflict(st === orders.REFUND.HANDLED ? "refund_already_handled" : "refund_not_needed");
+  if (!(await ask("confirm.markRefundHandled", { id: o.id }, { danger: false, detail: n.note ? coreText("refund.detail.note", { note: n.note }) : "" }))) return CANCELLED;
+  try { await orders.markRefundHandled(S(), o.id, n.note); } catch (e) {
+    const code = conflictCode(e);
+    if (code === "refund_not_needed" || code === "refund_already_handled") throw refundConflict(code);
+    throw e;
+  }
   return { ok: true };
 }
 
@@ -334,6 +373,6 @@ export const actions = readOnlyGuarded({
   createCategory, updateCategory, deleteCategory, moveCategory, setProductOrder,
   createShippingMethod, updateShippingMethod, setShippingActive,
   createMemberTier, updateMemberTier, adjustMemberPoints,
-  cancelOrder, createShipment, advanceShipment,
+  cancelOrder, markRefundHandled, createShipment, advanceShipment,
   inviteMember, revokeInvitation, setMemberActive,
 });

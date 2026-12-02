@@ -37,6 +37,7 @@
     "deleteImage",
     "deleteProduct",
     "inviteMember",
+    "markRefundHandled",
     "moveCategory",
     "moveImage",
     "openDesignReview",
@@ -118,6 +119,8 @@
   ],
   "ctx.enums": [
     "ADJUST_MAX",
+    "CANCEL_REASON",
+    "CANCEL_REASON_MAX",
     "FULFILLMENT",
     "LOW_STOCK_THRESHOLD",
     "MEMBERS_PAGE_SIZE",
@@ -126,8 +129,19 @@
     "ORDER_STATUS",
     "PAYMENT",
     "REASON_MAX",
+    "REFUND",
+    "REFUND_NOTE_MAX",
     "SHIPMENT",
     "SIZES"
+  ],
+  "ctx.enums.CANCEL_REASON": [
+    "CHANGED_MIND",
+    "DELIVERY_TIME_UNSUITABLE",
+    "DUPLICATE_ORDER",
+    "MERCHANT_UNAVAILABLE",
+    "ORDERED_BY_MISTAKE",
+    "OTHER",
+    "WRONG_DELIVERY_DETAILS"
   ],
   "ctx.enums.FULFILLMENT": [
     "DELIVERED",
@@ -145,6 +159,11 @@
     "PARTIAL_REFUND",
     "REFUNDED",
     "UNPAID"
+  ],
+  "ctx.enums.REFUND": [
+    "HANDLED",
+    "NEEDED",
+    "NONE"
   ],
   "ctx.enums.SHIPMENT": [
     "DELIVERED",
