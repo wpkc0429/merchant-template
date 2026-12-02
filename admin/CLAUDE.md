@@ -43,7 +43,7 @@ node e2e/parity.mjs capture <dir> | compare <a> <b>      # 390／1280 逐頁截�
 
 ## Phase B 的約定
 
-- **訂單／出貨**（`lib/orders.js`）：出貨是品項層級、可多筆；`items` 省略＝出貨全部未出品項（API 的定義，前端不展開）。取消只限未付款且未出貨（API 對已付款／已出貨回 409）；退貨另需 `shipment.return`（店員沒有）。付款狀態只由金流 webhook 推進，後台不提供手動標記。UI 依權限**與**狀態決定給不給按鈕，但 API 才是授權。
+- **訂單／出貨**（`lib/orders.js`）：出貨是品項層級、可多筆；`items` 省略＝出貨全部未出品項（API 的定義，前端不展開）。取消看平台的 `can_cancel`／`cancel_blocked_reason`：未出貨即可取消，已付款的取消後 `refund_state = 1`（待退款），系統不會自動退款，店主（`order.refund`）在系統外退款後用 `ctx.actions.markRefundHandled` 標記（只是聲明，無法復原）；已出貨或退款中回 409（`error.details.code`）。退貨另需 `shipment.return`（店員沒有）。付款狀態只由金流 webhook 推進，後台不提供手動標記。UI 依權限**與**狀態決定給不給按鈕，但 API 才是授權。
 - **日期**是台北日曆日字串（`lib/dates.js`）；配送日篩選、報表區間都是日曆日，不做時區換算。「今天」＝`taipeiDate()`。
 - **點數不是金額**：點數用「N 點」，絕不經 `formatMoney`；折扣是百分比。訪客（`registered=false`）與註冊會員要分開顯示。
 - **報表**不重算 API 的數字；唯一的衍生是圖表的零值日（沒有符合條件的訂單 ＝ 0）。口徑與「不是現金流量表」要寫在畫面上。

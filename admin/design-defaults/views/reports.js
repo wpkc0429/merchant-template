@@ -51,6 +51,12 @@ export default async function reports(root, ctx) {
     clear(out);
     out.append(h("p", { class: "field__hint", "data-testid": "rep-note" },
       t("reports.note", { from: state.from, to: state.to, tz: sales.timezone?.name || "Asia/Taipei" })));
+    // The pending-refund count is the size of a work list for the whole shop right now, not a number of the period (and not part of any currency).
+    if (typeof sales.refund_needed_count === "number") {
+      out.append(h("div", { class: "stats stats--quiet", "data-testid": "rep-refund" },
+        stat(t("reports.refund.label"), t("reports.side.count", { n: format.number(sales.refund_needed_count) }), t("reports.refund.sub"), "rep-refund-count")),
+      h("p", { class: "field__hint" }, t("reports.refund.hint")));
+    }
     if (!sales.currencies.length) {
       out.append(h("div", { "data-testid": "rep-empty" }, emptyState(t("reports.empty.title"), t("reports.empty.hint"))));
       return;

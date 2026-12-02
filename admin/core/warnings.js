@@ -37,6 +37,8 @@ const W = {
   fireHook: "這會立刻觸發站台重新部署，並佔用今天的呼叫上限。",
   deletePublishHook: "刪除後，發佈內容不會再通知網站重新部署，也無法復原網址（要再設定得重新貼上）。",
   rotateHookSecret: "舊的簽章會立刻失效，接收端要改用新值。新的 secret 只會顯示一次。",
+  // manual refund tracking (admin-refund-support; wording to be confirmed by the owner)
+  markRefundHandled: "這是你的聲明，系統不會向金流商確認，也不會替你退款；標記後無法改回。請先確認已經在綠界後台或用銀行轉帳退款給顧客。",
   revertDesign: "這只會建立一個新的還原請求，不會馬上改變{siteName}；之後仍要通過檢查、預覽，並由你再次核准才會上線。內容文件不受影響，也不會重新註冊內容結構。",
 };
 export const FIXED_WARNINGS = Object.freeze(W);

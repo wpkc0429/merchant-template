@@ -664,7 +664,8 @@ const payRow = await T(page, "payment-row").first().innerText();
 check("payment record shown to someone holding payment.view", /mock/.test(payRow) && payRow.includes(fullA.total_amount.toLocaleString("en-US")), payRow);
 const tl = await T(page, "timeline").innerText();
 check("timeline has order created and payment", /訂單成立/.test(tl) && /付款完成/.test(tl));
-check("a paid order shows a cancel note, not a cancel button", (await T(page, "cancel-order").count()) === 0 && /無法取消/.test(await T(page, "cancel-note").innerText()));
+// v0.10.0 (platform change customer-order-cancel): the platform's can_cancel lets the merchant cancel a paid, unshipped order; the card then warns that the refund is manual.
+check("a paid, unshipped order offers cancel with the manual-refund warning and a reason picker (nothing is clicked here)", (await T(page, "cancel-order").count()) === 1 && (await T(page, "cancel-paid-warning").count()) === 1 && (await T(page, "cancel-reason-code").count()) === 1 && (await T(page, "cancel-note").count()) === 0);
 await shot(page, "desktop-order-detail");
 await page.goto(SITE + `/#/orders/${ids.E}`);
 await T(page, "amt-discount").waitFor();

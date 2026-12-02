@@ -7,14 +7,15 @@ import { orderChips, paymentChip, shipmentLabel, paymentRecordLabel, deliveryLab
 const sizeOf = (sku) => (/-(S|M|L)$/.exec(sku || "") || [])[1] || "";
 
 export default async function orderDetail(root, ctx) {
-  const { h, clear, button, input, field, applyFieldErrors, setFieldError, pageHeader, card, toast, showDialog, loading, errorState, badge } = ctx.ui;
-  const { t, can, data, logic, format, actions, errorMessage } = ctx;
+  const { h, clear, button, input, textarea, select, field, applyFieldErrors, setFieldError, pageHeader, card, toast, showDialog, loading, errorState, badge } = ctx.ui;
+  const { t, can, data, logic, format, actions, errorMessage, enums } = ctx;
   const id = Number(ctx.route.params.id);
 
   const kv = (k, v, attrs) => h("div", { class: "kv", ...(attrs || {}) }, h("span", { class: "kv__k" }, k), h("span", { class: "kv__v" }, v));
   const ERR_SHIP = { 409: t("order.err.ship409"), 422: t("order.err.ship422") };
   const ERR_ADVANCE = { 409: t("err.shipmentChanged"), 403: t("err.403") };
   const ERR_CANCEL = { 409: t("err.cancelBlocked") };
+  const ERR_REFUND = { 409: t("refund.err.notNeeded") };
 
   const body = h("div", { class: "view" });
   root.append(body);
@@ -74,6 +75,7 @@ export default async function orderDetail(root, ctx) {
       paymentCard(o, payments, errs.payErr),
       shipmentsCard(o, shipments, errs.shipErr),
       timelineCard(o, payments, shipments),
+      refundCard(o),
       cancelCard(o));
   }
 
@@ -186,18 +188,80 @@ export default async function orderDetail(root, ctx) {
         h("li", {}, h("span", { class: "timeline__at" }, format.dateTime(e.at)), h("span", {}, t(`order.timeline.${e.kind}`, { provider: e.provider ?? "", id: e.id ?? "", carrier: e.carrier ?? "" }))))));
   }
 
+  // Who cancelled, why, and the manual refund (the platform never refunds by itself; the merchant refunds outside the system and then marks it here).
+  function refundCard(o) {
+    const state = o.refund_state ?? enums.REFUND.NONE;
+    const cancelled = o.status === enums.ORDER_STATUS.CANCELLED;
+    if (!cancelled && state === enums.REFUND.NONE) return "";
+    const by = o.cancelled_by === "customer" || o.cancelled_by === "merchant" ? t(`refund.cancelledBy.${o.cancelled_by}`) : "";
+    const code = o.cancel_reason_code ? (Object.values(enums.CANCEL_REASON).includes(o.cancel_reason_code) ? t(`cancelReason.${o.cancel_reason_code}`) : t("cancelReason.other")) : "";
+    const reason = [code, o.cancel_reason || ""].filter(Boolean).join("：");
+    const parts = [h("div", { class: "card__head" }, h("h2", {}, t("refund.title")),
+      state === enums.REFUND.NEEDED ? badge(t("refund.badge.needed"), "warn") : state === enums.REFUND.HANDLED ? badge(t("refund.badge.handled"), "ok") : "")];
+    parts.push(h("div", { class: "kvs", "data-testid": "refund-info" },
+      cancelled && o.cancelled_at ? kv(t("refund.cancelledAt"), format.dateTime(o.cancelled_at)) : "",
+      by ? kv(t("refund.cancelledBy"), by, { "data-testid": "cancelled-by" }) : "",
+      cancelled ? kv(t("refund.cancelReason"), reason || t("refund.cancelReason.none"), { "data-testid": "cancel-reason" }) : "",
+      kv(t("refund.state"), t(`refund.state.${state}`), { "data-testid": "refund-state" }),
+      o.refund_needed_at ? kv(t("refund.neededAt"), format.dateTime(o.refund_needed_at)) : "",
+      o.refund_handled_at ? kv(t("refund.handledAt"), format.dateTime(o.refund_handled_at)) : "",
+      state === enums.REFUND.HANDLED ? kv(t("refund.note"), o.refund_note || "—", { "data-testid": "refund-note" }) : ""));
+    if (state === enums.REFUND.NEEDED) {
+      parts.push(h("p", { class: "notice", "data-testid": "refund-pending-text" }, t("refund.pending.text")));
+      parts.push(can("order.refund") ? markHandledForm(o) : h("p", { class: "field__hint", "data-testid": "refund-owner-only" }, t("refund.pending.ownerOnly")));
+    } else if (state === enums.REFUND.HANDLED) parts.push(h("p", { class: "field__hint" }, t("refund.handled.text")));
+    return card(...parts);
+  }
+
+  // The core checks the permission and the note, then shows its own confirmation (with a fixed warning) before anything is sent.
+  function markHandledForm(o) {
+    const note = textarea({ rows: "2", maxlength: String(enums.REFUND_NOTE_MAX), "data-testid": "refund-note-input", autocomplete: "off" });
+    const wNote = field(t("refund.mark.noteLabel"), note, { pointer: "/note", hint: t("refund.mark.noteHint", { max: enums.REFUND_NOTE_MAX }) });
+    const submit = button(t("refund.mark.button"), { kind: "primary", type: "submit", "data-testid": "mark-refund-handled" });
+    const form = h("form", { class: "form", novalidate: true, "data-testid": "refund-form", onsubmit: async (ev) => {
+      ev.preventDefault();
+      setFieldError(wNote, "");
+      try {
+        const r = await actions.markRefundHandled(o.id, { note: note.value });
+        if (r.cancelled) return;
+        toast(t("refund.mark.done"));
+        await load();
+      } catch (e) {
+        if (e.fields) { for (const m of applyFieldErrors(form, e.fields)) toast(m, "error"); } else toast(errorMessage(e, ERR_REFUND), "error");
+        if (e.kind === "state") await load(); // the order changed under us (handled elsewhere): show what it is now
+      }
+    } }, wNote, submit);
+    return form;
+  }
+
   function cancelCard(o) {
-    if (!can("order.cancel") || o.status === ctx.enums.ORDER_STATUS.CANCELLED) return "";
-    if (!logic.canCancelOrder(o)) return h("p", { class: "field__hint", "data-testid": "cancel-note" }, t("order.cancel.note"));
+    if (!can("order.cancel") || o.status === enums.ORDER_STATUS.CANCELLED) return "";
+    if (!logic.canCancelOrder(o)) {
+      const why = o.cancel_blocked_reason;
+      return h("p", { class: "field__hint", "data-testid": "cancel-note" }, why === "shipped" || why === "refunding" || why === "already_cancelled" ? t(`cancelBlocked.${why}`) : t("order.cancel.note"));
+    }
+    const paid = o.payment_status === enums.PAYMENT.PAID || o.payment_status === enums.PAYMENT.PARTIAL_REFUND;
+    const code = select([{ value: "", label: t("order.cancel.reasonNone") }, ...Object.values(enums.CANCEL_REASON).map((c) => ({ value: c, label: t(`cancelReason.${c}`) }))], "",
+      { "data-testid": "cancel-reason-code", "aria-label": t("order.cancel.reasonLabel") });
+    const text = input({ maxlength: String(enums.CANCEL_REASON_MAX), autocomplete: "off", "data-testid": "cancel-reason-text" });
+    const wCode = field(t("order.cancel.reasonLabel"), code, { pointer: "/reason_code" });
+    const wText = field(t("order.cancel.reasonTextLabel"), text, { pointer: "/reason", hint: t("order.cancel.reasonTextHint", { max: enums.CANCEL_REASON_MAX }) });
+    const form = h("div", { class: "form" }, wCode, wText);
     return card(h("div", { class: "card__head" }, h("h2", {}, t("order.cancel.title"))),
       h("p", { class: "muted" }, t("order.cancel.text")),
+      paid ? h("p", { class: "notice", "data-testid": "cancel-paid-warning" }, t("order.cancel.paidWarn")) : "",
+      form,
       h("div", { class: "actions" }, button(t("order.cancel.button"), { kind: "danger-ghost", "data-testid": "cancel-order", onClick: async () => {
+        setFieldError(wCode, ""); setFieldError(wText, "");
         try {
-          const r = await actions.cancelOrder(o.id);
+          const r = await actions.cancelOrder(o.id, { reasonCode: code.value, reason: text.value });
           if (r.cancelled) return;
-          toast(t("order.cancel.done"));
+          toast(r.refundNeeded ? t("order.cancel.doneRefund") : t("order.cancel.done"));
           await load();
-        } catch (e) { toast(errorMessage(e, ERR_CANCEL), "error"); }
+        } catch (e) {
+          if (e.fields) { for (const m of applyFieldErrors(form, e.fields)) toast(m, "error"); } else toast(errorMessage(e, ERR_CANCEL), "error");
+          if (e.kind === "state") await load();
+        }
       } })));
   }
 
