@@ -13,6 +13,7 @@ import { toast } from "../ui/kit.js";
 import { showReview } from "../ui/design-review.js";
 import { coreText } from "../lib/fixed-text.js";
 import { ApiError } from "../lib/api.js";
+import { intentKeeper } from "../lib/idempotency-key.js";
 import { parseInteger, isValidSlug, formatNumber } from "../ui/format.js";
 import { ask } from "./confirm.js";
 import { need, readOnlyGuarded } from "./guard.js";
@@ -183,9 +184,12 @@ const createMemberTier = async (f) => { need("member_tier.create"); return membe
 const updateMemberTier = async (id, f) => { need("member_tier.edit"); return members.updateMemberTier(S(), id, tierBody(f)); };
 
 // ── Manual point adjustment (D31) ──────────────────────────────────────
-// The platform has no idempotency key, so a request is NEVER sent twice: when the answer is lost (network, 5xx, timeout) the core reads the balance again and
-// decides from that (balance == old + delta means it went through); otherwise it says "unknown, check the ledger, do not retry". The cap per adjustment (O7)
-// lives here, not on the platform.
+// Each confirmed adjustment carries an Idempotency-Key (one per intent, lib/idempotency-key.js), so the platform applies it at most once even if it is sent again.
+// When the answer is lost (network, 5xx, timeout) the core still does not re-send by itself: it reads the balance again and decides from that (balance == old + delta
+// means it went through); otherwise it says "unknown, check the ledger" and KEEPS the key, so if the person submits the same member, amount and reason again the
+// platform replays the first result instead of applying twice. Success, or a definite refusal, ends the intent: the next adjustment gets a new key, and so does
+// any change of member, amount or reason. The cap per adjustment (O7) lives here, not on the platform.
+const adjustKey = intentKeeper();
 const adjusting = new Set(); // members with an adjustment in flight: a double click or a second call cannot send twice
 const ADJUST_ERR = { int: "member.points.adjust.err.int", zero: "member.points.adjust.err.zero", max: "member.points.adjust.err.max", required: "member.points.adjust.err.reasonRequired", long: "member.points.adjust.err.reasonLong", control: "member.points.adjust.err.reasonControl" };
 const signed = (n) => `${n > 0 ? "+" : ""}${formatNumber(n)}`;
@@ -227,14 +231,16 @@ async function adjustMemberPoints(memberId, input) {
       coreText("adj.detail.after", { after: formatNumber(after) }), coreText("adj.detail.reason", { reason: v.reason })].join("\n");
     if (!(await ask("confirm.adjustPoints", { email: who, delta: signed(v.delta), before: formatNumber(before), after: formatNumber(after) }, { danger: v.delta < 0, detail }))) return CANCELLED;
     try {
-      const r = await members.adjustPoints(S(), id, v);
+      const r = await members.adjustPoints(S(), id, v, adjustKey.pick(`${S()}|${id}|${v.delta}|${v.reason}`));
+      adjustKey.settle();
       return { ok: true, points: r.points, level: r.level };
     } catch (e) {
-      if (definite(e)) throw adjustRefused(e);
+      // 409 idempotency_key_in_progress: the first request is still running, so the key stays (the same re-submit is safe later). Every other client error ended the attempt.
+      if (definite(e)) { if (!(e.status === 409 && e.code === "idempotency_key_in_progress")) adjustKey.settle(); throw adjustRefused(e); }
       // The answer is unknown (the request may or may not have been applied). Never send it again: read the balance instead.
       let fresh = null;
       try { fresh = await members.getMember(S(), id); } catch { /* still unknown */ }
-      if (fresh && Number(fresh.points) === after) return { ok: true, points: fresh.points, level: fresh.level ?? null, recovered: true };
+      if (fresh && Number(fresh.points) === after) { adjustKey.settle(); return { ok: true, points: fresh.points, level: fresh.level ?? null, recovered: true }; }
       throw new ActionError("state", t("member.points.adjust.err.unknown"), { reason: "unknown_outcome" });
     }
   } finally { adjusting.delete(id); }

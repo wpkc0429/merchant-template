@@ -143,6 +143,7 @@ export const CORE_TEXT = Object.freeze({
   "st.hook.secret.title": "新的簽章 secret", "st.hook.secret.once": "這個值只會顯示這一次。請現在複製並交給接收端；關閉這個視窗後無法再取得，只能重新產生。",
   "st.hook.secret.copy": "複製", "st.hook.secret.copied": "已複製。", "st.unsupported": "這個瀏覽器版本太舊，無法安全地輸入機密欄位，所以不顯示這個表單。請更新瀏覽器。", "st.hook.secret.copyFail": "這個瀏覽器無法自動複製（需要 https 的後台網址）。請關閉後在安全連線下重新產生。", "st.hook.secret.close": "我已保存，關閉",
   "st.hook.secret.empty": "平台沒有回傳 secret，請稍後再試。",
+  "st.hook.secret.issued": "上一次的請求已經產生了新的簽章 secret，但它只會顯示一次，無法再次顯示。請再按一次「產生新的簽章 secret」取得新的值。",
   "cf.adjustPoints.title": "調整點數？", "cf.adjustPoints.yes": "確認調整",
   "cf.changeTimezone.title": "變更時區？", "cf.changeTimezone.yes": "變更時區",
   "cf.saveEcpayCredentials.title": "更新綠界憑證？", "cf.saveEcpayCredentials.yes": "儲存憑證",
