@@ -946,7 +946,7 @@ export default {
   "dh.failure.title": "這次沒有完成",
   "dh.failure.service_lost": "處理中斷，這次改版沒有上線，網站沒有任何改動。請稍後再試。",
   "dh.failure.approval_timeout": "等太久沒有人核准，這次改版已作廢，網站沒有任何改動。",
-  "dh.failure.approval_expired": "核准後沒有在時限內上線，網站沒有任何改動。",
+  "dh.failure.approval_expired": "核准後沒有在時限內完成上線，請聯絡客服確認網站目前的狀態。",
   "dh.failure.guard_failed": "AI 的修改沒有通過安全檢查。請聯絡客服確認網站目前的狀態。",
   "dh.failure.budget_exceeded": "這次沒有完成，處理用量超過上限。請聯絡客服確認網站目前的狀態。",
   "dh.failure.screenshot_upload_failed": "這次沒有完成，預覽圖片處理失敗。請聯絡客服確認網站目前的狀態。",
