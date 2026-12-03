@@ -26,7 +26,7 @@
         gitignored config.local.js). In a MERCHANT repo ("isTemplate": false)
         config.js holds the real apiBase / publishableKey, is protected only by
         its hash in the manifest, and leftover placeholders are just a warning.
-     5. Strict CSP: public/_headers must exist and carry a strict Content-Security-Policy (script-src 'self' only, object-src/base-uri/frame-ancestors locked down); an inline <script>/on*= in index.html is an error in the template, a warning in a merchant repo.
+     5. Strict CSP: public/_headers must exist and carry a strict Content-Security-Policy (script-src 'self' only, object-src/base-uri/frame-ancestors locked down); an inline <script>/on*= in index.html is an error in the template and (since v0.11.1) in a merchant repo too (the unmodelled-tag case, e.g. <svg>, stays a warning in a merchant repo).
      5d. (D12, v0.4.2) No dialog tag, popover/inert attribute, dialog/popover/fullscreen/pointer-lock
         method, programmatic click/submit/dispatchEvent or synthetic Event in the design layer.
      5e. (D20, v0.5.0) public/_headers is DERIVED: it must be byte-identical to scripts/render-headers.mjs applied to the core template
@@ -386,7 +386,7 @@ function checkCsp(headersText, indexHtml, tpl = true) {
   const handler = scan.tokens.some((k) => k.type === 'start' && [...k.attrs.keys()].some((n) => /^on[a-z]+$/.test(n)));
   const inline = scan.scripts.some((s) => !s.attrs.has('src')) || handler || /\son[a-z]+\s*=\s*["']/i.test(scan.live);
   if (scan.ambiguous.length) (tpl ? errors : warnings).push(`public/index.html contains <${[...new Set(scan.ambiguous)].join('>, <')}>: how a browser tokenizes the text after it is not modelled by the scan, so it cannot be certain that no script is hidden there; move it out of index.html (an error in the template, a warning in a merchant repo)`);
-  if (inline) (tpl ? errors : warnings).push('public/index.html has an inline <script> or an on*= handler: the strict CSP in public/_headers blocks it. Use an external file (see commerce/local-config.js); a merchant repo made from v0.1.0 must replace its inline localhost-override script with <script src="commerce/local-config.js"></script>');
+  if (inline) errors.push('public/index.html has an inline <script> or an on*= handler (an error in the template and, since v0.11.1, in a merchant repo too): the strict CSP in public/_headers blocks it. Use an external file (see commerce/local-config.js); a merchant repo made from v0.1.0 must replace its inline localhost-override script with <script src="commerce/local-config.js"></script>');
   return { errors, warnings };
 }
 {
