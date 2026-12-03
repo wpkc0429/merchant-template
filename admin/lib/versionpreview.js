@@ -18,7 +18,7 @@ const ACTIVE = new Set(["queued", "claimed", "ready"]);
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // Where THIS admin is served from, read once when the module loads (the boot phase, before any design code runs; the design layer cannot change it afterwards).
-// Local development only: an admin on a loopback host (http://127.0.0.1:..., http://localhost:...) may be shown a loopback preview link, because a locally
+// Local development only: an admin on a loopback host (http://127.0.0.1:..., http://localhost:...) may be shown a loopback preview link in the core-drawn review dialog (ui/design-review.js; a design view's h() link still needs https, ui/kit.js), because a locally
 // run platform hands out a local preview origin. An admin on any other host (every real deployment) stays strict. null when there is no window (tests).
 const HOME = (() => {
   try {

@@ -86,7 +86,7 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
 .dlg-rv__shots { display: grid; gap: 8px; align-content: start; min-height: 360px; }
 .dlg-rv__notes { display: grid; gap: 4px; background: {warnbg}; border: 1px solid {err}; border-radius: {rsm}; padding: 8px 12px; }
 .dlg-rv__notes h3 { font-size: 14px; font-weight: 600; }
-.dlg-rv__notes-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; font-size: 14px; line-height: 1.55; }
+.dlg-rv__notes-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; font-size: 14px; line-height: 1.55; }
 .dlg-rv__notes-hint { font-weight: 600; font-size: 14px; }
 .dlg-rv__panel { flex: none; display: grid; gap: 8px; border-top: 1px solid {line}; padding-top: 10px; }
 .dlg-rv__btns.dlg__foot { padding: 0; flex-wrap: wrap; }
