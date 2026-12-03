@@ -173,14 +173,14 @@ describe('D36 and the surface', () => {
     assert.match(hist, /href: "#\/design\/new"/);
     assert.match(hist, /can\("design\.request"\) && can\("design\.approve"\)/);
   });
-  test('CORE-CHANGELOG has the v0.12.0 section with one Design-layer action line per thing, and the version is NOT bumped (release is separate)', () => {
+  test('CORE-CHANGELOG has the v0.12.0 section with one Design-layer action line per thing, and the version is bumped to 0.12.0 (released)', () => {
     const log = f('docs/CORE-CHANGELOG.md');
-    assert.match(log, /^## v0\.12\.0 \(UNRELEASED\)$/m);
+    assert.match(log, /^## v0\.12\.0 \((2026-12-03)\)$/m);
     const section = log.slice(log.indexOf('## v0.12.0'), log.indexOf('## v0.11.2'));
     const actions = section.split('\n').filter((l) => /^Design-layer action:/.test(l));
     assert.ok(actions.length >= 3, 'ctx names, copy keys, nginx / deploy');
     for (const n of ['openEscalationConfirm', 'watchDesignRequest', 'dh.escalated.confirm.act', 'ADMIN_AI_EDIT_ORIGIN', '#/design/new']) assert.ok(section.includes(n), n);
-    assert.equal(JSON.parse(f('template.json')).version, '0.11.2');
+    assert.equal(JSON.parse(f('template.json')).version, '0.12.0');
   });
   test('the real-browser suite covers the intake, the confirm dialog and the polling (design-history.mjs, run by CI)', () => {
     const e = f('admin/e2e/design-history.mjs');

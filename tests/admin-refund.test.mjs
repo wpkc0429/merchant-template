@@ -25,7 +25,7 @@ test('the changelog has a v0.10.0 section above v0.9.0 with an accurate Design-l
   for (const n of ['markRefundHandled', 'order.refund', 'refund_not_needed', 'refund_already_handled', 'can_cancel', 'CANCEL_REASON', 'REFUND_NOTE_MAX', 'refund_needed_count', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: /m);
   assert.doesNotMatch(body, /Design-layer action: none/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.11.2', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.12.0', 'template.json carries the release version');
 });
 
 test('the default views use the new copy keys, every key is defined in both copy files, and design/ matches design-defaults/ for the changed views', () => {
