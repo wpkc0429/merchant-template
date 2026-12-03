@@ -932,6 +932,7 @@ export default {
   "dh.escalated.chip.locked_change": "需要工程人員",
   "dh.escalated.chip.needs_confirmation": "等你確認",
   "dh.escalated.title": "AI 的說明",
+  "dh.notes.title": "AI 的備註",
   "dh.escalated.locked.title": "這項需求 AI 無法自行完成",
   "dh.escalated.locked.text": "這類修改涉及系統中鎖定的部分，需要工程人員處理。你可以換個說法重新描述需求，或聯絡客服。",
   "dh.escalated.confirm.title": "AI 需要你先確認",

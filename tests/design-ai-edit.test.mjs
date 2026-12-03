@@ -164,6 +164,23 @@ describe('D36 and the surface', () => {
     }
     assert.ok(!a.includes('"dh.escalated.noChange"') && b.includes('"dh.escalated.noChange"'));
   });
+  test('v0.12.1 AI notes: dh.notes.title in BOTH copy files, the hint is FIXED core text (only in the defaults), the dialog shows the notes above the approve button, views identical', async () => {
+    const { FIXED_COPY, CORE_TEXT, viewLabel } = await import('../admin/lib/fixed-text.js');
+    const a = f('admin/design/copy.js'), b = f('admin/design-defaults/copy.js');
+    const line = (s, k) => s.split('\n').find((l) => l.startsWith(`  "${k}":`));
+    assert.ok(line(a, 'dh.notes.title') && line(a, 'dh.notes.title') === line(b, 'dh.notes.title'));
+    assert.equal(FIXED_COPY['dh.notes.hint'], '請先看過以上說明，再決定要不要核准');
+    assert.ok(!a.includes('"dh.notes.hint"') && line(b, 'dh.notes.hint') === `  "dh.notes.hint": "請先看過以上說明，再決定要不要核准",`);
+    assert.equal(CORE_TEXT['rv.notes.heading'], 'AI 的備註'); assert.equal(CORE_TEXT['rv.notes.hint'], FIXED_COPY['dh.notes.hint']);
+    const dlg = f('admin/ui/design-review.js'), req = f('admin/design-defaults/views/design-request.js');
+    assert.ok(dlg.includes('model.request.aiNotes') && dlg.includes('confirm-rv-notes'));
+    assert.ok(dlg.indexOf('confirm-rv-notes') < dlg.indexOf('"confirm-rv-ack"'), 'the notes are drawn before the checkbox and the approve button');
+    assert.ok(req.includes('req.aiNotes') && req.includes('t("dh.notes.hint")'));
+    assert.equal(f('admin/design/views/design-request.js'), req);
+    // readable names for the capture tool's fixed view set, a neutral fallback for anything else
+    assert.deepEqual(['home', 'order-detail', 'product-edit', 'shop', 'story'].map(viewLabel), ['首頁', '訂單明細', '編輯商品', '全部商品', '品牌故事']);
+    assert.equal(viewLabel('weird_key'), '其他畫面（weird_key）'); assert.equal(viewLabel(''), '未命名畫面'); assert.equal(viewLabel('__proto__'), '其他畫面（__proto__）');
+  });
   test('the default views: the owner gets the confirm button and the compose entry, the polling is the core one, nothing is faked', () => {
     const req = f('admin/design-defaults/views/design-request.js'), hist = f('admin/design-defaults/views/design-history.js');
     assert.match(req, /actions\.openEscalationConfirm\(id\)/);

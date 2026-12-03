@@ -9,6 +9,8 @@ export const FIXED_COPY = Object.freeze({
   "nav.profile": "個人資料",
   // The result sentence of an escalated request (v0.11.2): fixed so the AI's explanation (data) can never claim a different outcome.
   "dh.escalated.noChange": "你的網站沒有任何改動。",
+  // The line under the AI's notes on the request detail (v0.12.1): fixed, so a design cannot reword the instruction to read the notes before approving.
+  "dh.notes.hint": "請先看過以上說明，再決定要不要核准",
   "vp.limits": "版本預覽是用「目前的核心與目前的資料」即時畫出來、用來幫你決定的畫面，不是那一版當時被核准內容的紀錄：它可能和那一版當時的樣子不同，會在到期後消失，也不會被保存。歷史紀錄以並排截圖為準。預覽是唯讀的，不能儲存任何變更。",
 });
 
@@ -27,6 +29,8 @@ export const CORE_TEXT = Object.freeze({
   "rv.claims": "服務聲稱的內容（平台未驗證）",
   "rv.record": "平台的記錄",
   "rv.prompt": "需求原文",
+  // The AI's own notes (v0.12.1), drawn above the approve button: plain text data, never a claim of the platform.
+  "rv.notes.heading": "AI 的備註", "rv.notes.hint": "請先看過以上說明，再決定要不要核准",
   "rv.noPrompt": "（沒有需求原文，可能已超過保存期限）",
   "rv.files": "變更的檔案：{n} 個，+{add} -{del}",
   "rv.guard.pass": "守門員：通過（服務回報）", "rv.guard.fail": "守門員：未通過（服務回報）", "rv.guard.none": "守門員：沒有結果",
@@ -187,6 +191,7 @@ export const CORE_TEXT = Object.freeze({
   "rv.preview.link": "開啟改版預覽（新分頁，唯讀）", "rv.preview.expires": "預覽到期：{time}", "rv.preview.none": "沒有可用的改版預覽網址。",
   "rv.preview.heading": "改版預覽",
   "rv.ack": "我已經看過前後對照和預覽。",
+  "rv.ack.notes": "我已經看過前後對照和預覽，也讀過 AI 的備註。",
   "rv.ack.hint": "勾選後才能按核准。",
   "rv.btn.reject": "拒絕…", "rv.btn.changes": "要求修改…", "rv.btn.close": "關閉", "rv.btn.back": "返回", "rv.btn.reload": "重新載入並再看一次",
   "rv.changes.title": "要求修改", "rv.changes.label": "給服務的修改說明（必填，最多 500 字）", "rv.changes.send": "送出修改要求",
@@ -293,6 +298,21 @@ export const CORE_TEXT = Object.freeze({
   "cf.cancelTarget.line": "需求：{prompt}｜狀態：{status}｜版本：{sha}",
   "cf.noPrompt": "（沒有需求原文）", "cf.noVersion": "（無）",
 });
+/** Human-readable names of the screens the review screenshots are keyed by (view_key). viewLabel() shows an unknown key neutrally, as data. */
+export const VIEW_LABELS = Object.freeze({
+  home: "首頁", login: "登入頁", orders: "訂單列表", orderDetail: "訂單明細", deliveries: "出貨", members: "會員列表", memberDetail: "會員明細", tiers: "會員等級",
+  reports: "報表", team: "團隊", products: "商品列表", productNew: "新增商品", productEdit: "編輯商品", categories: "分類", categoryOrder: "分類排序", shipping: "運送方式",
+  content: "內容", design: "設計歷史", notFound: "找不到頁面", noPermission: "沒有權限頁", shell: "後台外框（選單與標題列）",
+  shop: "全部商品", product: "商品頁", cart: "購物車", checkout: "結帳", story: "品牌故事", account: "會員中心", about: "關於我們", contact: "聯絡我們",
+});
+const camel = (k) => k.replace(/[-_./ ]+([a-z0-9])/g, (m, c) => c.toUpperCase());
+/** "首頁" for a known view key (also "order-detail" or "order_detail"); an unknown key becomes "其他畫面（key）"; an empty one "未命名畫面". */
+export function viewLabel(key) {
+  const k = typeof key === "string" ? key.trim() : "";
+  if (!k) return "未命名畫面";
+  const hit = Object.hasOwn(VIEW_LABELS, k) ? k : camel(k);
+  return Object.hasOwn(VIEW_LABELS, hit) ? VIEW_LABELS[hit] : `其他畫面（${k}）`;
+}
 /** Confirmation ids whose title and button labels are CORE text (above), not copy. They have no copy key at all. */
 export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret", "markRefundHandled"]);
 /** CORE_TEXT lookup with {name} placeholders. Throws on an unknown key (a programming error). */

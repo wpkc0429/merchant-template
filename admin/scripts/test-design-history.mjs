@@ -183,6 +183,55 @@ reset(); on(`/requests/${RID}`, { body: detail({ prompt_text: null, guard: null,
   ok("list: status=escalated is accepted and sent; the summary has the reason but no explanation", new URL(calls.at(-1).url, "http://x").searchParams.get("status") === "escalated" && l.requests[0].status === "escalated" && l.requests[0].escalationReason === "locked_change" && !("escalationExplanation" in l.requests[0]));
 }
 
+// ai_notes (v0.12.1): the AI's own notes on the detail read: plain text, line breaks kept, capped at 2000, null when absent or blank; the list has none
+{
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "awaiting_approval", ai_notes: `做了 A\r\n沒做 B（需要確認）\u202e <b>x</b>\u0000${"y".repeat(2500)}` }) }); on("/events", { body: { events: [] } });
+  const n = await data.getDesignRequest(RID);
+  ok("ai_notes: plain text, CRLF -> LF, no bidi or control characters, line break kept, capped at 2000", typeof n.aiNotes === "string" && n.aiNotes.length === 2000 && n.aiNotes.startsWith("做了 A\n沒做 B（需要確認） <b>x</b>y") && !/[\u202e\u0000\r]/.test(n.aiNotes));
+  for (const [label, v] of [["absent", undefined], ["blank", " \n\t "], ["not a string", { a: 1 }], ["null", null]]) {
+    reset(); on(`/requests/${RID}`, { body: detail({ status: "awaiting_approval", ai_notes: v }) }); on("/events", { body: { events: [] } });
+    ok(`ai_notes ${label} -> null`, (await data.getDesignRequest(RID)).aiNotes === null);
+  }
+  reset(); on("/design/requests?", { body: { requests: [summary({ ai_notes: "not in a list" })], page: 1, page_size: 20, total: 1 } });
+  ok("list: a summary has no aiNotes", !("aiNotes" in (await data.listDesignRequests({})).requests[0]));
+  // the review basis is the SAME read as the notes: the notes never enter the basis (the ETag, head and candidate sha), so they cannot affect head_moved
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "awaiting_approval", ai_notes: "n1" }), headers: { ETag: '"9"' } });
+  const rr = await dh.fetchRequestForReview(7, RID);
+  ok("review read: the notes come with the data of the SAME read as the pinned etag; the basis has no notes", dh.normalizeRequest(rr.data).aiNotes === "n1" && rr.basis.etag === '"9"' && !("aiNotes" in rr.basis));
+}
+// diff files[] (v0.12.1): the platform sends real objects; capped at 300; entries without a path dropped
+{
+  const files = Array.from({ length: 320 }, (_, i) => ({ path: `admin/design/f${i}.css`, status: "modified", additions: i, deletions: 1 }));
+  reset(); on(`/requests/${RID}`, { body: detail({ diff_summary: { files_changed: 320, additions: 5, deletions: 6, files: [...files, { status: "x" }, "bare-string"] } }) }); on("/events", { body: { events: [] } });
+  const x = (await data.getDesignRequest(RID)).diff;
+  ok("diff: files[] kept as {path,status,additions,deletions}, at most 300, summary counts from files_changed", x.files.length === 300 && x.filesChanged === 320 && x.files[5].path === "admin/design/f5.css" && x.files[5].additions === 5 && x.files[5].deletions === 1 && x.files[5].status === "modified");
+}
+// safeOrigin (v0.12.1): strict https + dotted DNS name everywhere; loopback http(s) only when the admin itself is served from a loopback host
+{
+  const { safeOrigin } = await imp("lib/versionpreview.js");
+  const prod = { hostname: "admin.example.com", protocol: "https:" };
+  const dev = { hostname: "127.0.0.1", protocol: "http:" };
+  const dev2 = { hostname: "localhost", protocol: "http:" };
+  const dev3 = { hostname: "[::1]", protocol: "http:" };
+  ok("production host: https dotted origin accepted, with a port", safeOrigin("https://p-1.preview.example", prod) === "https://p-1.preview.example" && safeOrigin("https://p-1.preview.example:8443", prod) === "https://p-1.preview.example:8443");
+  ok("no window (tests, default): strict", safeOrigin("https://p.example") === "https://p.example" && safeOrigin("http://127.0.0.1:13002") === "");
+  for (const o of ["http://127.0.0.1:13002", "http://localhost:13002", "http://[::1]:13002", "https://127.0.0.1:13002", "http://127.0.0.1"]) ok(`production host: loopback ${o} refused`, safeOrigin(o, prod) === "" && safeOrigin(o, null) === "");
+  ok("a plain-http dotted origin is refused everywhere", safeOrigin("http://p-1.preview.example", prod) === "" && safeOrigin("http://p-1.preview.example", dev) === "");
+  for (const home of [dev, dev2, dev3]) {
+    ok(`loopback admin ${home.hostname}: the three loopback hosts are accepted (any port)`, safeOrigin("http://127.0.0.1:13002", home) === "http://127.0.0.1:13002" && safeOrigin("http://localhost:13002", home) === "http://localhost:13002" && safeOrigin("http://[::1]:13002", home) === "http://[::1]:13002" && safeOrigin("http://127.0.0.1", home) === "http://127.0.0.1");
+    ok(`loopback admin ${home.hostname}: short loopback spellings are normalised by the URL parser to the canonical origin`, safeOrigin("http://127.1:13002", home) === "http://127.0.0.1:13002" && safeOrigin("http://2130706433:13002", home) === "http://127.0.0.1:13002");
+    ok(`loopback admin ${home.hostname}: https production origins still accepted`, safeOrigin("https://p-1.preview.example", home) === "https://p-1.preview.example");
+    for (const bad of ["http://user:pw@127.0.0.1:13002", "http://user@127.0.0.1", "http://127.0.0.1:13002/path", "http://127.0.0.1:13002/?q=1", "http://127.0.0.1:13002/#h", "http://127.0.0.1:abc", "http://127.0.0.1:99999",
+      "http://localhost.evil.com", "http://localhost.evil.com:13002", "http://127.0.0.1.evil.com", "http://127.0.0.1.evil.com:13002", "http://0.0.0.0:13002", "http://0.0.0.0", "http://127.0.0.2:13002",
+      "http://localhost.:13002", "http://evil.com@127.0.0.1", "http://127.0.0.1@evil.com", "http://[::ffff:127.0.0.1]:13002", "http://[::2]:13002", "ftp://127.0.0.1", "javascript:alert(1)", "//127.0.0.1:13002", "127.0.0.1:13002", "", null, undefined, 5]) {
+      ok(`loopback admin ${home.hostname}: ${String(bad)} refused`, safeOrigin(bad, home) === "");
+    }
+  }
+  for (const home of [{ hostname: "localhost.evil.com", protocol: "http:" }, { hostname: "127.0.0.1.evil.com", protocol: "http:" }, { hostname: "0.0.0.0", protocol: "http:" }, { hostname: "127.0.0.1", protocol: "file:" }, { hostname: "", protocol: "http:" }]) {
+    ok(`admin host "${home.hostname}" (${home.protocol}) is not a loopback home: loopback previews stay refused`, safeOrigin("http://127.0.0.1:13002", home) === "");
+  }
+  ok("the same via a version preview object (normalize)", (await imp("lib/versionpreview.js")).normalize({ status: "ready", origin: "http://127.0.0.1:13002", expires_at: new Date(Date.now() + 1e6).toISOString() }).origin === "");
+}
 // truncation is by code point: an emoji (surrogate pair) at the cut is kept whole or dropped whole, never split
 {
   const emoji = String.fromCodePoint(0x1f600);

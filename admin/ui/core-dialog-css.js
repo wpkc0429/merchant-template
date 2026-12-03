@@ -83,6 +83,11 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
 .dlg-rv__cmp { position: relative; }
 .dlg-rv__over { position: absolute; top: 0; left: 0; width: 100%; }
 .dlg-rv__range { width: 100%; min-height: 44px; margin-top: 8px; accent-color: {prim}; }
+.dlg-rv__shots { display: grid; gap: 8px; align-content: start; min-height: 360px; }
+.dlg-rv__notes { display: grid; gap: 4px; background: {warnbg}; border: 1px solid {err}; border-radius: {rsm}; padding: 8px 12px; }
+.dlg-rv__notes h3 { font-size: 14px; font-weight: 600; }
+.dlg-rv__notes-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; font-size: 14px; line-height: 1.55; }
+.dlg-rv__notes-hint { font-weight: 600; font-size: 14px; }
 .dlg-rv__panel { flex: none; display: grid; gap: 8px; border-top: 1px solid {line}; padding-top: 10px; }
 .dlg-rv__btns.dlg__foot { padding: 0; flex-wrap: wrap; }
 .dlg-ec { display: grid; gap: 12px; min-width: 0; }
@@ -95,6 +100,9 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
   .dlg__foot .btn { flex: 1; }
   .dlg--review { width: 100vw; max-width: 100vw; height: 94dvh; max-height: 94dvh; }
   .dlg--review .dlg__body { padding: 14px 14px 10px; }
+  /* on a phone the facts, the comparison, the notes and the actions are ONE scrolling column (the .dlg-rv box): a pinned action panel with the warning, the notes, the checkbox and the buttons would take ~60% of the screen and squeeze the comparison to a strip */
+  .dlg-rv__main { flex: none; min-height: 0; overflow: visible; padding-right: 0; }
+  .dlg-rv__shots { min-height: 300px; }
   .dlg-rv__stage--side { grid-template-columns: 1fr; }
   .dlg-rv__stage { max-height: 52vh; }
   .btn--sm { min-height: 44px; }

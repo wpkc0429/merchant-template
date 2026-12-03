@@ -50,7 +50,7 @@ export default async function designRequest(root, ctx) {
       : h("div", { "data-testid": "dh-diff" },
         h("p", {}, t("dh.diff.summary", { files: d.filesChanged, add: d.additions, del: d.deletions })),
         files.length ? h("ul", { class: "dh-files" }, files.map((f) => h("li", {}, h("span", { class: "dh-path" }, f.path), h("span", { class: "muted" }, ` +${f.additions} -${f.deletions}`)))) : "",
-        d.files.length > files.length ? h("p", { class: "muted" }, t("dh.diff.more", { n: d.files.length - files.length })) : "");
+        Math.max(d.filesChanged, d.files.length) > files.length ? h("p", { class: "muted", "data-testid": "dh-diff-more" }, t("dh.diff.more", { n: Math.max(d.filesChanged, d.files.length) - files.length })) : "");
     let link = "";
     if (req.previewOrigin) {
       const a = h("a", { href: req.previewOrigin, target: "_blank", rel: "noopener noreferrer", "data-testid": "dh-preview-link" }, t("dh.preview.open"));
@@ -72,6 +72,17 @@ export default async function designRequest(root, ctx) {
     if (!req.promptFlags.length) return "";
     const kinds = req.promptFlags.map((f) => t(`dh.flag.${f}`)).join(t("dh.flag.sep"));
     return h("p", { class: "dh-flags", "data-testid": "dh-flags" }, t("dh.flags.hint", { kinds }));
+  }
+
+  // The AI's own notes on what it did or skipped (platform field ai_notes). DATA: textContent, line breaks kept (CSS .dh-text). While the request waits for approval the card sits
+  // right above the buttons and carries the FIXED hint dh.notes.hint (lib/fixed-text.js: a design cannot reword it). A design can leave this card out, so the core-drawn review
+  // dialog (ui/design-review.js) shows the same notes above its approve button: the approval itself never happens without them on screen.
+  function notes(req) {
+    if (!req.aiNotes) return "";
+    return h("section", { class: "dh-region dh-notes", "aria-labelledby": "dh-notes-h", "data-testid": "dh-notes" },
+      h("h2", { id: "dh-notes-h" }, t("dh.notes.title")),
+      h("p", { class: "dh-text", "data-testid": "dh-notes-text" }, req.aiNotes),
+      req.status === "awaiting_approval" ? h("p", { class: "dh-notes-hint", "data-testid": "dh-notes-hint" }, t("dh.notes.hint")) : "");
   }
 
   // The AI is working or a publish is running: say what is going on (the screen updates by itself; see watch()).
@@ -209,7 +220,9 @@ export default async function designRequest(root, ctx) {
         h("span", { class: "muted" }, `${siteLabel(ctx, req.site)} · ${kindLabel(ctx, req.kind)}`),
         req.status === "previewing" || req.status === "awaiting_approval" ? h("span", { class: "muted" }, req.previewExpiresAt ? t("dh.previewUntil", { time: when(ctx, req.previewExpiresAt) }) : "") : ""),
       progress(req),
+      req.status === "awaiting_approval" ? notes(req) : "",
       actionBar(req),
+      req.status === "awaiting_approval" ? "" : notes(req),
       escalation(req), failure(req),
       h("div", { class: "dh-regions" }, claims(req), record(req)),
       published(req),

@@ -71,7 +71,7 @@ const GARBAGE = (() => { const b = Buffer.from(png(390, 800, () => [1, 2, 3])); 
 let S; // per-scenario state
 const resetState = (o = {}) => {
   S = { role: "owner", preview: "", rev: 5, head: SHA1, status: "awaiting_approval", approveCalls: [], rejectCalls: [], changeCalls: [], revertCalls: [], cancelCalls: [], listCalls: 0, imageCalls: [], approveDelay: 0,
-    headMovedOnce: false, theme: "", cspConnect: "", garbage: false, expireSig: new Set(), expireAll: false, sigSeq: 0, prompt: "make the banner pink <b>bold</b> \u202Edrow", kind: "change", purgeSecond: false, noShots: false, referers: [], detailCalls: 0, ...o };
+    headMovedOnce: false, theme: "", cspConnect: "", garbage: false, expireSig: new Set(), expireAll: false, sigSeq: 0, prompt: "make the banner pink <b>bold</b> \u202Edrow", kind: "change", purgeSecond: false, noShots: false, referers: [], detailCalls: 0, notes: "", previewOrigin: "https://p-1.preview.example", ...o };
 };
 resetState();
 const requestJson = () => ({
@@ -81,7 +81,7 @@ const requestJson = () => ({
   approved_by_name: null, revert_target_tag: S.kind === "revert" ? "design-2026-10-01" : null, published_tag: null,
   diff_summary: { files_changed: 7, additions: 120, deletions: 30, files: ["admin/design/theme.css", "admin/design/tokens.css", "admin/design/copy.js", "admin/design/views/home.js", "a\u202E/b.js", "x/y.css", "x/z.css"].map((p) => ({ path: p, status: "modified", additions: 17, deletions: 4 })) },
   guard: { passed: true, checked_sha: S.head, rule_ids: [], violation_count: 0, guard_version: "0.4.2", checked_at: "2026-11-27T10:00:00Z" },
-  preview_origin: "https://p-1.preview.example", preview_read_only: true, future: "x",
+  preview_origin: S.previewOrigin || null, ai_notes: S.notes || null, preview_read_only: true, future: "x",
 });
 function shotList() {
   const rows = SHOT_ROWS.map(({ n: k, view, vp, h, phase }) => {
@@ -143,6 +143,7 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 404, { error: { code: "not_found", message: "no" } });
   }
+  if (p === "/config.local.js") { res.writeHead(200, { "Content-Type": TYPES[".js"] }); res.end(`window.ADMIN_CONFIG.apiBase = "http://127.0.0.1:${PORT}";`); return; } // only requested when the admin is opened on 127.0.0.1
   if (p === "/site-config.js") { res.writeHead(200, { "Content-Type": TYPES[".js"] }); res.end('window.ADMIN_CONFIG.siteOrigin = "https://www.example.com";'); return; }
   if (p === "/preview-config.js") {
     res.writeHead(200, { "Content-Type": TYPES[".js"] });
@@ -167,7 +168,7 @@ const T = (id) => `[data-testid="${id}"]`;
 const consoleLines = [];
 const cspLines = [];
 
-async function open({ width = 1280, height = 900, unpatched = false, ...state } = {}) {
+async function open({ width = 1280, height = 900, unpatched = false, url = URL0, ...state } = {}) {
   resetState(state);
   const ctx = await (unpatched ? rawBrowser : browser).newContext({ viewport: { width, height } });
   const pg = await ctx.newPage();
@@ -175,8 +176,8 @@ async function open({ width = 1280, height = 900, unpatched = false, ...state } 
   const errors = [];
   pg.on("pageerror", (e) => errors.push(String(e.message)));
   pg.on("console", (m) => consoleLines.push(m.text()));
-  await pg.goto(URL0, { waitUntil: "load" });
-  await pg.waitForSelector(T("go-review"), { state: "attached", timeout: 15000 });
+  await pg.goto(url, { waitUntil: "load" });
+  try { await pg.waitForSelector(T("go-review"), { state: "attached", timeout: 15000 }); } catch (e) { console.error("  page text:", (await pg.evaluate(() => document.body.innerText).catch(() => "?")).slice(0, 300), "| errors:", errors.join(" / ")); throw e; }
   return { ctx, pg, errors };
 }
 const clickReview = async (pg) => { await pg.click(T("go-review")); await pg.waitForSelector("dialog[open] .dlg-rv"); await sleep(450); }; // the bottom sheet animates in for 200 ms
@@ -354,8 +355,8 @@ try {
     await pg.keyboard.press("ArrowRight"); await pg.keyboard.press("ArrowRight");
     check("the slider is keyboard operable", (await range.inputValue()) !== v0, v0);
     await pg.screenshot({ path: join(SHOTS, "desktop-1280-slider.png") });
-    await pg.selectOption(T("confirm-rv-view"), { label: "orders · 店主帳號" }); await waitImages(pg, 2);
-    check("the view can be switched", /orders/.test(await pg.locator(T("confirm-rv-view")).evaluate((s) => s.selectedOptions[0].textContent)));
+    await pg.selectOption(T("confirm-rv-view"), { label: "訂單列表 · 店主帳號" }); await waitImages(pg, 2);
+    check("the view can be switched", /訂單列表/.test(await pg.locator(T("confirm-rv-view")).evaluate((s) => s.selectedOptions[0].textContent)));
     await ctx.close();
   }
 
@@ -368,20 +369,23 @@ try {
     const geo = await pg.evaluate(() => {
       const d = __dq("dialog[open]"), r = (e) => e.getBoundingClientRect();
       const stage = __dq(".dlg-rv__stage"), main = __dq(".dlg-rv__main"), warn = __dq('[data-testid="confirm-warning"]'), yes = __dq('dialog [data-testid="confirm-yes"]');
-      return { dlgW: r(d).width, dlgScrollW: d.scrollWidth, docScrollW: document.documentElement.scrollWidth, vw: innerWidth, vh: innerHeight, stageH: r(stage).height, imgH: stage.scrollHeight, mainScrolls: main.scrollHeight > main.clientHeight,
+      return { dlgW: r(d).width, dlgScrollW: d.scrollWidth, docScrollW: document.documentElement.scrollWidth, vw: innerWidth, vh: innerHeight, stageH: r(stage).height, imgH: stage.scrollHeight, mainScrolls: __dq(".dlg-rv").scrollHeight > __dq(".dlg-rv").clientHeight,
         warnBottom: r(warn).bottom, warnTop: r(warn).top, yesTop: r(yes).top, yesBottom: r(yes).bottom, dlgBottom: r(d).bottom };
     });
     check("no horizontal overflow at 390", geo.dlgScrollW <= geo.dlgW + 1 && geo.docScrollW <= geo.vw + 1, JSON.stringify(geo));
     check("a 6000px screenshot sits in a bounded, scrollable container", geo.imgH > geo.stageH && geo.stageH <= geo.vh * 0.6, JSON.stringify(geo));
     check("the dialog body scrolls", geo.mainScrolls, JSON.stringify(geo));
-    check("the warning is fully visible and the approve button sits BELOW it, inside the screen", geo.warnTop >= 0 && geo.warnBottom <= geo.yesTop && geo.yesBottom <= geo.vh, JSON.stringify(geo));
+    // v0.12.1: on a phone the whole dialog is one scrolling column; scrolled to its end the warning is fully visible and the approve button sits BELOW it, inside the screen
+    const end = await pg.evaluate(() => { const sc = __dq(".dlg-rv"); sc.scrollTop = sc.scrollHeight; const r = (e) => e.getBoundingClientRect(), w = r(__dq('[data-testid="confirm-warning"]')), y = r(__dq('dialog [data-testid="confirm-yes"]')); return { warnTop: w.top, warnBottom: w.bottom, yesTop: y.top, yesBottom: y.bottom, vh: innerHeight }; });
+    check("scrolled to the end, the warning is fully visible and the approve button sits BELOW it, inside the screen", end.warnTop >= 0 && end.warnBottom <= end.yesTop && end.yesBottom <= end.vh, JSON.stringify(end));
+    await pg.evaluate(() => { __dq(".dlg-rv").scrollTop = 0; });
     await pg.screenshot({ path: join(SHOTS, "phone-390-review.png") });
     await pg.locator(T("confirm-rv-phase-before")).click(); await waitImages(pg, 1);
     await pg.locator(T("confirm-rv-mode-slider")).click(); await waitImages(pg, 2);
     await pg.screenshot({ path: join(SHOTS, "phone-390-slider.png") });
     await pg.locator(T("confirm-rv-mode-single")).click();
     await pg.locator(T("confirm-rv-ack")).click();
-    await pg.evaluate(() => { __dq(".dlg-rv__main").scrollTop = 400; });
+    await pg.evaluate(() => { __dq(".dlg-rv").scrollTop = 1e6; });
     await pg.screenshot({ path: join(SHOTS, "phone-390-ack-ticked-scrolled.png") });
     const after = await pg.evaluate(() => { const w = __dq('[data-testid="confirm-warning"]').getBoundingClientRect(), y = __dq('dialog [data-testid="confirm-yes"]').getBoundingClientRect(); return { wb: w.bottom, yt: y.top, vh: innerHeight, yb: y.bottom }; });
     check("scrolling the content never moves the warning under the button", after.wb <= after.yt && after.yb <= after.vh, JSON.stringify(after));
@@ -832,6 +836,57 @@ try {
     await pg.evaluate(() => { const sc = __dq(".dlg-rv"); sc.scrollTop = sc.scrollHeight; });
     await pg.screenshot({ path: join(SHOTS, "phone-" + w + "x" + h + "-review-scrolled.png") });
     await ctx.close();
+  }
+
+  // ── 19. v0.12.1: the AI's notes in the dialog, the comparison layout and label, the loopback preview link ──
+  console.log("AI notes, comparison layout, preview link");
+  {
+    const NOTES = "做了：把橫幅改成粉紅色。\n沒做：<b>商品頁的按鈕</b>（需要你確認）。";
+    for (const [w, h, tag] of [[1280, 900, "1280"], [390, 844, "390"]]) {
+      const { ctx, pg } = await open({ width: w, height: h, notes: NOTES });
+      await clickReview(pg); await waitImages(pg, 1);
+      const t = pg.locator(T("confirm-rv-notes-text"));
+      check(`${tag}: the notes are in the dialog, as text (no element made from them), line break kept`, (await t.textContent()) === NOTES && (await t.evaluate((e) => e.querySelectorAll("*").length)) === 0 && (await t.evaluate((e) => getComputedStyle(e).whiteSpace)) === "pre-wrap");
+      check(`${tag}: heading and the fixed hint`, (await pg.locator(T("confirm-rv-notes")).innerText()).includes("AI 的備註") && (await pg.locator(T("confirm-rv-notes-hint")).textContent()) === "請先看過以上說明，再決定要不要核准");
+      check(`${tag}: the checkbox text mentions the notes`, (await pg.locator("dialog[open] .dlg-rv__ack").innerText()).includes("也讀過 AI 的備註"));
+      const geo = await pg.evaluate(() => {
+        const r = (q) => { const e = __dq(q); return e ? e.getBoundingClientRect() : null; };
+        const stage = __dq("dialog .dlg-rv__shots .dlg-rv__stage");
+        return { notes: r('[data-testid="confirm-rv-notes"]'), yes: r('[data-testid="confirm-yes"]'), shots: r(".dlg-rv__shots"), stageH: stage ? stage.getBoundingClientRect().height : 0, vh: innerHeight };
+      });
+      check(`${tag}: the notes sit above the approve button`, geo.notes && geo.yes && geo.notes.bottom <= geo.yes.top + 1, JSON.stringify(geo));
+      check(`${tag}: the comparison section is not squeezed (section >= 300px, picture area >= 180px)`, geo.shots.height >= 300 && geo.stageH >= 180, JSON.stringify(geo));
+      const sel = await pg.locator(T("confirm-rv-view")).evaluate((s) => [...s.options].map((o) => o.textContent));
+      check(`${tag}: the view list shows readable names, not the raw key`, sel.join("|") === "首頁 · 店主帳號|訂單列表 · 店主帳號", sel.join("|"));
+      await pg.locator(T("confirm-rv-notes")).scrollIntoViewIfNeeded();
+      await pg.screenshot({ path: join(SHOTS, `notes-${tag}-dialog-bottom.png`) });
+      await pg.locator(".dlg-rv__shots").scrollIntoViewIfNeeded();
+      await pg.screenshot({ path: join(SHOTS, `notes-${tag}-dialog-comparison.png`) });
+      await ctx.close();
+    }
+    { // no notes: no card, plain checkbox text
+      const { ctx, pg } = await open({ width: 1280, height: 900 });
+      await clickReview(pg);
+      check("no notes: no notes block, the plain checkbox text", (await pg.locator(T("confirm-rv-notes")).count()) === 0 && (await pg.locator("dialog[open] .dlg-rv__ack").innerText()).includes("我已經看過前後對照和預覽。") && !(await pg.locator("dialog[open] .dlg-rv__ack").innerText()).includes("備註"));
+      await ctx.close();
+    }
+    { // the preview link: a loopback origin is shown ONLY when the admin itself is on a loopback host
+      const loop = "http://127.0.0.1:13002";
+      const a = await open({ width: 1280, height: 900, url: `http://127.0.0.1:${PORT}/`, previewOrigin: loop });
+      await clickReview(a.pg);
+      const link = a.pg.locator(T("confirm-rv-preview"));
+      check("loopback admin: the local preview link is shown, opens in a new tab without opener", (await link.count()) === 1 && (await link.evaluate((a) => a.href)) === loop + "/" && (await link.getAttribute("rel")) === "noopener noreferrer" && (await link.getAttribute("target")) === "_blank");
+      await a.pg.screenshot({ path: join(SHOTS, "preview-link-loopback-1280.png") });
+      await a.ctx.close();
+      const b = await open({ width: 1280, height: 900, previewOrigin: loop });
+      await clickReview(b.pg);
+      check("non-loopback admin host (production-like): the same origin is refused, 'no preview link'", (await b.pg.locator(T("confirm-rv-preview")).count()) === 0 && (await b.pg.locator(".dlg-rv__preview").innerText()).includes("沒有可用的改版預覽網址"));
+      await b.ctx.close();
+      const c = await open({ width: 1280, height: 900, url: `http://127.0.0.1:${PORT}/`, previewOrigin: "http://localhost.evil.com" });
+      await clickReview(c.pg);
+      check("loopback admin: a lookalike host is still refused", (await c.pg.locator(T("confirm-rv-preview")).count()) === 0);
+      await c.ctx.close();
+    }
   }
 
   check("no console line the APP wrote held a signed URL, token or key (the browser's own CSP-violation line is not the app's)", !consoleLines.filter((l) => !/Content Security Policy|Fetch API cannot load|Refused to/.test(l)).some((l) => /_shots|X-Amz|deadbeef|tok-|secret\/key/.test(l)), consoleLines.filter((l) => !/Content Security/.test(l) && /_shots|X-Amz|tok-/.test(l)).join("|").slice(0, 200));
