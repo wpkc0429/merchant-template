@@ -135,7 +135,7 @@ server {
     # (no extra origin). Exactly ONE path and ONE method are proxied: POST /ai-edit/v1/shops/<number>/design-requests (anything else is 404 / 403 here, the orchestrator never sees it).
     # The admin's own bearer token and the Idempotency-Key ARE forwarded (the orchestrator checks the person with the platform); cookies and the Cloudflare Access identity are NOT, and
     # nothing the orchestrator sets (cookies, its own CSP) reaches the browser. The upstream is ADMIN_AI_EDIT_ORIGIN (a variable proxy_pass + resolver, so the admin starts even when
-    # it does not resolve; unset it is a name that never resolves and the page shows "service unavailable"). A body limit of 40k covers the 4000-character request with room.
+    # it does not resolve, and it is http only: a plain internal hop, no TLS settings to get wrong; unset it is a name that never resolves and the page shows "service unavailable"). A body limit of 40k covers the 4000-character request with room.
     # `^~` keeps the dot-file regex above from taking this path. The orchestrator itself must not be reachable from the internet (admin/README.md).
     location ^~ /ai-edit/ {
         limit_except POST { deny all; }
@@ -152,6 +152,10 @@ server {
         proxy_set_header Cf-Access-Authenticated-User-Email "";
         proxy_set_header CF_Authorization "";
         proxy_set_header X-Preview-Token "";
+        # The client address the orchestrator may use for its per-IP limit: always OVERWRITTEN with the peer nginx sees, never $proxy_add_x_forwarded_for, so a client cannot
+        # spoof it with its own X-Forwarded-For / X-Real-IP (the orchestrator trusts X-Real-IP only when AIEDIT_TRUST_PROXY=true and its own peer is this proxy).
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_redirect off;
         proxy_connect_timeout 3s;
         proxy_read_timeout 20s;

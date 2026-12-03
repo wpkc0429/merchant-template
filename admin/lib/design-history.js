@@ -43,7 +43,7 @@ export const knownStatus = (shopID, id) => { const b = basis.get(`${shopID}:${id
 /** Core-internal: forget what was read about one request (after an approve that went stale, after a reject). */
 export const forgetReviewBasis = (shopID, id) => { basis.delete(`${shopID}:${id}`); };
 /** Core-internal: forget everything. lib/session.js calls it on sign-in, sign-out and session clear (user change); tests too. */
-export const clearReviewBasis = () => basis.clear();
+export const clearReviewBasis = () => { basis.clear(); seen.clear(); };
 
 // query validation (before any request)
 const intIn = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
@@ -78,8 +78,11 @@ export async function fetchRequest(shopID, id) {
  * The polling read (v0.12.0): GET with If-None-Match = the ETag of the last read of this request. Resolves to null when the platform answers 304 (nothing changed,
  * no body to parse) and to the RAW body (basis remembered, like fetchRequest) otherwise. Without a remembered ETag it is a plain read.
  */
+// The polling read keeps its OWN ETag / status (`seen`) and never touches the review basis: while the review dialog is open a poll that sees a newer version must not
+// move the pinned basis under it (the approve itself says head_moved when the platform really moved).
+const seen = new Map();
 export async function fetchRequestIfChanged(shopID, id) {
-  const known = basis.get(`${shopID}:${id}`);
+  const known = seen.get(`${shopID}:${id}`) || basis.get(`${shopID}:${id}`);
   let out;
   try {
     out = await apiRaw("GET", `${base(shopID)}/requests/${id}`, undefined, known && known.etag ? { "If-None-Match": known.etag } : undefined);
@@ -88,8 +91,10 @@ export async function fetchRequestIfChanged(shopID, id) {
     throw e;
   }
   const { data, headers } = out;
-  remember(shopID, id, headers && headers.get ? headers.get("ETag") : "", data || {});
-  return data || {};
+  const d = data && typeof data === "object" ? data : {};
+  seen.set(`${shopID}:${id}`, { etag: String((headers && headers.get && headers.get("ETag")) || ""), status: oneOf(d.status, STATUSES, "") });
+  while (seen.size > BASIS_MAX) seen.delete(seen.keys().next().value);
+  return d;
 }
 /** Same read, but also returns the basis THIS read produced ({etag, rev, headSha, candidateSha}), so a review can pin exactly what it displays. */
 export async function fetchRequestForReview(shopID, id) {

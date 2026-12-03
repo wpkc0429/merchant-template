@@ -35,8 +35,15 @@ export const textLength = (raw) => (typeof raw === "string" ? codePoints(cleanTe
 
 // One kept Idempotency-Key per text (the keeper of lib/idempotency-key.js): a press whose outcome is UNKNOWN (network, 5xx) is repeated with the same key, so
 // the intake answers 200 with the first answer instead of creating a second request; a definite answer (created or refused) forgets the key.
-const keeper = intentKeeper();
+let keeper = intentKeeper();
 const sig = (shopID, text) => `${shopID}\n${text}`;
+
+// The draft text of the submit page (v0.12.0): in memory only, for ONE person in ONE shop. lib/session.js calls clearDraft() on sign-in, sign-out, session loss and user change (like
+// clearReviewBasis), so a text one person began never shows for the next person who signs in on the same browser (also the kept Idempotency-Keys go).
+let draft = { shop: 0, user: 0, text: "" };
+export const draftGet = (shop, user) => (draft.shop === shop && draft.user === user && shop && user ? draft.text : "");
+export const draftSet = (shop, user, text) => { draft = shop && user ? { shop, user, text: typeof text === "string" ? text.slice(0, 20000) : "" } : { shop: 0, user: 0, text: "" }; };
+export function clearDraft() { draft = { shop: 0, user: 0, text: "" }; keeper = intentKeeper(); }
 
 /** The request failure reduced to what the core needs. status 0 = the answer never arrived (network, or an error page that is not from the service). */
 export function failure(e) {

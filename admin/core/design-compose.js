@@ -13,7 +13,7 @@ import { can } from "../lib/perm.js";
 import { isReadOnly } from "../lib/preview.js";
 import { coreText } from "../lib/fixed-text.js";
 import * as dh from "../lib/design-history.js";
-import { takeIntakeApi, validateText, textLength, TEXT_MAX, IntakeError } from "../lib/design-intake.js";
+import { takeIntakeApi, validateText, textLength, TEXT_MAX, IntakeError, draftGet, draftSet, clearDraft } from "../lib/design-intake.js";
 import { navigate } from "../lib/router.js";
 import { ActionError } from "./errors.js";
 import { genericError } from "./design-history.js";
@@ -67,8 +67,9 @@ export function submitError(e) {
 }
 
 // The draft survives a page change (a person who opens the history to check something does not lose a long text) but only in memory, only for this shop, and only until a request was created.
-let draft = { shop: 0, text: "" };
-const draftFor = () => (draft.shop === S() ? draft.text : "");
+// It is keyed by shop AND person and cleared with the session (lib/session.js), so another owner of the same shop never sees it.
+const U = () => (session.user ? session.user.id : 0);
+const draftFor = () => draftGet(S(), U());
 
 const readFailure = (e) => genericError(e);
 
@@ -81,7 +82,7 @@ export const controller = (alive, query = {}) => Object.freeze({
   canSubmit: () => can("design.request") && can("design.approve"),
   length: (raw) => textLength(raw),
   draft: draftFor,
-  setDraft: (text) => { draft = { shop: S(), text: typeof text === "string" ? text.slice(0, 20000) : "" }; },
+  setDraft: (text) => draftSet(S(), U(), text),
   /** {enabled, active: {id} | null, from: string | null}. A failure of the state read is an error (the page offers a retry); the list and the `from` read are best effort. */
   load: async () => {
     let state;
@@ -108,7 +109,7 @@ export const controller = (alive, query = {}) => Object.freeze({
     if (!v.ok) throw fail(coreText(`dc.v.${v.code}`, { n: v.length }), "invalid_input", 422);
     try {
       const r = await intake.submit(S(), v.value);
-      draft = { shop: 0, text: "" };
+      clearDraft();
       return { requestId: r.requestId, flags: r.flags };
     } catch (e) { throw submitError(e); }
   },

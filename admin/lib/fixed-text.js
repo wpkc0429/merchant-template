@@ -258,7 +258,7 @@ export const CORE_TEXT = Object.freeze({
   "dc.counter": "{n} / {max}", "dc.counter.aria": "已輸入 {n} 字，上限 {max} 字",
   "dc.examples": "點一下可以先填入範例",
   "dc.ex.1": "讓訂單頁更簡潔", "dc.ex.2": "把主按鈕改成圓角", "dc.ex.3": "首頁數字放大",
-  "dc.privacy": "請不要輸入顧客的姓名、電話、Email 或卡號；系統會自動遮蔽，但仍請避免。",
+  "dc.privacy": "你寫的內容會交給 AI 服務處理。請不要輸入顧客的姓名、電話、Email 或卡號；系統會自動遮蔽，但仍請避免。",
   "dc.submit": "送出給 AI", "dc.submitting": "送出中…",
   "dc.sent": "已送出，AI 開始處理。",
   "dc.loading": "載入中…", "dc.loadFailed": "載入失敗", "dc.retry": "重試",

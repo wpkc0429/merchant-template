@@ -5,7 +5,8 @@
 #   docker run --rm -p 127.0.0.1:3001:80 \
 #     -e ADMIN_IMG_ORIGIN=https://img.example.com \
 #     -e ADMIN_UPLOAD_ORIGIN=https://<account-id>.r2.cloudflarestorage.com \
-#     -e ADMIN_SITE_ORIGIN=https://www.example.com \n#     -e ADMIN_AI_EDIT_ORIGIN=http://ai-edit:8787 merchant-admin     (the last one only for a shop with AI edit)
+#     -e ADMIN_SITE_ORIGIN=https://www.example.com \
+#     -e ADMIN_AI_EDIT_ORIGIN=http://ai-edit:8787 merchant-admin     (the last one only for a shop with AI edit; http only, see deploy/ai-edit-origin.envsh)
 #
 # The CSP in deploy/nginx.conf.template is ON BY DEFAULT and REQUIRED, NOT OPTIONAL (decided 2026-11-25): there is no switch to turn it
 # off, and this image must not be changed to drop it (scripts/check-design.mjs checks both files). The same policy must be served by any

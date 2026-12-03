@@ -117,7 +117,9 @@ const server = createServer(async (req, res) => {
     const a = p.slice("/api/v1".length), m = req.method;
     if (m !== "GET" && a !== "/admin/auth/refresh") S.writes++;
     if (m === "POST" && a === "/admin/auth/refresh") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2), ...(S.preview ? { scope: "preview_ro" } : {}) });
-    if (a === "/admin/me") return json(res, 200, { id: S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3, email: `${S.role}@example.com`, sids: [1], platform_permissions: [] });
+    if (m === "POST" && a === "/admin/auth/login") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2) });
+    if (m === "POST" && a === "/admin/auth/logout") { res.writeHead(204); res.end(); return; }
+    if (a === "/admin/me") return json(res, 200, { id: S.userId || (S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3), email: S.userEmail || `${S.role}@example.com`, sids: [1], platform_permissions: [] });
     if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
     if (a === "/admin/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
@@ -747,6 +749,28 @@ try {
     await o2.pg.waitForSelector(T("dh-claims"), { timeout: 8000 });
     check("a definite refusal then a new press: a NEW key", S.intakeCalls.length === 2 && S.intakeCalls[0].key !== S.intakeCalls[1].key);
     await o2.ctx.close();
+  }
+
+  console.log("compose: the draft does not survive a sign-out, and another owner of the same shop never sees it");
+  {
+    const o = await compose({ width: 1280, height: 900 });
+    await o.pg.locator(textBox).fill("店主 A 寫了一半的內容");
+    await o.pg.locator(T("nav-design")).click(); // away and back: the draft is still there for the same person
+    await o.pg.waitForSelector(T("dh-area"));
+    await o.pg.locator(T("dh-compose")).click();
+    await o.pg.waitForSelector(textBox);
+    check("same person, page changed: the draft is still in the box", (await o.pg.locator(textBox).inputValue()) === "店主 A 寫了一半的內容");
+    await o.pg.locator(T("logout")).click();
+    await o.pg.waitForSelector(T("login-email"));
+    S.userId = 77; S.userEmail = "owner-b@example.com"; // another owner of the same shop
+    await o.pg.locator(T("login-email")).fill("owner-b@example.com");
+    await o.pg.locator(T("login-password")).fill("pw-pw-pw-pw");
+    await o.pg.locator(T("login-submit")).click();
+    await o.pg.waitForSelector(".shell");
+    await o.pg.evaluate(() => { location.hash = "#/design/new"; });
+    await o.pg.waitForSelector(`${textBox}, ${T("compose-active")}`);
+    check("logout -> sign in as ANOTHER owner of the same shop: the box is empty (no draft of the first owner)", (await o.pg.locator(textBox).inputValue()) === "" && !(await o.pg.evaluate(() => __html().includes("寫了一半"))));
+    await o.ctx.close();
   }
 
   console.log("compose: who and when (editor, staff, preview host, AI edit off, request already running)");

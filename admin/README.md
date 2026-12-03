@@ -173,8 +173,9 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 
 店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/shops/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
 
-- **環境變數 `ADMIN_AI_EDIT_ORIGIN`（選填）**：orchestrator 的 origin，例如 `http://ai-edit:8787`（`http(s)://主機[:埠]`，無路徑、無引號或分號；`deploy/require-origins.sh` 會檢查）。沒有開通 AI 改版的商家不用設：未設時指向一個永遠解析不到的名稱，送出頁會顯示「AI 改版服務目前無法使用」，不會有任何資料離開容器。`ADMIN_RESOLVER` 同 `/content.schema.json`（變數 `proxy_pass` + `resolver`，主機名稱在每次請求時才解析，後台不會因為它解析不到而起不來）。
+- **環境變數 `ADMIN_AI_EDIT_ORIGIN`（選填）**：orchestrator 的 origin，例如 `http://ai-edit:8787`（**只接受 `http://主機[:埠]`**：這是內部連線，location 沒有 TLS 名稱與驗證設定，所以 https 在啟動時直接拒絕；無路徑、無引號或分號；`deploy/require-origins.sh` 會檢查）。沒有開通 AI 改版的商家不用設：未設時指向一個永遠解析不到的名稱，送出頁會顯示「AI 改版服務目前無法使用」，不會有任何資料離開容器。`ADMIN_RESOLVER` 同 `/content.schema.json`（變數 `proxy_pass` + `resolver`，主機名稱在每次請求時才解析，後台不會因為它解析不到而起不來）。
 - **只轉一條路徑、一種方法**：`POST /ai-edit/v1/shops/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
+- **用戶端位址**：`X-Forwarded-For` 與 `X-Real-IP` 一律**覆寫**成 nginx 看到的 `$remote_addr`（絕不用 `$proxy_add_x_forwarded_for`），用戶端自帶的同名標頭無法偽造；orchestrator 只有在 `AIEDIT_TRUST_PROXY=true` 且連線來自這個 proxy 時才信任 `X-Real-IP`。自訂 nginx 要保留這兩行。
 - **轉發什麼**：`Authorization`（店主自己的後台 token；orchestrator 拿它向平台確認這個人是店主）與 `Idempotency-Key`。**不**轉發 `Cookie`、Cloudflare Access 的身分標頭；orchestrator 回的 `Set-Cookie`、`Content-Security-Policy` 等不會到瀏覽器。
 - **tunnel**：`/ai-edit/` 不需要新的 ingress 規則（它和靜態檔同一個 hostname，進到這個 nginx 後才轉出去）。orchestrator 本身**不可**直接對外。
 - 自訂 nginx／反向代理的營運者：這個 location 的上述性質都要保留（`tests/nginx-config.test.mjs` 有逐項檢查）。

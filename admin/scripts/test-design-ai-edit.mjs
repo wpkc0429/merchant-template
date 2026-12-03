@@ -56,7 +56,8 @@ for (const k of ["log", "warn", "error", "info", "debug"]) { const o = console[k
 
 const { takeApi, ApiError } = await imp("lib/api.js");
 const net = takeApi();
-const { state: session } = (await imp("lib/session.js")).takeSession();
+const sessionCap = (await imp("lib/session.js")).takeSession();
+const session = sessionCap.state;
 const { setPermissions } = (await imp("lib/perm.js")).takePermissions();
 const { loadDesign } = await imp("lib/design.js");
 const { actions } = await imp("core/actions.js");
@@ -71,7 +72,7 @@ const dh = await imp("lib/design-history.js");
 const { coreText, CORE_TEXT } = await imp("lib/fixed-text.js");
 await loadDesign();
 await signIn(net, "secret-access-token-123");
-session.shopID = 7; session.shopName = "Test Shop";
+session.shopID = 7; session.shopName = "Test Shop"; session.user = { id: 11, email: "owner@example.com" };
 
 const RID = "11111111-2222-4333-8444-555555555555";
 const SHA = "a".repeat(40);
@@ -312,6 +313,29 @@ ok("normalizeCreated keeps only the contract's fields and known flags; a bad id 
   reset(); intakeOn({ status: 201, body: created });
   await c.submit("一半的內容");
   ok("a created request clears the draft", compose.controller(() => true, {}).draft() === "");
+  // keyed by person, and cleared with the session (another owner of the same shop must not see it)
+  const c2 = compose.controller(() => true, {});
+  c2.setDraft("店主 A 寫了一半");
+  session.user = { id: 12, email: "other@example.com" };
+  ok("another person in the SAME shop does not see the draft", compose.controller(() => true, {}).draft() === "");
+  session.user = { id: 11, email: "owner@example.com" };
+  ok("... the first person still does", compose.controller(() => true, {}).draft() === "店主 A 寫了一半");
+  sessionCap.clearSession();
+  session.shopID = 7; session.user = { id: 11, email: "owner@example.com" }; as("owner");
+  ok("sign-out / session loss clears it: even the same person and shop (restored) start empty", compose.controller(() => true, {}).draft() === "");
+  c2.setDraft("again");
+  const keysBefore = (() => { reset(); intakeOn({ throw: true }); return null; })();
+  void keysBefore;
+  sessionCap.clearSession(); session.shopID = 7; session.user = { id: 11, email: "owner@example.com" }; as("owner");
+  ok("the kept Idempotency-Keys go with the session too", await (async () => {
+    reset(); intakeOn({ throw: true });
+    const cc = compose.controller(() => true, {});
+    await rejects(() => cc.submit("same text twice")); const k1 = posts()[0].headers["Idempotency-Key"];
+    sessionCap.clearSession(); session.shopID = 7; session.user = { id: 11, email: "owner@example.com" }; as("owner");
+    reset(); intakeOn({ throw: true });
+    await rejects(() => compose.controller(() => true, {}).submit("same text twice"));
+    return posts()[0].headers["Idempotency-Key"] !== k1;
+  })());
   ok("the draft is not stored anywhere (no sessionStorage / localStorage write)", ![...store.keys()].some((k) => /draft|compose|design/i.test(k)));
 }
 { // load(): state, the running request, and "start from this request"
@@ -434,6 +458,15 @@ ok("normalizeCreated keeps only the contract's fields and known flags; a bad id 
     await timers[0].fn();
     const get = calls.find((c) => c.method === "GET" && c.url.endsWith(`/requests/${RID}`));
     ok("the check is a conditional GET (If-None-Match = the remembered ETag), a 304 costs no second request and calls nobody", get && get.headers["If-None-Match"] === '"5"' && calls.length === 1);
+    // polling never moves the review basis: a newer version seen by a poll while the review dialog is open must not change what the review pinned
+    const before = dh.reviewBasis(7, RID);
+    reset(); on("GET", `/requests/${RID}`, { body: detail({ status: "awaiting_approval", escalation_reason: null, rev: 9, head_sha: "b".repeat(40), candidate_sha: "b".repeat(40) }), headers: { ETag: '"9"' } });
+    on("GET", `/requests/${RID}/events`, { body: { events: [] } });
+    const got = await dh.fetchRequestIfChanged(7, RID);
+    ok("a poll that sees a NEWER version returns it but leaves the review basis exactly as it was (no spurious head_moved)", got && got.rev === 9 && dh.reviewBasis(7, RID).etag === before.etag && dh.reviewBasis(7, RID).headSha === before.headSha && dh.reviewBasis(7, RID).candidateSha === before.candidateSha);
+    reset(); on("GET", `/requests/${RID}`, { status: 304, headers: { ETag: '"9"' } });
+    await dh.fetchRequestIfChanged(7, RID);
+    ok("the next poll sends the ETag the POLL saw (own bookkeeping), not the review's", calls[0].headers["If-None-Match"] === '"9"');
     stop(); stop();
     ok("stop() removes the visibility listener", !listeners.some((l) => l[0] === "visibilitychange"));
     ok("the sealed boot-phase capabilities are not exported by name (intake, confirm)", typeof intake.submit === "undefined" && typeof compose.intake === "undefined");

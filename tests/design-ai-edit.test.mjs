@@ -55,6 +55,20 @@ describe('the same-origin AI edit proxy (nginx.conf.template, deploy/)', () => {
     assert.equal((conf.match(/location [^{]*ai-edit[^{]*\{/g) || []).length, 1, 'exactly one ai-edit location');
     assert.ok(conf.indexOf('location ^~ /ai-edit/') < conf.indexOf('location / {'), 'before the catch-all');
   });
+  test('the client address is OVERWRITTEN with what nginx sees (X-Forwarded-For and X-Real-IP = $remote_addr), never appended, so a client cannot spoof it', () => {
+    assert.ok(b.includes('proxy_set_header X-Forwarded-For $remote_addr;'));
+    assert.ok(b.includes('proxy_set_header X-Real-IP $remote_addr;'));
+    assert.ok(!b.includes('proxy_add_x_forwarded_for'));
+    assert.ok(/AIEDIT_TRUST_PROXY/.test(tpl) && /X-Real-IP/.test(f('admin/README.md')), 'documented');
+  });
+  test('the draft of the submit page is keyed by shop AND person and cleared with the session; the privacy notice says the text goes to an AI service', async () => {
+    assert.ok(f('admin/lib/design-intake.js').includes('export function clearDraft()'));
+    const s = f('admin/lib/session.js');
+    assert.equal(s.split('clearDraft();').length - 1, 2, 'sign-in / session load AND clearSession');
+    assert.ok(f('admin/core/design-compose.js').includes('draftGet(S(), U())'));
+    const { CORE_TEXT } = await import('../admin/lib/fixed-text.js');
+    assert.match(CORE_TEXT['dc.privacy'], /交給 AI 服務處理/);
+  });
   test('NO CSP change: connect-src stays self + the upload origin in every header, and the orchestrator origin is nowhere in a header', () => {
     const csps = [...conf.matchAll(/Content-Security-Policy "([^"]+)"/g)].map((m) => m[1]).filter((c) => c.includes('connect-src'));
     assert.equal(csps.length, 2);
@@ -70,11 +84,10 @@ describe('the same-origin AI edit proxy (nginx.conf.template, deploy/)', () => {
 describe('start-up checks for ADMIN_AI_EDIT_ORIGIN', () => {
   const run = (env) => spawnSync('sh', [path.join(DEPLOY, 'require-origins.sh')], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
   const base = { ADMIN_IMG_ORIGIN: ENV.ADMIN_IMG_ORIGIN, ADMIN_UPLOAD_ORIGIN: ENV.ADMIN_UPLOAD_ORIGIN, ADMIN_SITE_ORIGIN: ENV.ADMIN_SITE_ORIGIN };
-  test('optional, and when set a plain http(s) origin (it is written into nginx.conf)', { skip }, () => {
+  test('optional, and when set a plain http origin (https is refused: no TLS settings in the location; it is written into nginx.conf)', { skip }, () => {
     assert.equal(run(base).status, 0, 'unset is fine');
     assert.equal(run({ ...base, ADMIN_AI_EDIT_ORIGIN: 'http://ai-edit:8787' }).status, 0);
-    assert.equal(run({ ...base, ADMIN_AI_EDIT_ORIGIN: 'https://ai-edit.internal.example.com' }).status, 0);
-    for (const v of ['http://a.b/', 'http://a.b/x', 'ftp://a.b', 'http://a.b; return 200', 'http://a.b"', "http://a.b'", 'http://a.b\nx', 'http://a b', 'a.b:8787', 'http://a.b:80:90', 'http://$x', 'http://a.b{x}']) {
+    for (const v of ['https://ai-edit.internal.example.com', 'http://a.b/', 'http://a.b/x', 'ftp://a.b', 'http://a.b; return 200', 'http://a.b"', "http://a.b'", 'http://a.b\nx', 'http://a b', 'a.b:8787', 'http://a.b:80:90', 'http://$x', 'http://a.b{x}']) {
       const r = run({ ...base, ADMIN_AI_EDIT_ORIGIN: v });
       assert.notEqual(r.status, 0, `accepted ${JSON.stringify(v)}`);
       assert.match(r.stderr, /ADMIN_AI_EDIT_ORIGIN/);
@@ -128,7 +141,8 @@ describe('D36 and the surface', () => {
   test('only core files talk to the intake: lib/design-intake.js is imported by core/design-compose.js alone, the design layer never mentions the proxy path, and api.js exposes aiEdit only through the sealed client', () => {
     const ls = (dir) => readdirSync(path.join(TEMPLATE, dir), { recursive: true }).map((x) => `${dir}/${String(x).replace(/\\/g, '/')}`).filter((x) => /\.(js|css)$/.test(x));
     const users = ['admin/app.js', ...ls('admin/core'), ...ls('admin/lib'), ...ls('admin/ui')].filter((p) => /from "[./]+(?:lib\/)?design-intake\.js"/.test(f(p)));
-    assert.deepEqual(users, ['admin/core/design-compose.js']);
+    assert.deepEqual(users.sort(), ['admin/core/design-compose.js', 'admin/lib/session.js'], 'the page, and the session (it only clears the draft)');
+    assert.ok(!/design-intake\.js"[^\n]*submit|\{[^}]*submit[^}]*\} from "\.\/design-intake/.test(f('admin/lib/session.js')), 'session.js imports only clearDraft');
     for (const p of [...ls('admin/design'), ...ls('admin/design-defaults')]) assert.ok(!/ai-edit|aiEdit|design-requests|Idempotency/.test(f(p)), p);
     const api = f('admin/lib/api.js');
     assert.ok(/const client = Object\.freeze\(\{ api, apiRaw, aiEdit,/.test(api) && !/export (async )?function aiEdit|export const aiEdit/.test(api));
