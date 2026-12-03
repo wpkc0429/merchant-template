@@ -217,7 +217,7 @@ test('storefront CSP: form-action allows the ECPay payment hosts only, no inline
   for (const n of ['Strict-Transport-Security', 'Permissions-Policy', 'Cross-Origin-Opener-Policy']) assert.match(ng, new RegExp(`^\\s+add_header ${n} ".*" always;`, 'm'));
 });
 
-test('storefront CSP guard: a missing, CSP-less or weakened _headers fails check-layers; an inline script fails in the template and warns in a merchant repo', () => {
+test('storefront CSP guard: a missing, CSP-less or weakened _headers fails check-layers; an inline script fails in the template and, since v0.11.1, in a merchant repo too', () => {
   const m = makeMerchant(); const d = m.dir;
   const orig = read(d, 'public/_headers');
   const csp = (mutate) => { write(d, 'public/_headers', mutate(orig)); relock(d); return layers(d); };
@@ -250,11 +250,12 @@ test('storefront CSP guard: a missing, CSP-less or weakened _headers fails check
   assert.equal(r.status, 1); assert.match(r.out, /public\/_headers is missing/);
   git(d, 'checkout', '--', 'public/_headers'); relock(d);
   assert.equal(layers(d).status, 0);
-  // inline script: warning in a merchant repo ...
+  // inline script: an error in a merchant repo (since v0.11.1) ...
   write(d, 'public/index.html', read(d, 'public/index.html').replace('</body>', '<script>window.x = 1;</script></body>'));
   r = layers(d);
-  assert.equal(r.status, 0, r.out); assert.match(r.out, /warning: public\/index\.html has an inline <script>/);
-  // ... an error in the template
+  assert.equal(r.status, 1, r.out); assert.match(r.out, /LAYER CHECK FAILED[\s\S]*public\/index\.html has an inline <script>/);
+  assert.doesNotMatch(r.out, /^warning: public\/index\.html has an inline/m);
+  // ... and still an error in the template
   const tj = JSON.parse(read(d, 'template.json')); tj.isTemplate = true; write(d, 'template.json', JSON.stringify(tj));
   write(d, 'public/config.js', read(d, 'public/config.js').replace(/apiBase: "[^"]*"/, "apiBase: 'REPLACE_WITH_PLATFORM_API_BASE'").replace(/publishableKey: "[^"]*"/, "publishableKey: 'REPLACE_WITH_PUBLISHABLE_KEY'"));
   r = layers(d);
