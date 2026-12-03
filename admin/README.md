@@ -169,6 +169,16 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 4. 圖片上傳：bucket 的 CORS 要加入這個 origin（平台 `docs/media-r2-setup.md` 第 4 步），否則瀏覽器直傳會失敗。
 5. 靜態伺服器**必須**帶上面「必要的 CSP」（`deploy/nginx.conf.template` 已帶，不可移除；上線後用 `curl -sI https://admin.<shop-domain>/ | grep -i content-security-policy` 確認）。店面的 CSP 是 `../public/_headers`（Cloudflare 從 `public/` 讀取）。
 
+### AI 改版的同源代理 `/ai-edit/`（v0.12.0，決策 D36）
+
+店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/shops/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
+
+- **環境變數 `ADMIN_AI_EDIT_ORIGIN`（選填）**：orchestrator 的 origin，例如 `http://ai-edit:8787`（`http(s)://主機[:埠]`，無路徑、無引號或分號；`deploy/require-origins.sh` 會檢查）。沒有開通 AI 改版的商家不用設：未設時指向一個永遠解析不到的名稱，送出頁會顯示「AI 改版服務目前無法使用」，不會有任何資料離開容器。`ADMIN_RESOLVER` 同 `/content.schema.json`（變數 `proxy_pass` + `resolver`，主機名稱在每次請求時才解析，後台不會因為它解析不到而起不來）。
+- **只轉一條路徑、一種方法**：`POST /ai-edit/v1/shops/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
+- **轉發什麼**：`Authorization`（店主自己的後台 token；orchestrator 拿它向平台確認這個人是店主）與 `Idempotency-Key`。**不**轉發 `Cookie`、Cloudflare Access 的身分標頭；orchestrator 回的 `Set-Cookie`、`Content-Security-Policy` 等不會到瀏覽器。
+- **tunnel**：`/ai-edit/` 不需要新的 ingress 規則（它和靜態檔同一個 hostname，進到這個 nginx 後才轉出去）。orchestrator 本身**不可**直接對外。
+- 自訂 nginx／反向代理的營運者：這個 location 的上述性質都要保留（`tests/nginx-config.test.mjs` 有逐項檢查）。
+
 ### 設計模組隔離：import map 與 CSP 雜湊（v0.5.0，決策 D19）
 
 `index.html` 有**唯一一段**行內 `<script type="importmap">`（單行，放在所有 module script 之前）：對 `/design/` 底下的模組，除了 `/design/` 自己以外的任何 import 都導向 `/deny/`（nginx 回 404），所以即使靜態掃描被繞過，設計模組也 import 不到 `lib/`、`core/`、`ui/`。瀏覽器只有在 CSP 的 `script-src` 帶這段文字的 `'sha256-...'` 時才會執行行內 map，否則**靜默忽略**，所以：

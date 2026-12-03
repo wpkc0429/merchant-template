@@ -31,13 +31,15 @@ const basis = new Map();
 function remember(shopID, id, etag, d) {
   const key = `${shopID}:${id}`;
   basis.delete(key);
-  const entry = { etag: String(etag || ""), rev: d.rev, headSha: String(d.head_sha || ""), candidateSha: d.candidate_sha ? String(d.candidate_sha) : "" };
+  const entry = { etag: String(etag || ""), status: oneOf(d.status, STATUSES, ""), rev: d.rev, headSha: String(d.head_sha || ""), candidateSha: d.candidate_sha ? String(d.candidate_sha) : "" };
   basis.set(key, entry);
   while (basis.size > BASIS_MAX) basis.delete(basis.keys().next().value);
   return entry;
 }
 /** Core-internal: what the last read of this request saw. Not exported through ctx. */
 export const reviewBasis = (shopID, id) => basis.get(`${shopID}:${id}`) || null;
+/** Core-internal: the status the last read of this request saw ("" when none): where the polling starts. */
+export const knownStatus = (shopID, id) => { const b = basis.get(`${shopID}:${id}`); return b ? b.status : ""; };
 /** Core-internal: forget what was read about one request (after an approve that went stale, after a reject). */
 export const forgetReviewBasis = (shopID, id) => { basis.delete(`${shopID}:${id}`); };
 /** Core-internal: forget everything. lib/session.js calls it on sign-in, sign-out and session clear (user change); tests too. */
@@ -69,6 +71,23 @@ export const fetchState = (shopID) => api("GET", `${base(shopID)}/state`);
 /** Reads one request and remembers its ETag and shas inside this module. Returns the RAW body (normalize it before it leaves the core). */
 export async function fetchRequest(shopID, id) {
   const { data, headers } = await apiRaw("GET", `${base(shopID)}/requests/${id}`);
+  remember(shopID, id, headers && headers.get ? headers.get("ETag") : "", data || {});
+  return data || {};
+}
+/**
+ * The polling read (v0.12.0): GET with If-None-Match = the ETag of the last read of this request. Resolves to null when the platform answers 304 (nothing changed,
+ * no body to parse) and to the RAW body (basis remembered, like fetchRequest) otherwise. Without a remembered ETag it is a plain read.
+ */
+export async function fetchRequestIfChanged(shopID, id) {
+  const known = basis.get(`${shopID}:${id}`);
+  let out;
+  try {
+    out = await apiRaw("GET", `${base(shopID)}/requests/${id}`, undefined, known && known.etag ? { "If-None-Match": known.etag } : undefined);
+  } catch (e) {
+    if (e && e.status === 304) return null;
+    throw e;
+  }
+  const { data, headers } = out;
   remember(shopID, id, headers && headers.get ? headers.get("ETag") : "", data || {});
   return data || {};
 }

@@ -85,6 +85,11 @@ p, h2, h3, dl, dd, ul, figure, pre { margin: 0; }
 .dlg-rv__range { width: 100%; min-height: 44px; margin-top: 8px; accent-color: {prim}; }
 .dlg-rv__panel { flex: none; display: grid; gap: 8px; border-top: 1px solid {line}; padding-top: 10px; }
 .dlg-rv__btns.dlg__foot { padding: 0; flex-wrap: wrap; }
+.dlg-ec { display: grid; gap: 12px; min-width: 0; }
+.dlg-ec h3 { font-size: 14px; font-weight: 600; }
+.dlg-ec__alert { background: {warnbg}; border: 1px solid {err}; border-radius: {rsm}; padding: 10px 14px; overflow-wrap: anywhere; }
+.dlg-ec__text { white-space: pre-wrap; overflow-wrap: anywhere; background: {band}; border-radius: {rsm}; padding: 10px 12px; max-height: 14em; overflow: auto; }
+.dlg-ec__result { overflow-wrap: anywhere; color: {ink}; }
 @media (max-width: 640px) {
   dialog { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: {rlg} {rlg} 0 0; max-height: 92dvh; }
   .dlg__foot .btn { flex: 1; }

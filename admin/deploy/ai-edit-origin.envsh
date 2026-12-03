@@ -1,0 +1,8 @@
+# Sourced (not executed) by the nginx entrypoint as /docker-entrypoint.d/08-ai-edit-origin.envsh, before the template is rendered.
+# ADMIN_AI_EDIT_ORIGIN = where the nginx location /ai-edit/ sends the owner's AI change requests: the ai-edit orchestrator, e.g. http://ai-edit:8787 (origin only; checked by
+# deploy/require-origins.sh when set). It is OPTIONAL: a merchant without AI edit sets nothing, and the location then points at a host name that can never resolve, so the
+# page that sends requests answers "service unavailable" and nothing leaves the container. The admin never needs this origin in its CSP (the browser only talks to its own origin).
+if [ -z "${ADMIN_AI_EDIT_ORIGIN:-}" ]; then
+  ADMIN_AI_EDIT_ORIGIN="http://ai-edit.invalid"
+fi
+export ADMIN_AI_EDIT_ORIGIN

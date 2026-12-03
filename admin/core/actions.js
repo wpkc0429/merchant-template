@@ -11,6 +11,7 @@ import * as upload from "../lib/upload.js";
 import { t } from "../lib/design.js";
 import { toast } from "../ui/kit.js";
 import { showReview } from "../ui/design-review.js";
+import { showEscalationConfirm } from "../ui/design-confirm.js";
 import { coreText } from "../lib/fixed-text.js";
 import { ApiError } from "../lib/api.js";
 import { intentKeeper } from "../lib/idempotency-key.js";
@@ -368,7 +369,7 @@ async function setMemberActive(userId, active) {
 
 const contentActions = createContentActions({ ask });
 // openDesignReview / requestDesignRevert / cancelDesignRequest (D14): the review dialog is drawn by the core (ui/design-review.js).
-const designActions = createDesignActions({ ask, review: showReview, notify: (m) => toast(m, "ok") });
+const designActions = createDesignActions({ ask, review: showReview, escalate: showEscalationConfirm, notify: (m) => toast(m, "ok") });
 
 // EVERY function in this table is wrapped by readOnlyGuarded(): on a preview host (lib/preview.js) each one throws ActionError
 // reason "read_only" before doing anything. requestVersionPreview is in the table too (no preview from inside a preview).

@@ -131,6 +131,48 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    # The AI edit intake (docs/DECISIONS.md D36): the admin sends the owner's change request to the ai-edit orchestrator through THIS same-origin path, so the CSP connect-src stays 'self'
+    # (no extra origin). Exactly ONE path and ONE method are proxied: POST /ai-edit/v1/shops/<number>/design-requests (anything else is 404 / 403 here, the orchestrator never sees it).
+    # The admin's own bearer token and the Idempotency-Key ARE forwarded (the orchestrator checks the person with the platform); cookies and the Cloudflare Access identity are NOT, and
+    # nothing the orchestrator sets (cookies, its own CSP) reaches the browser. The upstream is ADMIN_AI_EDIT_ORIGIN (a variable proxy_pass + resolver, so the admin starts even when
+    # it does not resolve; unset it is a name that never resolves and the page shows "service unavailable"). A body limit of 40k covers the 4000-character request with room.
+    # `^~` keeps the dot-file regex above from taking this path. The orchestrator itself must not be reachable from the internet (admin/README.md).
+    location ^~ /ai-edit/ {
+        limit_except POST { deny all; }
+        if ($uri !~ "^/ai-edit/v1/shops/[0-9]+/design-requests$") { return 404; }
+        client_max_body_size 40k;
+        resolver ${ADMIN_RESOLVER} valid=30s ipv6=off;
+        set $ai_edit_upstream "${ADMIN_AI_EDIT_ORIGIN}";
+        rewrite ^/ai-edit/(.*)$ /$1 break;
+        proxy_pass $ai_edit_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header Cookie "";
+        proxy_set_header Cf-Access-Jwt-Assertion "";
+        proxy_set_header Cf-Access-Authenticated-User-Email "";
+        proxy_set_header CF_Authorization "";
+        proxy_set_header X-Preview-Token "";
+        proxy_redirect off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 20s;
+        proxy_send_timeout 10s;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Content-Security-Policy;
+        proxy_hide_header Strict-Transport-Security;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Access-Control-Allow-Origin;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        add_header Cache-Control "no-store" always;
+    }
+
     location / {
         try_files $uri /index.html;
     }

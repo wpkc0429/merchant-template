@@ -3,6 +3,9 @@
 // the platform does not verify them) and the PLATFORM record (state, who proposed / approved, times, the approved version, the tag).
 // The buttons follow can(): "review before / after" opens the core-owned review (ctx.actions.openDesignReview; approving and rejecting
 // happen only there), "cancel" and, for a published design, "preview this version" with "change to this version" (design.revert).
+// An escalated request that needs_confirmation gets a "confirm" button for the owner (ctx.actions.openEscalationConfirm: the core-drawn dialog says what confirming does;
+// nothing goes live). While the AI works the screen refreshes itself (ctx.data.watchDesignRequest: gentle polling, asleep in a hidden tab). A rejected, failed, cancelled or
+// handed-back request offers "describe it again" (the core-owned page #/design/new, which starts from the old text).
 // On a read-only preview host (ctx.route.state.readOnly) every action is left out. All dynamic text is data and goes in as text.
 import { versionPreviewSection } from "../parts/version-preview-section.js";
 import { CANCELLABLE, NO_SHOTS_YET, FAILURE_CODES, statusChip, siteLabel, kindLabel, personName, when, shortSha, currentMark, longText, factList } from "../parts/design-history-parts.js";
@@ -16,6 +19,7 @@ export default async function designRequest(root, ctx) {
   const id = ctx.route.params.id;
   const readOnly = ctx.route.state.readOnly === true;
   const area = h("div", { class: "dh-detail", "data-testid": "dh-detail" });
+  let stopWatch = null;
   const back = h("a", { class: "dh-back", href: "#/design", "data-testid": "dh-back" }, t("dh.back"));
   root.append(back, pageHeader(t("dh.detail.title"), { eyebrow: t("dh.eyebrow") }), area);
 
@@ -57,9 +61,23 @@ export default async function designRequest(root, ctx) {
       h("p", { class: "muted" }, t("dh.claims.note")),
       h("h3", {}, t("dh.prompt")),
       req.promptText ? longText(ctx, req.promptText, { max: 280, testid: "dh-prompt-text" }) : h("p", { class: "muted", "data-testid": "dh-prompt-text" }, t("dh.prompt.gone")),
+      flagsHint(req),
       h("h3", {}, t("dh.guard")), guard,
       h("h3", {}, t("dh.diff")), diff,
       h("h3", {}, t("dh.preview")), link);
+  }
+
+  // What the platform replaced in the text before anyone (the AI included) read it: say so, so the owner knows the wording was changed on purpose.
+  function flagsHint(req) {
+    if (!req.promptFlags.length) return "";
+    const kinds = req.promptFlags.map((f) => t(`dh.flag.${f}`)).join(t("dh.flag.sep"));
+    return h("p", { class: "dh-flags", "data-testid": "dh-flags" }, t("dh.flags.hint", { kinds }));
+  }
+
+  // The AI is working or a publish is running: say what is going on (the screen updates by itself; see watch()).
+  function progress(req) {
+    if (!["drafting", "previewing", "approved"].includes(req.status)) return "";
+    return h("p", { class: "dh-progress notice", role: "status", "data-testid": "dh-progress" }, t(`dh.progress.${req.status}`));
   }
 
   function record(req) {
@@ -100,8 +118,27 @@ export default async function designRequest(root, ctx) {
       h("p", { class: "dh-esc-result", "data-testid": "dh-esc-result" }, t("dh.escalated.noChange")),
       h("h3", {}, t(`dh.escalated.${key}.title`)),
       h("p", { "data-testid": "dh-esc-note" }, t(`dh.escalated.${key}.text`)),
-      kind === "needs_confirmation" && !can("design.approve") ? h("p", { class: "muted", "data-testid": "dh-esc-owner" }, t("dh.escalated.confirm.ownerOnly")) : "");
+      kind === "needs_confirmation" && !can("design.approve") ? h("p", { class: "muted", "data-testid": "dh-esc-owner" }, t("dh.escalated.confirm.ownerOnly")) : "",
+      escalationActions(req, kind));
   }
+
+  // needs_confirmation, owner: the confirm button (the core-drawn dialog asks, with a note field). locked_change has nothing to confirm: only "describe it again".
+  function escalationActions(req, kind) {
+    if (readOnly) return "";
+    const bar = h("div", { class: "dh-actions", "data-testid": "dh-esc-actions" });
+    let n = 0;
+    if (kind === "needs_confirmation" && can("design.approve")) {
+      n++;
+      const b = button(t("dh.escalated.confirm.act"), { kind: "primary", "data-testid": "dh-esc-confirm", onClick: (e) => run(e.currentTarget, () => actions.openEscalationConfirm(id), load) });
+      actionButtons.push(b); if (locked) b.disabled = true;
+      bar.append(b);
+    }
+    if (canCompose(req)) { n++; bar.append(h("a", { class: "btn", href: `#/design/new?from=${id}`, "data-testid": "dh-esc-redo" }, t("dh.escalated.redo"))); }
+    return n ? bar : "";
+  }
+
+  // "Describe it again" starts the core-owned page from this request's text. Owner only, admin site only (the first version cannot change the storefront).
+  const canCompose = (req) => req.site === "admin" && can("design.request") && can("design.approve") && !readOnly;
 
   // A failed request: a plain-language reason first; the raw code and detail stay collapsed (they are data for support, not for the owner).
   function failure(req) {
@@ -128,15 +165,17 @@ export default async function designRequest(root, ctx) {
   function actionBar(req) {
     if (readOnly) return h("p", { class: "notice", "data-testid": "dh-readonly" }, t("dh.act.readOnly"));
     const bar = h("div", { class: "dh-actions", "data-testid": "dh-actions" });
-    const add = (b) => { actionButtons.push(b); if (locked) b.disabled = true; bar.append(b); return b; };
+    let shown = 0;
+    const add = (b) => { shown++; actionButtons.push(b); if (locked) b.disabled = true; bar.append(b); return b; };
     if (req.status === "awaiting_approval" && can("design.view")) {
       add(button(t("dh.act.review"), { kind: "primary", "data-testid": "dh-review", onClick: (e) => run(e.currentTarget, () => actions.openDesignReview(id), load) }));
     }
     if (CANCELLABLE.includes(req.status) && can("design.request")) {
       add(button(t("dh.act.cancel"), { kind: "ghost", "data-testid": "dh-cancel", onClick: (e) => run(e.currentTarget, () => actions.cancelDesignRequest(id), load) }));
     }
+    if (["rejected", "failed", "cancelled"].includes(req.status) && canCompose(req)) { shown++; bar.append(h("a", { class: "btn btn--primary", href: `#/design/new?from=${id}`, "data-testid": "dh-redo" }, t("dh.act.redo"))); }
     const hint = req.status === "awaiting_approval" ? (can("design.approve") ? t("dh.act.review.hint") : t("dh.act.viewOnly")) : "";
-    return h("div", {}, actionButtons.length ? bar : "", hint ? h("p", { class: "muted", "data-testid": "dh-act-hint" }, hint) : "",
+    return h("div", {}, shown ? bar : "", hint ? h("p", { class: "muted", "data-testid": "dh-act-hint" }, hint) : "",
       NO_SHOTS_YET.includes(req.status) ? h("p", { class: "muted", "data-testid": "dh-no-shots" }, t("dh.empty.noShots.hint")) : "");
   }
 
@@ -161,6 +200,29 @@ export default async function designRequest(root, ctx) {
       h("h2", { id: "dh-vp-h" }, t("dh.published.title")), req.isCurrent ? h("p", { class: "muted" }, t("dh.published.current")) : "", section);
   }
 
+  // Draws one version of the request (a first read, a re-read after an action, or a change the watch found).
+  function render(req) {
+    actionButtons.length = 0;
+    back.href = `#/design?site=${req.site}`;
+    clear(area).append(
+      h("div", { class: "dh-head", "data-testid": "dh-head" }, statusChip(ctx, req.status, req.escalationReason), req.isCurrent ? currentMark(ctx) : "",
+        h("span", { class: "muted" }, `${siteLabel(ctx, req.site)} · ${kindLabel(ctx, req.kind)}`),
+        req.status === "previewing" || req.status === "awaiting_approval" ? h("span", { class: "muted" }, req.previewExpiresAt ? t("dh.previewUntil", { time: when(ctx, req.previewExpiresAt) }) : "") : ""),
+      progress(req),
+      actionBar(req),
+      escalation(req), failure(req),
+      h("div", { class: "dh-regions" }, claims(req), record(req)),
+      published(req),
+      card(timeline(req)));
+  }
+
+  // The AI works in the background: keep the screen fresh without a reload (the core polls gently, sleeps in a hidden tab, stops by itself when nothing more can change).
+  function watch() {
+    if (stopWatch) { stopWatch(); stopWatch = null; }
+    if (!ctx.alive()) return;
+    try { stopWatch = data.watchDesignRequest(id, { alive: ctx.alive, onChange: (req) => { if (ctx.alive()) render(req); } }); } catch { stopWatch = null; }
+  }
+
   async function load() {
     actionButtons.length = 0;
     clear(area).append(loading());
@@ -171,16 +233,8 @@ export default async function designRequest(root, ctx) {
       return;
     }
     if (!ctx.alive()) return;
-    back.href = `#/design?site=${req.site}`;
-    clear(area).append(
-      h("div", { class: "dh-head", "data-testid": "dh-head" }, statusChip(ctx, req.status, req.escalationReason), req.isCurrent ? currentMark(ctx) : "",
-        h("span", { class: "muted" }, `${siteLabel(ctx, req.site)} · ${kindLabel(ctx, req.kind)}`),
-        req.status === "previewing" || req.status === "awaiting_approval" ? h("span", { class: "muted" }, req.previewExpiresAt ? t("dh.previewUntil", { time: when(ctx, req.previewExpiresAt) }) : "") : ""),
-      actionBar(req),
-      escalation(req), failure(req),
-      h("div", { class: "dh-regions" }, claims(req), record(req)),
-      published(req),
-      card(timeline(req)));
+    render(req);
+    watch();
   }
   await load();
 }

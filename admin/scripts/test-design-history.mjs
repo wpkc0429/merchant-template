@@ -99,8 +99,8 @@ ok("ctx.data exposes exactly the three new functions", ["listDesignRequests", "g
 ok("the three design actions exist (PR2, D14) and nothing else design-related was added", ["openDesignReview", "requestDesignRevert", "cancelDesignRequest"].every((n) => typeof actions[n] === "function") && Object.keys(actions).filter((n) => /design/i.test(n)).length === 3);
 
 // routing groundwork: defined, but not registered and no nav entry
-ok("routes design and designRequest are defined with design.view", DESIGN_HISTORY_ROUTES.map((r) => `${r.id}${r.pattern}${r.perm}`).join() === "design/designdesign.view,designRequest/design/:iddesign.view");
-ok("...and registered since PR3 (D15): in ROUTES, in ROUTE_IDS and one NAV item with design.view, all together", DESIGN_HISTORY_ROUTES.every((r) => ROUTES.some((x) => x.id === r.id && x.pattern === r.pattern) && ROUTE_IDS.includes(r.id) && r.ready === true) && NAV.filter((n) => n.key === "design").length === 1 && NAV.find((n) => n.key === "design").perm.join() === "design.view");
+ok("routes design, designNew (core-drawn, design.request, BEFORE /design/:id) and designRequest are defined", DESIGN_HISTORY_ROUTES.map((r) => `${r.id}${r.pattern}${r.perm}`).join() === "design/designdesign.view,designNew/design/newdesign.request,designRequest/design/:iddesign.view" && DESIGN_HISTORY_ROUTES.find((r) => r.id === "designNew").core === true);
+ok("...and registered since PR3 (D15): in ROUTES, in ROUTE_IDS and one NAV item with design.view, all together", DESIGN_HISTORY_ROUTES.every((r) => ROUTES.some((x) => x.id === r.id && x.pattern === r.pattern) && (r.core === true ? !ROUTE_IDS.includes(r.id) : ROUTE_IDS.includes(r.id)) && r.ready === true) && NAV.filter((n) => n.key === "design").length === 1 && NAV.find((n) => n.key === "design").perm.join() === "design.view");
 ok("every registered route still has a view id the design layer can map", ROUTES.filter((r) => !r.public && !r.core).every((r) => ROUTE_IDS.includes(r.id)) && ROUTES.filter((r) => r.core).every((r) => !ROUTE_IDS.includes(r.id)));
 
 // permission matrix, before any request

@@ -25,6 +25,15 @@
 .dh-region--claims { border-style: dashed; border-color: var(--warn); }
 .dh-region--record { border-color: var(--ok); }
 .dh-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dh-compose:empty { display: none; }
+.dh-compose { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.dh-compose p { margin: 0; overflow-wrap: anywhere; }
+.dh-compose__btn { min-height: 48px; }
+.dh-progress { margin: 0; max-width: 40em; overflow-wrap: anywhere; }
+.dh-flags { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.dh-actions .btn { min-height: 48px; }
+.dh-actions { max-width: 40em; }
+@media (max-width: 640px) { .dh-actions .btn, .dh-compose__btn { flex: 1 1 100%; } }
 .dh-escalation { max-width: 40em; }
 .dh-esc-result { font-weight: 600; }
 .dh-tech summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }

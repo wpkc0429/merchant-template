@@ -7,6 +7,7 @@
 import { session } from "../lib/session.js";
 import { ApiError } from "../lib/api.js";
 import * as dh from "../lib/design-history.js";
+import { startWatch } from "../lib/design-poll.js";
 import { takeCoreUi } from "../ui/kit.js";
 
 const { allowPreviewLinkOrigin } = takeCoreUi(); // boot phase only (lib/boot.js, D19)
@@ -70,6 +71,43 @@ export async function getDesignRequest(id) {
     allowPreviewLinkOrigin(request.previewOrigin || "");
     return request;
   } catch (e) { throw toActionError(e); }
+}
+
+// The real clock, timers and tab visibility for lib/design-poll.js (captured here, in the boot phase: nothing the design layer sets later changes them).
+const POLL_ENV = Object.freeze({
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (id) => clearTimeout(id),
+  now: () => Date.now(),
+  hidden: () => document.visibilityState === "hidden",
+  onVisible: (fn) => { const f = () => fn(); document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); },
+});
+
+/**
+ * ctx.data.watchDesignRequest(id, {onChange, alive?}) -> stop(). Needs design.view. Keeps ONE request's screen fresh while the AI works (lib/design-poll.js: 10 s while drafting or
+ * previewing, 30 s while waiting for a person, nothing for a finished request, asleep while the tab is hidden, backs off after failures). `onChange(request)` receives the request
+ * in the same shape as getDesignRequest (a new object each time something changed; an unchanged request costs one conditional GET and calls nothing). `alive` is the screen's
+ * ctx.alive: the watch ends by itself when it turns false. Call the returned function to stop earlier. It sends only GETs, so it also works on a preview host.
+ */
+export function watchDesignRequest(id, opts) {
+  need("design.view");
+  requireId(id);
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (typeof o.onChange !== "function") throw invalid({});
+  const shopID = S();
+  const onChange = (r) => o.onChange(r);
+  const alive = typeof o.alive === "function" ? () => o.alive() : () => true;
+  const check = async () => {
+    const d = await dh.fetchRequestIfChanged(shopID, id);
+    if (d === null) return { changed: false };
+    const ev = await dh.fetchEvents(shopID, id);
+    const request = dh.normalizeRequest(d, ev && ev.events);
+    allowPreviewLinkOrigin(request.previewOrigin || "");
+    return { changed: true, request };
+  };
+  // Start from the status the screen already has: the first check is one poll interval away, so the status is read once, cheaply, from the basis of the last read.
+  const known = dh.knownStatus(shopID, id);
+  const stop = startWatch({ status: known || "drafting", check: async () => { try { return await check(); } catch (e) { throw e && e.status ? e : toActionError(e); } }, onChange, alive, env: POLL_ENV });
+  return () => { stop(); };
 }
 
 /** ctx.data.getDesignState({site?}) -> {sites: [{site, current: {requestId, tag, coreVersion}, untracked, pendingApproval, ...}], pendingApproval, designEnabled}. Needs design.view. */

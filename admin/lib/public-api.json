@@ -41,6 +41,7 @@
     "moveCategory",
     "moveImage",
     "openDesignReview",
+    "openEscalationConfirm",
     "previewContentDocument",
     "publishContentDocument",
     "registerContentSchema",
@@ -115,7 +116,8 @@
     "productCount",
     "productReport",
     "salesReport",
-    "unshippedPaidCount"
+    "unshippedPaidCount",
+    "watchDesignRequest"
   ],
   "ctx.enums": [
     "ADJUST_MAX",

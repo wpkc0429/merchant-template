@@ -1,6 +1,7 @@
 // Design history (route id design, /design, needs design.view): every AI design change of the shop, newest first.
 // A table on desktop and stacked cards on phones (the same dataTable markup), a site tab (storefront | admin), a status filter and paging
-// in the URL, a "currently in use" marker per row and the state line (current design, untracked changes). Open a row for the detail.
+// in the URL, a "currently in use" marker per row and the state line (current design, untracked changes). Open a row for the detail. The owner (design.request and design.approve) also gets "describe the change you want", a link to the core-owned submit page #/design/new;
+// anyone else is told only the owner can ask; nothing is offered on a read-only preview host or when AI edit is not switched on for the shop.
 // Everything shown is data from ctx.data.listDesignRequests / getDesignState; the three different empty states are distinct on purpose.
 import { STATUSES, statusChip, kindLabel, personName, when, currentMark } from "../parts/design-history-parts.js";
 
@@ -8,7 +9,7 @@ const PAGE_SIZE = 20;
 
 export default async function designHistory(root, ctx) {
   const { h, clear, pageHeader, loading, errorState, emptyState, segmented, select, dataTable, pager, badge } = ctx.ui;
-  const { t, data } = ctx;
+  const { t, data, can } = ctx;
   const query = ctx.route.query;
   const site = query.site === "admin" ? "admin" : "storefront";
   const status = STATUSES.includes(query.status) ? query.status : "";
@@ -25,8 +26,10 @@ export default async function designHistory(root, ctx) {
     { "aria-label": t("dh.filter.aria"), "data-testid": "dh-status", onchange: (e) => ctx.navigate(path({ status: e.currentTarget.value, page: 1 })) });
   const area = h("div", { class: "list-area dh-area", "data-testid": "dh-area" });
   const stateLine = h("div", { "data-testid": "dh-state" });
+  const composeBox = h("div", { class: "dh-compose", "data-testid": "dh-compose-box" });
   root.append(
     pageHeader(t("dh.title"), { eyebrow: t("dh.eyebrow") }),
+    composeBox,
     h("div", { class: "dh-tools" },
       segmented([
         { label: t("dh.site.storefront"), href: `#${path({ site: "storefront", page: 1 })}`, on: site === "storefront", testid: "dh-site-storefront" },
@@ -35,7 +38,15 @@ export default async function designHistory(root, ctx) {
       filter),
     stateLine, area);
 
+  function drawCompose(state) {
+    clear(composeBox);
+    if (ctx.route.state.readOnly === true || (state && state.designEnabled === false)) return;
+    if (can("design.request") && can("design.approve")) composeBox.append(h("a", { class: "btn btn--primary dh-compose__btn", href: "#/design/new", "data-testid": "dh-compose" }, t("dh.compose")));
+    else composeBox.append(h("p", { class: "muted", "data-testid": "dh-compose-owner" }, t("dh.compose.ownerOnly")));
+  }
+
   function drawState(state) {
+    drawCompose(state);
     clear(stateLine);
     const s = state && state.sites.find((x) => x.site === site);
     if (!s) return;

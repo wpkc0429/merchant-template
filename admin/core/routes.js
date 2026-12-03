@@ -46,6 +46,9 @@ const BASE_ROUTES = [
 // (tests/design-history-read-layer.test.mjs and tests/design-history-screens.test.mjs fail if only part of that is true).
 export const DESIGN_HISTORY_ROUTES = [
   { id: "design", pattern: "/design", perm: ["design.view"], nav: "design", ready: true },
+  // The submit page of the AI edit (v0.12.0, D36): drawn by the CORE (ui/design-compose.js), like the profile and the settings: no ROUTE_IDS entry, no design view. It must stay
+  // BEFORE "/design/:id" (first match wins), and only the shop owner (design.request) reaches it; the controller also checks design.approve before anything is sent.
+  { id: "designNew", pattern: "/design/new", perm: ["design.request"], nav: "design", core: true, ready: true },
   { id: "designRequest", pattern: "/design/:id", perm: ["design.view"], nav: "design", ready: true },
 ];
 export const DESIGN_HISTORY_READY = DESIGN_HISTORY_ROUTES.every((r) => r.ready);
