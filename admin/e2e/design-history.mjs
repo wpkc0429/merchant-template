@@ -51,7 +51,7 @@ const PNGS = [png(390, 500, (x, y) => (y < 90 ? [70, 70, 80] : [250, 250, 248]))
 
 // ── fake platform ──
 const uid = (n) => `${String(n).padStart(8, "0")}-1111-4222-8333-${String(n).padStart(12, "0")}`;
-const RID = uid(1), CUR = uid(2), PUB = uid(3), DRAFT = uid(4), REJ = uid(5), FAIL = uid(6), ADM1 = uid(7), ADM2 = uid(8), NEWREV = uid(900);
+const RID = uid(1), CUR = uid(2), PUB = uid(3), DRAFT = uid(4), REJ = uid(5), FAIL = uid(6), ADM1 = uid(7), ADM2 = uid(8), ESC1 = uid(9), ESC2 = uid(10), NEWREV = uid(900);
 const SHA1 = "a1".repeat(20);
 const PERMS = { owner: ["design.view", "design.request", "design.approve", "design.revert"], editor: ["design.view"], staff: ["order.view"] };
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
@@ -79,6 +79,11 @@ const resetState = (o = {}) => {
   for (let i = 0; i < 19; i++) put(mk(uid(100 + i), { status: "cancelled", created_at: `2026-11-${String(10 + (i % 9)).padStart(2, "0")}T07:00:00Z`, prompt_excerpt: `filler ${i}` }));
   put(mk(ADM1, { site: "admin", status: "published", is_current: true, published_tag: "design-admin-1", created_at: "2026-11-24T07:00:00Z", prompt_excerpt: "admin theme" }));
   put(mk(ADM2, { site: "admin", status: "awaiting_approval", candidate_sha: SHA1, created_at: "2026-11-27T07:00:00Z", prompt_excerpt: "admin pending" }));
+  // v0.11.2: opt-in fixtures (the default list stays 25 requests): two escalated requests, one of each reason
+  if (o.escalated) {
+    put(mk(ESC1, { status: "escalated", escalation_reason: "needs_confirmation", escalation_explanation: "我想把品牌色改成綠色，但品牌色是在「設定」裡決定的。\n<b>不是 HTML</b> <script>window.__xss=1</script>", created_at: "2026-11-27T11:00:00Z", prompt_excerpt: "brand colour" }));
+    put(mk(ESC2, { status: "escalated", escalation_reason: "locked_change", escalation_explanation: "這需要修改鎖定的核心檔案。", created_at: "2026-11-27T12:00:00Z", prompt_excerpt: "change checkout" }));
+  }
   S = { role: "owner", preview: "", reqs, approveCalls: [], rejectCalls: [], changeCalls: [], revertCalls: [], cancelCalls: [], writes: 0, listCalls: 0, stateFail: false,
     storage503: false, listError: false, empty: false, untracked: 2, ...o };
 };
@@ -516,6 +521,43 @@ try {
     await settle(o.pg);
     check("enabled and no history: the usual 'no history yet' text", (await o.pg.locator(T("dh-area")).innerText()).includes("還沒有任何 AI 改版紀錄"));
     await o.ctx.close();
+  }
+
+  // ── 10b2. escalated status (v0.11.2): read-only explanation card, no buttons, not shown as a failure ──
+  console.log("escalated: list chip, filter, explanation card");
+  {
+    let o2 = await open(`/design/${ESC1}`, { escalated: true });
+    await o2.pg.waitForSelector(T("dh-escalation"));
+    const card = await o2.pg.locator(T("dh-escalation")).innerText();
+    check("escalated needs_confirmation: the AI explanation is shown in full as text", card.includes("AI 的說明") && card.includes("品牌色是在「設定」裡決定") && card.includes("<b>不是 HTML</b>") && card.includes("<script>"));
+    check("escalated: the fixed sentence 'no change to your site' is shown", (await o2.pg.locator(T("dh-esc-result")).innerText()).includes("你的網站沒有任何改動"));
+    check("escalated: the AI text is not parsed as HTML (no element, no script ran)", (await o2.pg.locator(`${T("dh-esc-text")} b, ${T("dh-esc-text")} script`).count()) === 0 && (await o2.pg.evaluate(() => window.__xss)) === undefined);
+    check("escalated: no action button at all (no review, no cancel, no confirm)", (await o2.pg.locator(`${T("dh-actions")} button`).count()) === 0 && (await o2.pg.locator(T("dh-escalation")).locator("button").count()) === 0);
+    check("escalated: the chip says 等你確認 and the failure card is absent", (await o2.pg.locator(T("dh-head")).innerText()).includes("等你確認") && (await o2.pg.locator(T("dh-failure")).count()) === 0 && !(await o2.pg.locator(T("dh-head")).innerText()).includes("失敗"));
+    await shot(o2.pg, "escalated-confirm-1280");
+    await o2.ctx.close();
+    o2 = await open(`/design/${ESC1}`, { escalated: true, role: "editor", width: 390, height: 800 });
+    await o2.pg.waitForSelector(T("dh-escalation"));
+    check("escalated, editor on a phone: owner-only hint, no horizontal scroll", (await o2.pg.locator(T("dh-esc-owner")).count()) === 1 && (await o2.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)));
+    await shot(o2.pg, "escalated-editor-390");
+    await o2.ctx.close();
+    o2 = await open(`/design/${ESC2}`, { escalated: true });
+    await o2.pg.waitForSelector(T("dh-escalation"));
+    const lc = await o2.pg.locator(T("dh-escalation")).innerText();
+    check("escalated locked_change: engineer wording, no confirm wording, no button", lc.includes("需要工程人員處理") && !lc.includes("確認") && (await o2.pg.locator(T("dh-escalation")).locator("button").count()) === 0);
+    await o2.ctx.close();
+    o2 = await open("/design", { escalated: true });
+    await settle(o2.pg);
+    check("list: escalated rows show their own chip, not 失敗", (await o2.pg.locator(`${T("dh-row")}[data-status="escalated"]`).count()) === 2 && (await o2.pg.locator(`${T("dh-row")}[data-status="escalated"]`).first().innerText()).includes("需要工程人員"));
+    await o2.pg.locator(T("dh-status")).selectOption("escalated");
+    await settle(o2.pg);
+    check("list: the status filter accepts escalated and shows only those", /status=escalated/.test(await o2.pg.evaluate(() => location.hash)) && (await o2.pg.locator(T("dh-row")).count()) === 2);
+    await o2.ctx.close();
+    o2 = await open(`/design/${FAIL}`);
+    await o2.pg.waitForSelector(T("dh-failure"));
+    const ft = await o2.pg.locator(T("dh-failure-text")).innerText();
+    check("failed: plain-language reason, raw code and detail collapsed", ft.includes("沒有通過安全檢查") && !ft.includes("guard_failed") && (await o2.pg.locator(`${T("dh-failure-tech")}[open]`).count()) === 0 && (await o2.pg.locator(T("dh-failure-tech")).innerText()).includes("技術細節"));
+    await o2.ctx.close();
   }
 
   // ── 10c. out-of-range page and rapid next-page clicks ──

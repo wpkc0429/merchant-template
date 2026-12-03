@@ -46,7 +46,7 @@ export default async function designHistory(root, ctx) {
 
   const columns = () => [
     { label: t("dh.col.status"), primary: true, render: (r) => h("div", { class: "dh-main" },
-      h("div", { class: "dh-chips" }, statusChip(ctx, r.status), r.kind === "revert" ? badge(kindLabel(ctx, r.kind)) : "", r.isCurrent ? currentMark(ctx) : ""),
+      h("div", { class: "dh-chips" }, statusChip(ctx, r.status, r.escalationReason), r.kind === "revert" ? badge(kindLabel(ctx, r.kind)) : "", r.isCurrent ? currentMark(ctx) : ""),
       h("p", { class: "dh-prompt", "data-testid": "dh-prompt" }, r.promptExcerpt || (r.kind === "revert" && r.revertTargetTag ? t("dh.restores", { tag: r.revertTargetTag }) : t("dh.noPrompt"))),
       r.publishedTag ? h("p", { class: "muted dh-tag" }, r.publishedTag) : "",
       r.failureCode ? h("p", { class: "muted dh-tag" }, t("vp.failed.code", { code: r.failureCode })) : "") },
