@@ -101,7 +101,9 @@ const BREAKS_AND_TABS = cls([[9, 10], [13, 13], [0x2028, 0x2029]]);
 export function cleanText(v, max, multiline = false) {
   if (typeof v !== "string") return "";
   const s = v.split(cc(13) + cc(10)).join(cc(10)).replace(BREAKS, cc(10));
-  const out = (multiline ? s : s.replace(BREAKS_AND_TABS, " ")).replace(UNSAFE, "").slice(0, max);
+  const clean = (multiline ? s : s.replace(BREAKS_AND_TABS, " ")).replace(UNSAFE, "");
+  // truncate by code point, never in the middle of a surrogate pair
+  const out = clean.length > max ? Array.from(clean).slice(0, max).join("") : clean;
   return BLANK.test(out) ? "" : out;
 }
 const str = (v, max) => cleanText(v, max);

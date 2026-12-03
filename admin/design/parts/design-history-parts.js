@@ -12,7 +12,7 @@ export const ESCALATION_REASONS = ["locked_change", "needs_confirmation"];
 export const statusLabel = (ctx, status, reason) => (status === "escalated" && ESCALATION_REASONS.includes(reason) ? ctx.t(`dh.escalated.chip.${reason}`)
   : STATUSES.includes(status) ? ctx.t(`dh.status.${status}`) : "—");
 export const statusChip = (ctx, status, reason) => ctx.ui.badge(statusLabel(ctx, status, reason), STATUS_KIND[status] || "");
-export const FAILURE_CODES = ["guard_failed", "approval_expired", "service_lost", "budget_exceeded", "screenshot_upload_failed"];
+export const FAILURE_CODES = ["guard_failed", "approval_expired", "approval_timeout", "service_lost", "budget_exceeded", "screenshot_upload_failed"];
 export const siteLabel = (ctx, site) => ctx.t(site === "admin" ? "dh.site.admin" : "dh.site.storefront");
 export const kindLabel = (ctx, kind) => ctx.t(kind === "revert" ? "dh.kind.revert" : "dh.kind.change");
 export const personName = (ctx, name) => name || ctx.t("dh.unknownPerson");

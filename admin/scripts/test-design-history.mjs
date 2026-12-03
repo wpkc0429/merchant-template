@@ -183,6 +183,13 @@ reset(); on(`/requests/${RID}`, { body: detail({ prompt_text: null, guard: null,
   ok("list: status=escalated is accepted and sent; the summary has the reason but no explanation", new URL(calls.at(-1).url, "http://x").searchParams.get("status") === "escalated" && l.requests[0].status === "escalated" && l.requests[0].escalationReason === "locked_change" && !("escalationExplanation" in l.requests[0]));
 }
 
+// truncation is by code point: an emoji (surrogate pair) at the cut is kept whole or dropped whole, never split
+{
+  const emoji = String.fromCodePoint(0x1f600);
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "escalated", escalation_reason: "locked_change", escalation_explanation: "a".repeat(1999) + emoji + "tail" }) }); on("/events", { body: { events: [] } });
+  const t2 = (await data.getDesignRequest(RID)).escalationExplanation;
+  ok("explanation cap is code-point aware: no lone surrogate, at most 2000 code points", Array.from(t2).length === 2000 && t2.endsWith(emoji) && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t2));
+}
 // state
 reset(); on("/design/state", { body: { sites: [
   { site: "storefront", untracked_changes: 2, current_request_id: RID, current_tag: "design-2026-11-25-1", current_sha: SHA, core_version: "0.4.2", design_floor_version: "0.3.0", last_seen_main_sha: SHA2, updated_at: "2026-11-25T10:00:00Z", pending_approval_count: 1, junk: 1 },

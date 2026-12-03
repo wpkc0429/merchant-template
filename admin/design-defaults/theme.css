@@ -27,7 +27,11 @@
 .dh-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dh-escalation { max-width: 40em; }
 .dh-esc-result { font-weight: 600; }
-.dh-tech summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.dh-tech summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }
+.dh-tech summary::-webkit-details-marker { display: none; }
+.dh-tech summary::before { content: ""; width: 0; height: 0; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent currentColor; flex: none; }
+.dh-tech[open] summary::before { border-width: 8px 5px 0 5px; border-color: currentColor transparent transparent transparent; }
+.dh-region.dh-escalation h3 { margin: 8px 0 0; font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--ink); }
 .dh-long { display: grid; gap: 6px; justify-items: start; }
 .dh-files { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .dh-files li, .dh-path { overflow-wrap: anywhere; font-family: var(--f-mono); font-size: 12.5px; }

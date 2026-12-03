@@ -21,7 +21,7 @@ export const CORE_TEXT = Object.freeze({
   "rv.site.storefront": "店面", "rv.site.admin": "後台",
   "rv.kind.change": "改版", "rv.kind.revert": "還原",
   "rv.status.drafting": "修改中", "rv.status.previewing": "預覽中", "rv.status.awaiting_approval": "等待核准", "rv.status.approved": "已核准",
-  "rv.status.published": "已發佈", "rv.status.rejected": "已拒絕", "rv.status.failed": "失敗", "rv.status.cancelled": "已取消", "rv.status.reverted": "已被還原", "rv.status.escalated": "需要確認",
+  "rv.status.published": "已發佈", "rv.status.rejected": "已拒絕", "rv.status.failed": "失敗", "rv.status.cancelled": "已取消", "rv.status.reverted": "已被還原", "rv.status.escalated": "需要人工處理",
   "rv.version": "版本 {sha}（{n} 個檔案）",
   "rv.noSha": "（沒有可核准的版本）",
   "rv.claims": "服務聲稱的內容（平台未驗證）",
