@@ -166,6 +166,30 @@ for (const o of ["https://p.example/path", "http://p.example", "https://localhos
 reset(); on(`/requests/${RID}`, { body: detail({ prompt_text: null, guard: null, preview_origin: null, status: "bogus", site: "x" }) }); on("/events", { body: { events: new Array(150).fill(ev()) } });
 { const x = await data.getDesignRequest(RID); ok("detail: null prompt after retention, null guard, unknown status/site fall back, events capped at 100", x.promptText === null && x.guard === null && x.previewOrigin === "" && x.status === "failed" && x.site === "storefront" && x.events.length === 100); }
 
+// escalated (v0.11.2): the tenth status is kept (not turned into "failed"), with its reason and the AI's explanation as plain text
+{
+  const long = "x".repeat(2500);
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "escalated", escalation_reason: "needs_confirmation", escalation_explanation: `第一行\r\n<b>second</b>\u202e ${long}`, failure_code: null }) }); on("/events", { body: { events: [] } });
+  const x = await data.getDesignRequest(RID);
+  ok("escalated: status kept, reason kept, explanation is plain text without control or bidi characters, capped at 2000", x.status === "escalated" && x.escalationReason === "needs_confirmation" && typeof x.escalationExplanation === "string" && x.escalationExplanation.length === 2000 && x.escalationExplanation.startsWith("第一行\n<b>second</b> ") && !x.escalationExplanation.includes("\r") && !x.escalationExplanation.includes("\u202e"));
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "escalated", escalation_reason: "bogus", escalation_explanation: "  " }) }); on("/events", { body: { events: [] } });
+  const y = await data.getDesignRequest(RID);
+  ok("escalated: an unknown reason and a blank explanation become null (generic wording)", y.status === "escalated" && y.escalationReason === null && y.escalationExplanation === null);
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "published", escalation_reason: "locked_change", escalation_explanation: "leak?" }) }); on("/events", { body: { events: [] } });
+  const z = await data.getDesignRequest(RID);
+  ok("a non-escalated request never carries escalation fields", z.escalationReason === null && z.escalationExplanation === null);
+  reset(); on("/design/requests?", { body: { requests: [summary({ status: "escalated", escalation_reason: "locked_change", escalation_explanation: "not in a list" })], page: 1, page_size: 20, total: 1 } });
+  const l = await data.listDesignRequests({ status: "escalated" });
+  ok("list: status=escalated is accepted and sent; the summary has the reason but no explanation", new URL(calls.at(-1).url, "http://x").searchParams.get("status") === "escalated" && l.requests[0].status === "escalated" && l.requests[0].escalationReason === "locked_change" && !("escalationExplanation" in l.requests[0]));
+}
+
+// truncation is by code point: an emoji (surrogate pair) at the cut is kept whole or dropped whole, never split
+{
+  const emoji = String.fromCodePoint(0x1f600);
+  reset(); on(`/requests/${RID}`, { body: detail({ status: "escalated", escalation_reason: "locked_change", escalation_explanation: "a".repeat(1999) + emoji + "tail" }) }); on("/events", { body: { events: [] } });
+  const t2 = (await data.getDesignRequest(RID)).escalationExplanation;
+  ok("explanation cap is code-point aware: no lone surrogate, at most 2000 code points", Array.from(t2).length === 2000 && t2.endsWith(emoji) && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t2));
+}
 // state
 reset(); on("/design/state", { body: { sites: [
   { site: "storefront", untracked_changes: 2, current_request_id: RID, current_tag: "design-2026-11-25-1", current_sha: SHA, core_version: "0.4.2", design_floor_version: "0.3.0", last_seen_main_sha: SHA2, updated_at: "2026-11-25T10:00:00Z", pending_approval_count: 1, junk: 1 },

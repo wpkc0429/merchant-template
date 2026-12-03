@@ -14,7 +14,10 @@ import { isId, safeOrigin } from "./versionpreview.js";
 export { isId };
 export const SITES = ["storefront", "admin"];
 export const KINDS = ["change", "revert"];
-export const STATUSES = ["drafting", "previewing", "awaiting_approval", "approved", "published", "rejected", "failed", "cancelled", "reverted"];
+export const STATUSES = ["drafting", "previewing", "awaiting_approval", "approved", "published", "rejected", "failed", "cancelled", "reverted", "escalated"];
+// Why the AI handed a request back (status escalated): locked_change = needs a locked core change (an engineer); needs_confirmation = the AI wants the owner to confirm first.
+export const ESCALATION_REASONS = ["locked_change", "needs_confirmation"];
+export const ESCALATION_EXPLANATION_MAX = 2000;
 export const FLAGS = ["email", "phone", "card_like"];
 export const EVENT_LIMIT = 100;
 export const MAX_PAGE_SIZE = 100;
@@ -98,7 +101,9 @@ const BREAKS_AND_TABS = cls([[9, 10], [13, 13], [0x2028, 0x2029]]);
 export function cleanText(v, max, multiline = false) {
   if (typeof v !== "string") return "";
   const s = v.split(cc(13) + cc(10)).join(cc(10)).replace(BREAKS, cc(10));
-  const out = (multiline ? s : s.replace(BREAKS_AND_TABS, " ")).replace(UNSAFE, "").slice(0, max);
+  const clean = (multiline ? s : s.replace(BREAKS_AND_TABS, " ")).replace(UNSAFE, "");
+  // truncate by code point, never in the middle of a surrogate pair
+  const out = clean.length > max ? Array.from(clean).slice(0, max).join("") : clean;
   return BLANK.test(out) ? "" : out;
 }
 const str = (v, max) => cleanText(v, max);
@@ -117,11 +122,14 @@ const ver = (v) => (typeof v === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(v) ? 
 /** A request in a list: no prompt text. `promptExcerpt` is plain text. Names are display names (never an email). */
 export function normalizeSummary(d) {
   d = d && typeof d === "object" ? d : {};
+  const status = oneOf(d.status, STATUSES, "failed");
   return {
     id: idOrNull(d.id) || "",
     site: oneOf(d.site, SITES, "storefront"),
     kind: oneOf(d.kind, KINDS, "change"),
-    status: oneOf(d.status, STATUSES, "failed"),
+    status,
+    // only an escalated request has a reason; an unknown value is null (the screen then shows the generic wording)
+    escalationReason: status === "escalated" ? oneOf(d.escalation_reason, ESCALATION_REASONS, null) : null,
     promptExcerpt: str(d.prompt_excerpt, 200),
     promptFlags: Array.isArray(d.prompt_flags) ? d.prompt_flags.filter((f) => FLAGS.includes(f)) : [],
     proposedByName: str(d.proposed_by_name, 120),
@@ -188,6 +196,8 @@ export function normalizeRequest(d, events = []) {
   return {
     ...normalizeSummary(d),
     promptText: strOrNull(d.prompt_text, 20000, true),
+    // the AI's own explanation of why it handed the request back: plain text DATA (render as text), null unless escalated
+    escalationExplanation: oneOf(d.status, STATUSES, "failed") === "escalated" ? strOrNull(d.escalation_explanation, ESCALATION_EXPLANATION_MAX, true) : null,
     changeNote: strOrNull(d.change_note, 600, true),
     rejectReason: strOrNull(d.reject_reason, 600, true),
     failureDetail: strOrNull(d.failure_detail, 300, true),

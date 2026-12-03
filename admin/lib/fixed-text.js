@@ -7,6 +7,8 @@ export const FIXED_COPY = Object.freeze({
   // Shown next to every "preview this version" button (decided with the platform change design-history, D25 point 11).
   // The label of the personal profile entry in the navigation (D21). Fixed so a shell without the key in its own copy still shows it.
   "nav.profile": "個人資料",
+  // The result sentence of an escalated request (v0.11.2): fixed so the AI's explanation (data) can never claim a different outcome.
+  "dh.escalated.noChange": "你的網站沒有任何改動。",
   "vp.limits": "版本預覽是用「目前的核心與目前的資料」即時畫出來、用來幫你決定的畫面，不是那一版當時被核准內容的紀錄：它可能和那一版當時的樣子不同，會在到期後消失，也不會被保存。歷史紀錄以並排截圖為準。預覽是唯讀的，不能儲存任何變更。",
 });
 
@@ -19,7 +21,7 @@ export const CORE_TEXT = Object.freeze({
   "rv.site.storefront": "店面", "rv.site.admin": "後台",
   "rv.kind.change": "改版", "rv.kind.revert": "還原",
   "rv.status.drafting": "修改中", "rv.status.previewing": "預覽中", "rv.status.awaiting_approval": "等待核准", "rv.status.approved": "已核准",
-  "rv.status.published": "已發佈", "rv.status.rejected": "已拒絕", "rv.status.failed": "失敗", "rv.status.cancelled": "已取消", "rv.status.reverted": "已被還原",
+  "rv.status.published": "已發佈", "rv.status.rejected": "已拒絕", "rv.status.failed": "失敗", "rv.status.cancelled": "已取消", "rv.status.reverted": "已被還原", "rv.status.escalated": "需要人工處理",
   "rv.version": "版本 {sha}（{n} 個檔案）",
   "rv.noSha": "（沒有可核准的版本）",
   "rv.claims": "服務聲稱的內容（平台未驗證）",

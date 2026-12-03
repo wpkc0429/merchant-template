@@ -2,13 +2,17 @@
 // the ctx the view received and imports nothing from the core. All text from the platform or the design service (prompts, names, paths,
 // reasons) is DATA and goes in through textContent (h() children), never as HTML.
 
-export const STATUSES = ["awaiting_approval", "drafting", "previewing", "approved", "published", "rejected", "failed", "cancelled", "reverted"];
+export const STATUSES = ["awaiting_approval", "drafting", "previewing", "approved", "published", "rejected", "failed", "cancelled", "reverted", "escalated"];
 const STATUS_KIND = { awaiting_approval: "warn", approved: "ok", published: "ok", failed: "bad", rejected: "bad" };
 export const CANCELLABLE = ["drafting", "previewing", "awaiting_approval"];
 export const NO_SHOTS_YET = ["drafting", "previewing", "failed", "cancelled"];
 
-export const statusLabel = (ctx, status) => (STATUSES.includes(status) ? ctx.t(`dh.status.${status}`) : "—");
-export const statusChip = (ctx, status) => ctx.ui.badge(statusLabel(ctx, status), STATUS_KIND[status] || "");
+export const ESCALATION_REASONS = ["locked_change", "needs_confirmation"];
+// escalated is neutral (information), not the red "bad" kind: the AI handed the request back, nothing went wrong and nothing changed
+export const statusLabel = (ctx, status, reason) => (status === "escalated" && ESCALATION_REASONS.includes(reason) ? ctx.t(`dh.escalated.chip.${reason}`)
+  : STATUSES.includes(status) ? ctx.t(`dh.status.${status}`) : "—");
+export const statusChip = (ctx, status, reason) => ctx.ui.badge(statusLabel(ctx, status, reason), STATUS_KIND[status] || "");
+export const FAILURE_CODES = ["guard_failed", "approval_expired", "approval_timeout", "service_lost", "budget_exceeded", "screenshot_upload_failed"];
 export const siteLabel = (ctx, site) => ctx.t(site === "admin" ? "dh.site.admin" : "dh.site.storefront");
 export const kindLabel = (ctx, kind) => ctx.t(kind === "revert" ? "dh.kind.revert" : "dh.kind.change");
 export const personName = (ctx, name) => name || ctx.t("dh.unknownPerson");

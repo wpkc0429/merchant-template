@@ -5,7 +5,7 @@
 // happen only there), "cancel" and, for a published design, "preview this version" with "change to this version" (design.revert).
 // On a read-only preview host (ctx.route.state.readOnly) every action is left out. All dynamic text is data and goes in as text.
 import { versionPreviewSection } from "../parts/version-preview-section.js";
-import { CANCELLABLE, NO_SHOTS_YET, statusChip, siteLabel, kindLabel, personName, when, shortSha, currentMark, longText, factList } from "../parts/design-history-parts.js";
+import { CANCELLABLE, NO_SHOTS_YET, FAILURE_CODES, statusChip, siteLabel, kindLabel, personName, when, shortSha, currentMark, longText, factList } from "../parts/design-history-parts.js";
 
 const FILES_SHOWN = 40;
 const RELOAD_REASONS = ["head_moved", "precondition_failed", "precondition_required", "invalid_state"];
@@ -63,7 +63,7 @@ export default async function designRequest(root, ctx) {
   }
 
   function record(req) {
-    const status = h("span", {}, statusChip(ctx, req.status), req.isCurrent ? " " : "", req.isCurrent ? currentMark(ctx) : "");
+    const status = h("span", {}, statusChip(ctx, req.status, req.escalationReason), req.isCurrent ? " " : "", req.isCurrent ? currentMark(ctx) : "");
     return h("section", { class: "dh-region dh-region--record", "aria-labelledby": "dh-record-h", "data-testid": "dh-record" },
       h("h2", { id: "dh-record-h" }, t("dh.record.title")),
       h("p", { class: "muted" }, t("dh.record.note")),
@@ -84,8 +84,34 @@ export default async function designRequest(root, ctx) {
         [t("dh.rec.rejectedAt"), req.rejectedAt ? when(ctx, req.rejectedAt) : ""],
         [t("dh.rec.rejectReason"), req.rejectReason ? longText(ctx, req.rejectReason, { max: 200, testid: "dh-reject-reason" }) : ""],
         [t("dh.rec.changeNote"), req.changeNote ? longText(ctx, req.changeNote, { max: 200, testid: "dh-change-note" }) : ""],
-        [t("dh.rec.failure"), [req.failureCode, req.failureDetail].filter(Boolean).join(" · ")],
       ], "dh-facts"));
+  }
+
+  // Read-only explanation of an escalated request. The AI's text is DATA (textContent, line breaks kept); everything around it is our wording.
+  // dh.escalated.noChange is a FIXED core text (lib/fixed-text.js): the explanation can not claim a different outcome. No button: the confirm step is a later release.
+  function escalation(req) {
+    if (req.status !== "escalated") return "";
+    const r = req.escalationReason;
+    const kind = r === "locked_change" || r === "needs_confirmation" ? r : "generic";
+    const key = kind === "locked_change" ? "locked" : kind === "needs_confirmation" ? "confirm" : "generic";
+    return h("section", { class: "dh-region dh-escalation", "aria-labelledby": "dh-esc-h", "data-testid": "dh-escalation", "data-reason": r || "" },
+      h("h2", { id: "dh-esc-h" }, t("dh.escalated.title")),
+      req.escalationExplanation ? h("p", { class: "dh-text", "data-testid": "dh-esc-text" }, req.escalationExplanation) : h("p", { class: "muted", "data-testid": "dh-esc-text" }, t("dh.escalated.noExplanation")),
+      h("p", { class: "dh-esc-result", "data-testid": "dh-esc-result" }, t("dh.escalated.noChange")),
+      h("h3", {}, t(`dh.escalated.${key}.title`)),
+      h("p", { "data-testid": "dh-esc-note" }, t(`dh.escalated.${key}.text`)),
+      kind === "needs_confirmation" && !can("design.approve") ? h("p", { class: "muted", "data-testid": "dh-esc-owner" }, t("dh.escalated.confirm.ownerOnly")) : "");
+  }
+
+  // A failed request: a plain-language reason first; the raw code and detail stay collapsed (they are data for support, not for the owner).
+  function failure(req) {
+    if (req.status !== "failed") return "";
+    const code = FAILURE_CODES.includes(req.failureCode) ? req.failureCode : "unknown";
+    const tech = [req.failureCode, req.failureDetail].filter(Boolean).join(" · ");
+    return h("section", { class: "dh-region", "aria-labelledby": "dh-fail-h", "data-testid": "dh-failure" },
+      h("h2", { id: "dh-fail-h" }, t("dh.failure.title")),
+      h("p", { "data-testid": "dh-failure-text" }, t(`dh.failure.${code}`)),
+      tech ? h("details", { class: "dh-tech", "data-testid": "dh-failure-tech" }, h("summary", {}, t("dh.failure.tech")), h("p", { class: "dh-text" }, tech)) : "");
   }
 
   function timeline(req) {
@@ -147,10 +173,11 @@ export default async function designRequest(root, ctx) {
     if (!ctx.alive()) return;
     back.href = `#/design?site=${req.site}`;
     clear(area).append(
-      h("div", { class: "dh-head", "data-testid": "dh-head" }, statusChip(ctx, req.status), req.isCurrent ? currentMark(ctx) : "",
+      h("div", { class: "dh-head", "data-testid": "dh-head" }, statusChip(ctx, req.status, req.escalationReason), req.isCurrent ? currentMark(ctx) : "",
         h("span", { class: "muted" }, `${siteLabel(ctx, req.site)} · ${kindLabel(ctx, req.kind)}`),
         req.status === "previewing" || req.status === "awaiting_approval" ? h("span", { class: "muted" }, req.previewExpiresAt ? t("dh.previewUntil", { time: when(ctx, req.previewExpiresAt) }) : "") : ""),
       actionBar(req),
+      escalation(req), failure(req),
       h("div", { class: "dh-regions" }, claims(req), record(req)),
       published(req),
       card(timeline(req)));
