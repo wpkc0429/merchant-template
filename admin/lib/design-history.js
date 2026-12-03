@@ -18,6 +18,9 @@ export const STATUSES = ["drafting", "previewing", "awaiting_approval", "approve
 // Why the AI handed a request back (status escalated): locked_change = needs a locked core change (an engineer); needs_confirmation = the AI wants the owner to confirm first.
 export const ESCALATION_REASONS = ["locked_change", "needs_confirmation"];
 export const ESCALATION_EXPLANATION_MAX = 2000;
+// The AI's own plain-text notes about what it did and what it skipped (platform field ai_notes on the detail read; the list has none).
+export const AI_NOTES_MAX = 2000;
+export const DIFF_FILES_MAX = 300;
 export const FLAGS = ["email", "phone", "card_like"];
 export const EVENT_LIMIT = 100;
 export const MAX_PAGE_SIZE = 100;
@@ -182,7 +185,7 @@ export function normalizePage(d) {
 
 function normalizeDiff(d) {
   d = d && typeof d === "object" && !Array.isArray(d) ? d : {};
-  const files = (Array.isArray(d.files) ? d.files : []).slice(0, 300).map((f) => ({
+  const files = (Array.isArray(d.files) ? d.files : []).slice(0, DIFF_FILES_MAX).map((f) => ({
     path: str(f && f.path, 300), status: str(f && f.status, 20), additions: count(f && f.additions), deletions: count(f && f.deletions),
   })).filter((f) => f.path);
   return { filesChanged: count(d.files_changed), additions: count(d.additions), deletions: count(d.deletions), files };
@@ -222,6 +225,8 @@ export function normalizeRequest(d, events = []) {
     promptText: strOrNull(d.prompt_text, 20000, true),
     // the AI's own explanation of why it handed the request back: plain text DATA (render as text), null unless escalated
     escalationExplanation: oneOf(d.status, STATUSES, "failed") === "escalated" ? strOrNull(d.escalation_explanation, ESCALATION_EXPLANATION_MAX, true) : null,
+    // the AI's notes on what it did or skipped: plain text DATA (render as text, line breaks kept), null when the platform sent none
+    aiNotes: strOrNull(d.ai_notes, AI_NOTES_MAX, true),
     changeNote: strOrNull(d.change_note, 600, true),
     rejectReason: strOrNull(d.reject_reason, 600, true),
     failureDetail: strOrNull(d.failure_detail, 300, true),

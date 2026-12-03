@@ -62,6 +62,7 @@ const ALLOW = /^\/(index\.html|app\.js|config\.js|config-loader\.js|styles\.css|
 let PORT = 0;
 const LONG_PROMPT = "make the banner pink and <b>bold</b> ‮drow " + "very long request text ".repeat(60);
 let S;
+const AI_NOTES = "做了：把橫幅改成粉紅色。\n沒做：<b>商品頁的按鈕</b>（需要你確認）。";
 const mk = (id, o) => ({
   id, site: "storefront", kind: "change", status: "published", base_sha: SHA1, head_sha: SHA1, candidate_sha: null, core_version: "0.4.2", design_floor_version: "0.3.0",
   rev: 5, created_at: "2026-11-26T09:00:00Z", updated_at: "2026-11-26T10:00:00Z", prompt_excerpt: "excerpt " + id.slice(0, 8), prompt_text: "full prompt " + id.slice(0, 8),
@@ -73,7 +74,7 @@ const mk = (id, o) => ({
 const resetState = (o = {}) => {
   const reqs = new Map();
   const put = (r) => reqs.set(r.id, r);
-  put(mk(RID, { status: "awaiting_approval", candidate_sha: SHA1, created_at: "2026-11-27T09:00:00Z", prompt_text: LONG_PROMPT, prompt_excerpt: "make the banner pink", proposed_by_name: "Team‮ member", preview_origin: "https://p-1.preview.example", preview_expires_at: "2026-11-27T15:30:00Z" }));
+  put(mk(RID, { status: "awaiting_approval", candidate_sha: SHA1, created_at: "2026-11-27T09:00:00Z", prompt_text: LONG_PROMPT, prompt_excerpt: "make the banner pink", proposed_by_name: "Team‮ member", preview_origin: "https://p-1.preview.example", preview_expires_at: "2026-11-27T15:30:00Z", ai_notes: AI_NOTES }));
   put(mk(CUR, { is_current: true, published_tag: "design-2026-11-25-1", approved_by_name: "Shop owner", approved_at: "2026-11-25T08:00:00Z", published_at: "2026-11-25T08:10:00Z", approved_head_sha: SHA1, created_at: "2026-11-25T07:00:00Z", prompt_excerpt: "current design" }));
   put(mk(PUB, { published_tag: "design-2026-10-01", approved_by_name: "Shop owner", approved_at: "2026-10-01T08:00:00Z", published_at: "2026-10-01T08:10:00Z", approved_head_sha: SHA1, created_at: "2026-10-01T07:00:00Z", prompt_excerpt: "an older published design", proposed_by_name: "" }));
   put(mk(DRAFT, { status: "drafting", created_at: "2026-11-26T20:00:00Z", prompt_excerpt: "work in progress" }));
@@ -291,6 +292,7 @@ try {
     check("collapsed again", (await pg.locator(T("dh-prompt-text")).innerText()).length < 400);
     check("guard report and diff summary are shown in the claims region", /通過/.test(await pg.locator(T("dh-guard")).innerText()) && /2 個檔案，\+12 -3/.test(await pg.locator(T("dh-diff")).innerText()) && (await pg.locator(T("dh-diff")).innerText()).includes("admin/design/theme.css"));
     check("the preview link is a plain https link without opener (single slot)", await pg.evaluate(() => { const a = document.querySelector('[data-testid="dh-preview-link"]'); return a && a.tagName === "A" && a.href === "https://p-1.preview.example/" && a.rel.includes("noopener") && a.target === "_blank"; }));
+    check("v0.12.1: the AI notes card: text only, line break kept, the fixed hint, and it sits above the buttons", await pg.evaluate((n) => { const c = document.querySelector('[data-testid="dh-notes"]'), t = document.querySelector('[data-testid="dh-notes-text"]'), b = document.querySelector('[data-testid="dh-actions"]'); return c && t.textContent === n && t.querySelectorAll("*").length === 0 && getComputedStyle(t).whiteSpace === "pre-wrap" && document.querySelector('[data-testid="dh-notes-hint"]').textContent === "請先看過以上說明，再決定要不要核准" && c.querySelector("h2").textContent === "AI 的備註" && c.getBoundingClientRect().bottom <= b.getBoundingClientRect().top; }, AI_NOTES));
     check("proposer name lost its bidi mark", !(await pg.locator(T("dh-rec-proposer")).innerText()).includes("‮"));
     check("the timeline lists the events", (await pg.locator(T("dh-event")).count()) === 2);
     check("owner sees review and cancel", (await pg.locator(T("dh-review")).count()) === 1 && (await pg.locator(T("dh-cancel")).count()) === 1);
@@ -337,6 +339,7 @@ try {
     await o.pg.waitForSelector(T("dh-cancel"));
     await o.pg.locator(T("dh-cancel")).click();
     await o.pg.waitForSelector(`dialog[open] ${T("confirm-yes")}`);
+    await o.pg.waitForSelector(T("confirm-warning")); // the dialog animates in and the screen may re-render once (watch): wait for the warning before counting it
     check("cancel asks first in a core confirmation with a fixed warning", (await o.pg.locator(T("confirm-warning")).count()) === 1 && S.cancelCalls.length === 0);
     await o.pg.locator(`dialog[open] ${T("confirm-yes")}`).click();
     await dialogGone(o.pg);
@@ -820,6 +823,7 @@ try {
     await shot(o.pg, "confirm-dialog-1280");
     await o.pg.locator("dialog[open] " + T("confirm-ec-no")).click();
     await dialogGone(o.pg);
+    await o.pg.waitForSelector(T("dh-esc-confirm")); // the screen reloads after the dialog closes: wait for the button to be back before counting it
     check("先不要: nothing is sent, the request stays as it was", S.confirmCalls.length === 0 && (await o.pg.locator(T("dh-esc-confirm")).count()) === 1);
     S.confirmBusy = true;
     await o.pg.locator(T("dh-esc-confirm")).click();

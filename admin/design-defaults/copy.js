@@ -910,6 +910,7 @@ export default {
   "err.readOnly": "預覽畫面是唯讀的，不能儲存任何變更。",
   "nav.profile": "個人資料",
   "dh.escalated.noChange": "你的網站沒有任何改動。",
+  "dh.notes.hint": "請先看過以上說明，再決定要不要核准",
   "vp.limits": "版本預覽是用「目前的核心與目前的資料」即時畫出來、用來幫你決定的畫面，不是那一版當時被核准內容的紀錄：它可能和那一版當時的樣子不同，會在到期後消失，也不會被保存。歷史紀錄以並排截圖為準。預覽是唯讀的，不能儲存任何變更。",
   // ── Design history (T1-T4 PR3; the approval and revert wording lives in the CORE and is not editable here) ──
   "nav.design": "設計歷史",
@@ -935,6 +936,7 @@ export default {
   "dh.escalated.chip.locked_change": "需要工程人員",
   "dh.escalated.chip.needs_confirmation": "等你確認",
   "dh.escalated.title": "AI 的說明",
+  "dh.notes.title": "AI 的備註",
   "dh.escalated.locked.title": "這項需求 AI 無法自行完成",
   "dh.escalated.locked.text": "這類修改涉及系統中鎖定的部分，需要工程人員處理。你可以換個說法重新描述需求，或聯絡客服。",
   "dh.escalated.confirm.title": "AI 需要你先確認",

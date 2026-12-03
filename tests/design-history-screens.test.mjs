@@ -105,7 +105,7 @@ test('D16 is recorded (newest first) with the four owner approvals, and the desi
   assert.match(view, /state\.designEnabled === false/);
   assert.match(view, /dh\.empty\.disabled\.title/);
   assert.match(view, /Math\.ceil\(list\.total/);
-  for (const v of ['views/shell.js', 'views/design-history.js', 'copy.js']) assert.equal(f(`admin/design/${v}`), f(`admin/design-defaults/${v}`).replace(/\n  "vp\.limits".*\n/, '\n').replace(/\n  "nav\.profile".*\n/, '\n').replace(/\n  "dh\.escalated\.noChange".*\n/, '\n'), v);
+  for (const v of ['views/shell.js', 'views/design-history.js', 'copy.js']) assert.equal(f(`admin/design/${v}`), f(`admin/design-defaults/${v}`).replace(/\n  "vp\.limits".*\n/, '\n').replace(/\n  "nav\.profile".*\n/, '\n').replace(/\n  "dh\.escalated\.noChange".*\n/, '\n').replace(/\n  "dh\.notes\.hint".*\n/, '\n'), v);
   const e2e = f('admin/e2e/design-history.mjs');
   for (const n of ['design_enabled: nav gating', 'page=99999999999', 'three rapid next-page clicks']) assert.ok(e2e.includes(n), n);
   assert.match(f('admin/design-defaults/theme.css'), /^\.dh-area \.pager \.btn \{/m);

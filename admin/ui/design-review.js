@@ -12,7 +12,7 @@
 import { h, takeCoreUi, button, textarea, toast } from "./kit.js";
 
 const { showCoreDialog } = takeCoreUi(); // boot phase only (lib/boot.js, D19)
-import { coreText as ct } from "../lib/fixed-text.js";
+import { coreText as ct, viewLabel } from "../lib/fixed-text.js";
 import { safeOrigin } from "../lib/versionpreview.js";
 import { formatDateTime } from "./format.js";
 import { now, matchMedia as mq } from "../lib/natives.js";
@@ -78,7 +78,7 @@ export function showReview(initial, handlers) {
       kids.push(h("p", { class: "muted", "data-testid": "confirm-rv-scan-note" }, ct("rv.scan.unverified")));
       const listed = r.diff.files.length;
       const sum = ct("rv.files", { n: r.diff.filesChanged, add: r.diff.additions, del: r.diff.deletions });
-      kids.push(h("p", { "data-testid": "confirm-rv-scan-count" }, ct("rv.scan.count", { n: r.diff.filesChanged }) + (listed < r.diff.filesChanged ? " " + ct("rv.scan.listed", { m: listed }) : "")));
+      kids.push(h("p", { "data-testid": "confirm-rv-scan-count" }, ct("rv.scan.count", { n: r.diff.filesChanged }) + (listed && listed < r.diff.filesChanged ? " " + ct("rv.scan.listed", { m: listed }) : "")));
       kids.push(listed
         ? h("details", { class: "dlg-rv__files", "data-testid": "confirm-rv-files" }, h("summary", {}, ct("rv.scan.fileList", { m: listed })),
           h("ul", {}, r.diff.files.map((f) => h("li", {}, h("span", { class: "mono" }, f.path), ` ${f.status} +${f.additions} -${f.deletions}`))))
@@ -86,16 +86,22 @@ export function showReview(initial, handlers) {
       return h("section", { class: "dlg-rv__scan", "data-testid": "confirm-rv-scan" }, kids);
     }
 
-    function facts() {
+    // The facts are drawn in two parts around the screenshots: the version line and the request text first, then the comparison and the preview link, then the scan
+    // report and the platform's record (long, and not what a person decides on): on a phone the comparison would otherwise start below a screenful of text.
+    function factsTop() {
       const r = model.request;
-      const rec = [[ct("rv.status"), ct(`rv.status.${r.status}`)], [ct("rv.proposedBy"), r.proposedByName || "—"], [ct("rv.approvedBy"), r.approvedByName || "—"],
-        [ct("rv.approvedAt"), r.approvedAt ? formatDateTime(r.approvedAt) : "—"]];
       return h("div", { class: "dlg-rv__facts" },
         h("p", { class: "dlg-rv__ver", "data-testid": "confirm-rv-version" },
           h("span", { class: "badge" }, `${ct(`rv.site.${r.site}`)} · ${ct(`rv.kind.${r.kind}`)}`), " ",
           r.candidateSha ? ct("rv.version", { sha: r.candidateSha.slice(0, 7), n: r.diff.filesChanged }) : ct("rv.noSha")),
         h("h3", {}, ct("rv.claims")),
-        h("p", { class: "dlg-rv__prompt", "data-testid": "confirm-rv-prompt" }, r.promptText || r.promptExcerpt || ct("rv.noPrompt")),
+        h("p", { class: "dlg-rv__prompt", "data-testid": "confirm-rv-prompt" }, r.promptText || r.promptExcerpt || ct("rv.noPrompt")));
+    }
+    function factsBottom() {
+      const r = model.request;
+      const rec = [[ct("rv.status"), ct(`rv.status.${r.status}`)], [ct("rv.proposedBy"), r.proposedByName || "—"], [ct("rv.approvedBy"), r.approvedByName || "—"],
+        [ct("rv.approvedAt"), r.approvedAt ? formatDateTime(r.approvedAt) : "—"]];
+      return h("div", { class: "dlg-rv__facts" },
         scanReport(),
         h("h3", {}, ct("rv.record")),
         h("dl", { class: "dlg-rv__rec" }, rec.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
@@ -144,7 +150,7 @@ export function showReview(initial, handlers) {
       const pickVp = () => { const have = vpsOf(st.slot); const want = narrow() ? 390 : 1280; st.vp = have.includes(want) ? want : have[0]; };
       pickVp();
       const wrap = h("div", { class: "dlg-rv__pick" });
-      const slotLabel = (s) => `${s.viewKey || "—"} · ${ct(`rv.role.${s.role}`)}`;
+      const slotLabel = (s) => `${viewLabel(s.viewKey)} · ${ct(`rv.role.${s.role}`)}`;
 
       function holder(shot, label) {
         const box = h("div", { class: "dlg-rv__img" });
@@ -181,7 +187,7 @@ export function showReview(initial, handlers) {
           toggles(ct("rv.shots.viewport"), vpsOf(slot).map((v) => [v, String(v)]), st.vp, (v) => { st.vp = v; }, "confirm-rv-vp"),
           toggles(ct("rv.shots.mode"), [["single", ct("rv.shots.mode.single")], ["side", ct("rv.shots.mode.side")], ["slider", ct("rv.shots.mode.slider")]], st.mode, (v) => { st.mode = v; }, "confirm-rv-mode"));
         const want = (shot) => { if (shot) visible.add(shot.id); return shot; };
-        const lbl = (p) => `${ct(p === "before" ? "rv.shots.before" : "rv.shots.after")} ${slot.viewKey}`;
+        const lbl = (p) => `${ct(p === "before" ? "rv.shots.before" : "rv.shots.after")} ${viewLabel(slot.viewKey)}`;
         let stage;
         if (st.mode === "single") {
           const shot = want(pair[st.phase]);
@@ -272,6 +278,13 @@ export function showReview(initial, handlers) {
           h("div", { class: "dlg__foot dlg-rv__btns" }, button(ct("rv.btn.back"), { onClick: () => { if (!busy) back(); } }),
             button(ct("rv.changes.send"), { kind: "primary", "data-testid": "confirm-yes", onClick: trusted(() => run(() => handlers.requestChanges({ note: note.value }))) })));
       } else {
+        // The AI's own notes (what it did or skipped) stay on screen right above the approve button: the panel does not scroll away, so approving never happens without them in view.
+        if (model.request.aiNotes) {
+          kids.push(h("section", { class: "dlg-rv__notes", "aria-labelledby": "dlg-rv-notes-h", "data-testid": "confirm-rv-notes" },
+            h("h3", { id: "dlg-rv-notes-h" }, ct("rv.notes.heading")),
+            h("p", { class: "dlg-rv__notes-text", tabindex: "0", "data-testid": "confirm-rv-notes-text" }, model.request.aiNotes),
+            h("p", { class: "dlg-rv__notes-hint", "data-testid": "confirm-rv-notes-hint" }, ct("rv.notes.hint"))));
+        }
         const side = [];
         if (model.canReject) {
           side.push(button(ct("rv.btn.changes"), { "data-testid": "confirm-rv-changes", onClick: () => { if (!busy) { mode = "changes"; say(""); renderPanel(); } } }),
@@ -288,7 +301,7 @@ export function showReview(initial, handlers) {
             onClick: trusted(() => { if (busy || waiting() || displayBad || !ack.checked || !ackTrusted) return; run(() => handlers.approve({ acknowledged: ack.checked })); }) });
           if (model.approve.text) kids.push(h("p", { class: "dlg__msg" }, model.approve.text));
           kids.push(h("p", {}, h("span", { class: "dlg__warning", "data-testid": "confirm-warning" }, model.approve.warning)),
-            h("label", { class: "check dlg-rv__ack" }, ack, h("span", {}, ct("rv.ack"))),
+            h("label", { class: "check dlg-rv__ack" }, ack, h("span", {}, ct(model.request.aiNotes ? "rv.ack.notes" : "rv.ack"))),
             h("p", { class: "muted", id: "dlg-rv-ackhint" }, ct("rv.ack.hint")),
             delayHint(),
             h("div", { class: "dlg__foot dlg-rv__btns" }, ...side, approveBtn));
@@ -305,7 +318,7 @@ export function showReview(initial, handlers) {
       for (const id of [...urls.keys()]) revoke(id);
       const title = dialog.querySelector(".dlg__title");
       if (title) title.textContent = titleOf();
-      main.replaceChildren(alertBox, facts(), shotsBlock(myGen), previewBlock());
+      main.replaceChildren(alertBox, factsTop(), shotsBlock(myGen), previewBlock(), factsBottom());
       renderPanel();
     }
     render();
