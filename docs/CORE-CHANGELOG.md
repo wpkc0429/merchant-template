@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.11.1 (UNRELEASED)
+## v0.11.1 (2026-12-03)
 
 Guard hardening (human-reviewed core change approved by the owner; no runtime change). `scripts/check-layers.mjs` step 5: an inline `<script>` or an `on*=` event handler attribute in the storefront `public/index.html` is now an ERROR in a merchant repo (`isTemplate: false`) as well, not only in the template. Before, a merchant repo only got a warning, so an AI design edit that added an inline script passed CI and only the runtime CSP (`script-src 'self'`) blocked it in the browser (found by an adversarial test). Unchanged on purpose: the leftover `REPLACE_WITH_*` placeholders in `public/config.js` stay a warning in a merchant repo; the "unmodelled tag" case (`<svg>`, `<math>`, `<select>`, `<frameset>`) stays a warning in a merchant repo; the admin side (`admin/scripts/check-design.mjs`) was already an error for any inline script other than the import map, so it needs no change. Files: `scripts/check-layers.mjs`, `tests/guard-inline-script.test.mjs` (new; merchant and template mode), `tests/storefront-origins.test.mjs` (comment only), No hash manifest changed (`scripts/check-layers.mjs` is not in any manifest), so no manifest re-lock was needed. template.json version is not bumped (release is separate).
 
