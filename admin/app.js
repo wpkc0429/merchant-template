@@ -16,6 +16,7 @@ import { ROUTES, NAV } from "./core/routes.js";
 import { makeContext } from "./core/context.js";
 import { mountProfile, designHint } from "./core/profile.js";
 import { mountSettings, mountSettingsPayments, mountSettingsHook } from "./core/settings.js";
+import { mountDesignCompose } from "./core/design-compose.js";
 import { takeMakeAuth } from "./core/auth.js";
 import { mountView } from "./core/host.js";
 import { installPreviewBanner, verifyBanner } from "./ui/preview-banner.js";
@@ -28,7 +29,7 @@ const { loadSession, logout, clearSession } = takeSession(); // boot phase only 
 const { allowImageOrigin } = takeCoreUi();
 const makeAuth = takeMakeAuth();
 
-const CORE_SCREENS = Object.freeze({ profile: mountProfile, settings: mountSettings, settingsPayments: mountSettingsPayments, settingsPublishHook: mountSettingsHook });
+const CORE_SCREENS = Object.freeze({ profile: mountProfile, settings: mountSettings, settingsPayments: mountSettingsPayments, settingsPublishHook: mountSettingsHook, designNew: mountDesignCompose });
 const visibleNav = () => NAV.filter((n) => n.perm.every((p) => can(p)));
 
 const root = document.getElementById("app");
@@ -157,7 +158,7 @@ async function renderIn(token, def, m) {
   const ctxFor = () => makeContext({ routeId: id, params: m.params, query: m.query, state: { readOnly: isReadOnly() }, alive: () => token === viewToken, nav: visibleNav(), auth: authFor(null) });
   try {
     // The personal profile (D21) and the settings (D31) are drawn by the core itself: no design view, no mountView, nothing the design layer can replace.
-    if (allowed && def.core === true && CORE_SCREENS[def.id]) { shell.main.replaceChildren(CORE_SCREENS[def.id](() => token === viewToken)); return; }
+    if (allowed && def.core === true && CORE_SCREENS[def.id]) { shell.main.replaceChildren(CORE_SCREENS[def.id](() => token === viewToken, m)); return; }
     const { root: view } = await mountView(id, holder, ctxFor);
     if (token !== viewToken) return;
     // The one-time "set your name" hint above the design history screens is core-drawn too, so it shows with any design view (D21).

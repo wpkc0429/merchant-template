@@ -2,7 +2,11 @@
 //   openDesignReview(id)               -> {outcome: "approved"|"rejected"|"changesRequested"|"closed", request}
 //   requestDesignRevert(id, {reason?}) -> {request} | {cancelled: true}
 //   cancelDesignRequest(id)            -> {request} | {cancelled: true}
+//   openEscalationConfirm(id)          -> {outcome: "confirmed"|"closed", request}   (v0.12.0, D36: the owner's "yes, go on" for an escalated request that needs_confirmation)
 // None of them takes a head sha, an ETag, a URL or any credential from the design layer.
+// openEscalationConfirm is CORE-DRAWN too (ui/design-confirm.js): the core reads the request itself, shows the AI's explanation as text with its own sentence about what confirming does
+// (the AI continues and makes a preview; nothing goes live; the owner still approves later), sends ONE POST .../confirm {note?} and never retries it. It needs design.approve and only works
+// for status escalated with reason needs_confirmation (a locked_change request has no confirmation: the platform refuses it, so the core never offers it).
 //
 // The review is CORE-DRAWN: ui/design-review.js builds the dialog from data THIS module read itself. Approving is bound to what the
 // person saw: the review pins the ETag and the candidate sha of the read it displays (lib/design-history.js fetchRequestForReview) and the
@@ -56,6 +60,7 @@ export function reviewError(e) {
       case "already_current": return err("state", "rv.err.alreadyCurrent", "already_current", 409);
       case "request_in_progress": return err("state", "rv.err.inProgress", "request_in_progress", 409);
       case "invalid_state": return err("state", "rv.err.invalidState", "invalid_state", 409);
+      case "site_busy": return err("state", "ec.err.siteBusy", "site_busy", 409);
       case "site_state_unknown": return err("state", "rv.err.siteUnknown", "site_state_unknown", 409);
       default: return err("state", "rv.err.conflict", "conflict", 409);
     }
@@ -76,7 +81,7 @@ const params = (req) => ({
  * The actions. `ask` is core/actions.js's confirmation helper (copy title/text/yes + the FIXED warning), `review` shows the dialog
  * (ui/design-review.js; injected so the logic is testable without a DOM), `notify` shows a status text (a toast).
  */
-function createDesignActions({ ask, review, notify = () => {} }) {
+function createDesignActions({ ask, review, notify = () => {}, escalate = async () => {} }) {
   /** One read of a request, plus the basis that read pinned. Everything the dialog shows comes from this. */
   async function readForReview(shopID, id) {
     const { data, basis } = await dh.fetchRequestForReview(shopID, id);
@@ -229,6 +234,38 @@ function createDesignActions({ ask, review, notify = () => {} }) {
     return result || { outcome: "closed", request: cur.request };
   }
 
+  // ── the confirm step of an escalated request (v0.12.0, D36) ──
+  const openEscalationConfirm = (id) => { need("design.approve"); requireId(id); return gated(BUSY_REVIEW, () => confirmOnce(id)); };
+  async function confirmOnce(id) {
+    const shopID = S();
+    let request;
+    try { request = dh.normalizeRequest(await dh.fetchRequest(shopID, id), []); } catch (e) { throw reviewError(e); }
+    if (request.status !== "escalated" || request.escalationReason !== "needs_confirmation") throw err("state", "ec.err.notConfirmable", "invalid_state", 409);
+    let result = null;
+    let inflight = false; // one write at a time (a double press never sends two)
+    const confirm = async ({ note } = {}) => {
+      if (inflight) return { kind: "error", message: coreText("rv.err.busy") };
+      inflight = true;
+      try {
+        try { need("design.approve"); if (isReadOnly()) throw readOnlyError(); } catch (e) { return { kind: "error", message: e.message }; }
+        if (typeof note === "string" && note.length > rv.NOTE_MAX) return { kind: "error", message: coreText("rv.err.noteLong") };
+        try {
+          const done = dh.normalizeRequest(await rv.confirmEscalation(shopID, id, note), []);
+          dh.forgetReviewBasis(shopID, id);
+          result = { outcome: "confirmed", request: done };
+          return { kind: "done", message: coreText("ec.done") };
+        } catch (e) {
+          const a = reviewError(e);
+          if (needsReload(a)) { dh.forgetReviewBasis(shopID, id); return { kind: "reload", message: a.message }; }
+          return { kind: "error", message: a.message };
+        }
+      } finally { inflight = false; }
+    };
+    await escalate({ explanation: request.escalationExplanation || "", canConfirm: can("design.approve") && !isReadOnly(), cannotReason: can("design.approve") ? coreText("pv.readOnly") : coreText("ec.cannot.permission") }, { confirm });
+    if (result) notify(coreText("ec.done"));
+    return result || { outcome: "closed", request };
+  }
+
   /** The target's tag, read by the core (never given by the design layer). */
   const readTarget = async (id) => { try { return dh.normalizeRequest(await dh.fetchRequest(S(), id), []); } catch (e) { throw reviewError(e); } };
   const reasonOf = (opts) => {
@@ -269,7 +306,7 @@ function createDesignActions({ ask, review, notify = () => {} }) {
   }
 
   // Declared with one (or two) parameters on purpose: nothing else can be passed in, and extra arguments are ignored.
-  return { openDesignReview: (id) => openDesignReview(id), requestDesignRevert: (id, opts) => requestDesignRevert(id, opts), cancelDesignRequest: (id) => cancelDesignRequest(id) };
+  return { openDesignReview: (id) => openDesignReview(id), openEscalationConfirm: (id) => openEscalationConfirm(id), requestDesignRevert: (id, opts) => requestDesignRevert(id, opts), cancelDesignRequest: (id) => cancelDesignRequest(id) };
 }
 
 /** The factory, for the boot phase only (lib/boot.js, D19): core/actions.js takes it once; nothing imported later can build design actions (approve, revert, cancel). */

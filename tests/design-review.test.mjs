@@ -33,8 +33,8 @@ test('CORE-CHANGELOG describes step 2 under v0.5.0', () => {
 test('ctx: exactly the three actions were added; ctx.ui and every other namespace is unchanged', () => {
   const api = JSON.parse(f('admin/lib/public-api.json'));
   for (const n of ['openDesignReview', 'requestDesignRevert', 'cancelDesignRequest']) assert.ok(api['ctx.actions'].includes(n), n);
-  assert.equal(api['ctx.actions'].length, 37, 'the 32 actions of v0.4.2 plus exactly three, plus adjustMemberPoints (D31), plus markRefundHandled (v0.10.0)');
-  assert.equal(api['ctx.data'].length, 37);
+  assert.equal(api['ctx.actions'].length, 38, 'the 32 actions of v0.4.2 plus exactly three, plus adjustMemberPoints (D31), plus markRefundHandled (v0.10.0), plus openEscalationConfirm (v0.12.0)');
+  assert.equal(api['ctx.data'].length, 38, 'plus watchDesignRequest (v0.12.0)');
   assert.ok(!api['ctx.ui'].some((n) => /design|review|shot|image/i.test(n)), 'no ui function for screenshots or the review');
   assert.equal(api.ctx.length, 20);
   const doc = f('admin/docs/DESIGN-LAYER.md');

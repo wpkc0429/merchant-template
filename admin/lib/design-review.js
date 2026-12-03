@@ -97,6 +97,11 @@ export const rejectRequest = async (shopID, id, reason) => {
   return (await apiRaw("POST", `${base(shopID, id)}/reject`, r ? { reason: r } : {})).data;
 };
 export const requestChanges = async (shopID, id, note) => (await apiRaw("POST", `${base(shopID, id)}/request-changes`, { note: clean(note) })).data;
+/** The owner's confirmation of a needs_confirmation escalation (v0.12.0): POST .../confirm {note?}; the request goes back to drafting. Returns the request body. */
+export const confirmEscalation = async (shopID, id, note) => {
+  const n = clean(note);
+  return (await apiRaw("POST", `${base(shopID, id)}/confirm`, n ? { note: n } : {})).data;
+};
 export const cancelRequest = async (shopID, id) => (await apiRaw("POST", `${base(shopID, id)}/cancel`)).data;
 export const revertRequest = async (shopID, id, reason) => {
   const r = clean(reason);

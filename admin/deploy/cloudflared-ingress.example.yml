@@ -7,6 +7,9 @@
 # CORS, cookie-mode refresh works). Cloudflare Access (One-time PIN) sits in front of this hostname; create
 # the Access application and the API's CF_ACCESS_* settings as the runbook describes (human steps).
 #
+# AI edit (v0.12.0): the owner's change requests go to /ai-edit/ on this SAME hostname. That path needs NO ingress rule of its own: it falls through to the nginx
+# below, whose `location ^~ /ai-edit/` proxies it to the orchestrator (ADMIN_AI_EDIT_ORIGIN). Do NOT point a tunnel rule at the orchestrator and never expose it directly.
+#
 # cloudflared takes the FIRST matching rule, so for each hostname the more specific `path` rule comes
 # BEFORE the catch-all rule. The PUBLIC API hostname keeps blocking /api/v1/admin (shown last, unchanged).
 

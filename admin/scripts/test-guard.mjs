@@ -357,6 +357,12 @@ const git = (root, ...a) => execFileSync("git", ["-c", "user.email=t@t", "-c", "
   ok("scripts/test-design-review.mjs passes (design review actions)", r.status === 0, r.stdout + r.stderr);
 }
 
+// ── 7c2. AI edit UI (v0.12.0, D36): openEscalationConfirm, the submit controller, every intake error, the polling schedule (offline; 2 modes) ──
+{
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/test-design-ai-edit.mjs")], { encoding: "utf8" });
+  ok("scripts/test-design-ai-edit.mjs passes (AI edit UI)", r.status === 0, r.stdout + r.stderr);
+}
+
 // ── 7d. personal profile (D21): validation mirror, sealed API, controller with a mock API, nothing new for the design layer (offline; 2 modes) ──
 {
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/test-profile.mjs")], { encoding: "utf8" });

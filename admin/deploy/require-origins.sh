@@ -18,3 +18,9 @@ for v in ADMIN_IMG_ORIGIN ADMIN_UPLOAD_ORIGIN; do
   printf '%s' "$val" | grep -Eq '^https?://[A-Za-z0-9._-]+(:[0-9]+)?$' || fail "$v must look like https://host[:port] (no trailing slash, path, quotes or semicolons); got a value that does not"
 done
 printf '%s' "$ADMIN_SITE_ORIGIN" | grep -Eq '^https://[a-z0-9.-]+(:[0-9]+)?$' || fail "ADMIN_SITE_ORIGIN must match ^https://[a-z0-9.-]+(:[0-9]+)?\$ (lowercase host, no trailing slash, no path, no quotes or semicolons)"
+# The AI edit orchestrator (optional): the target of the same-origin proxy /ai-edit/. When set it must be a plain http origin (an internal hop; https would need TLS name and verification
+# settings the location does not have, so it is refused rather than half-secure): it goes into nginx.conf, not into the CSP.
+if [ -n "${ADMIN_AI_EDIT_ORIGIN:-}" ]; then
+  clean "$ADMIN_AI_EDIT_ORIGIN" || fail "ADMIN_AI_EDIT_ORIGIN has a newline or control character"
+  printf '%s' "$ADMIN_AI_EDIT_ORIGIN" | grep -Eq '^http://[A-Za-z0-9._-]+(:[0-9]+)?$' || fail "ADMIN_AI_EDIT_ORIGIN must look like http://host[:port] (http only: an internal hop) (no trailing slash, path, quotes or semicolons); got a value that does not"
+fi

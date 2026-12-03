@@ -459,6 +459,31 @@ select.input { appearance: none; padding-right: 36px; background-image: linear-g
 .profile-hint__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .profile-hint .btn { min-height: 44px; }
 
+/* AI edit submit page (core-owned, v0.12.0 D36): #/design/new, drawn by ui/design-compose.js; the design themes it through the tokens only. The submit bar is the shared .savebar. */
+.compose__body { display: grid; gap: 16px; max-width: 640px; }
+.compose__card { display: grid; gap: 14px; }
+.compose__form { display: grid; gap: 14px; }
+.compose__back { display: inline-flex; align-items: center; min-height: 44px; }
+.compose__lead { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.compose__site { margin: 0; justify-self: start; }
+.compose__label { font-size: 14px; color: var(--ink); }
+.compose__text { min-height: 168px; font-size: 16px; }
+.compose__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: flex-start; }
+.compose__meta .field__hint { margin: 0; flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.compose__count { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+.compose__count.is-over { color: var(--error); font-weight: 600; }
+.compose__error:empty { display: none; }
+.compose__error { scroll-margin-bottom: calc(var(--tabbar-h) + var(--safe-b) + var(--savebar-h) + 20px); }
+.compose__error { display: grid; gap: 8px; justify-items: start; font-size: 14px; }
+.compose__error p { margin: 0; overflow-wrap: anywhere; }
+.compose__examples { display: grid; gap: 6px; }
+.compose__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.compose__chips .btn { min-height: 44px; }
+.compose .btn, .compose .input { min-height: 44px; }
+.compose__notice { display: grid; gap: 10px; justify-items: start; }
+.compose__notice-title { margin: 0; font-size: 17px; }
+.compose__notice p { margin: 0; overflow-wrap: anywhere; }
+
 /* Settings (D31): drawn by the core (ui/settings*.js); the design themes them through the tokens only. */
 .settings__body { display: grid; gap: 16px; max-width: 640px; }
 .settings__intro { margin: 0; color: var(--ink-soft); }

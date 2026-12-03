@@ -4,6 +4,7 @@ import { takeApi } from "./api.js";
 const { api, publicApi, login: apiLogin, logout: apiLogout } = takeApi(); // boot phase only (lib/api.js)
 import { takePermissions } from "./perm.js";
 import { clearReviewBasis } from "./design-history.js";
+import { clearDraft } from "./design-intake.js";
 import { noteDisplayName, clearProfile } from "./profile.js";
 import { capability } from "./boot.js";
 
@@ -20,6 +21,7 @@ export const session = Object.freeze({
 /** After tokens exist: load /admin/me then the shop's permissions and branding. */
 async function loadSession(preferredShopID) {
   clearReviewBasis(); // a new sign-in or a restored session never inherits what an earlier user's review had read (design review, D14)
+  clearDraft(); // ... nor a submit-page text an earlier user had begun (v0.12.0)
   const me = await api("GET", "/admin/me");
   noteDisplayName(me.display_name); // a string or null once the platform knows the field; anything else = unknown (the profile hint stays away)
   const ids = me.sids || [];
@@ -56,6 +58,7 @@ async function logout() {
 function clearSession() {
   clearProfile();
   clearReviewBasis(); // sign-out, session loss, user change: no review basis survives
+  clearDraft(); // ... and no begun submit-page text (v0.12.0)
   state.user = null;
   state.shopID = null;
   state.shopIDs = [];

@@ -11,7 +11,7 @@ import { TEMPLATE } from './helpers.mjs';
 
 const DEPLOY = path.join(TEMPLATE, 'admin', 'deploy');
 const tpl = readFileSync(path.join(DEPLOY, 'nginx.conf.template'), 'utf8');
-const ENV = { ADMIN_IMG_ORIGIN: 'https://img.example.com', ADMIN_UPLOAD_ORIGIN: 'https://u.example.com', ADMIN_SITE_ORIGIN: 'https://www.example.com', ADMIN_RESOLVER: '10.0.0.2' };
+const ENV = { ADMIN_IMG_ORIGIN: 'https://img.example.com', ADMIN_UPLOAD_ORIGIN: 'https://u.example.com', ADMIN_SITE_ORIGIN: 'https://www.example.com', ADMIN_RESOLVER: '10.0.0.2', ADMIN_AI_EDIT_ORIGIN: 'http://ai-edit:8787' };
 const render = (env = ENV) => tpl.replace(/\$\{([A-Z_]+)\}/g, (m, n) => (n in env ? env[n] : m));
 const strip = (t) => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 /** The body of `location <head> { ... }` (no nested braces except limit_except, which is handled by depth). */
@@ -38,7 +38,7 @@ describe('nginx.conf.template after envsubst', () => {
     for (const h of REQUIRED) assert.ok(headers(server).includes(h), `server-level ${h}`);
   });
   test('every location that sets add_header repeats all security headers (nginx does not inherit them otherwise)', () => {
-    for (const head of ['= /site-config.js', '= /content.schema.json']) {
+    for (const head of ['= /site-config.js', '= /content.schema.json', '^~ /ai-edit/']) {
       const hs = headers(location(conf, head));
       for (const h of REQUIRED) assert.ok(hs.includes(h), `${head} lacks ${h}`);
       assert.ok(hs.every((h, i) => hs.indexOf(h) === i), `${head}: a header is set twice`);

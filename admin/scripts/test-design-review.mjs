@@ -110,8 +110,8 @@ const mk = () => { const f = fakeReview(); return { ...f, api: createDesignActio
 // ── the surface ──
 {
   const f = mk();
-  ok("exactly three actions, each with the id (and for revert the options) as its only parameters", Object.keys(f.api).sort().join() === "cancelDesignRequest,openDesignReview,requestDesignRevert"
-    && f.api.openDesignReview.length === 1 && f.api.cancelDesignRequest.length === 1 && f.api.requestDesignRevert.length === 2);
+  ok("exactly four actions (v0.12.0 added openEscalationConfirm), each with the id (and for revert the options) as its only parameters", Object.keys(f.api).sort().join() === "cancelDesignRequest,openDesignReview,openEscalationConfirm,requestDesignRevert"
+    && f.api.openEscalationConfirm.length === 1 && f.api.openDesignReview.length === 1 && f.api.cancelDesignRequest.length === 1 && f.api.requestDesignRevert.length === 2);
   ok("they are in the real actions table (so readOnlyGuarded wraps them)", ["openDesignReview", "requestDesignRevert", "cancelDesignRequest"].every((n) => typeof actions[n] === "function"));
 }
 

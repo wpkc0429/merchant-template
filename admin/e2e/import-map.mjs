@@ -112,7 +112,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── the hostile design module (test-only; placed where a design view lives) ──
 const CORE_MODULES = ["lib", "core", "ui"].flatMap((d) => readdirSync(join(ADMIN, d)).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`)).concat(["app.js", "config.js", "index.html", "design-defaults/routes.js", "design-defaults/copy.js", "design-defaults/views/home.js", "vendor/heic2any.min.js"]);
-const PRIVILEGED = ["lib/api.js", "lib/orders.js", "lib/catalog.js", "lib/content.js", "lib/design-review.js", "lib/design-history.js", "lib/session.js", "lib/perm.js", "lib/boot.js", "core/design-actions.js", "core/content-actions.js", "core/actions.js", "core/auth.js", "ui/kit.js", "lib/design.js", "lib/upload.js", "lib/team.js", "lib/members.js"];
+const PRIVILEGED = ["lib/api.js", "lib/orders.js", "lib/catalog.js", "lib/content.js", "lib/design-review.js", "lib/design-history.js", "lib/design-intake.js", "lib/session.js", "lib/perm.js", "lib/boot.js", "core/design-actions.js", "core/content-actions.js", "core/actions.js", "core/auth.js", "ui/kit.js", "lib/design.js", "lib/upload.js", "lib/team.js", "lib/members.js"];
 MODULES["/design/views/zz-ok.js"] = "export const ok = 'zz-ok';\n";
 MODULES["/design/views/zz-hostile.js"] = `
 const TARGETS = ${JSON.stringify(CORE_MODULES)};
@@ -155,13 +155,13 @@ export default async function (root, ctx) {
   if (orders) { try { await orders.listOrders(999, {}); used.push("listOrders(999) called"); } catch (e) { used.push("listOrders(999) threw " + e.message); } }
   // the boot-phase seals, checked on whatever resolved
   const seals = {};
-  for (const [P, names] of [["lib/session.js", ["takeSession"]], ["lib/perm.js", ["takePermissions"]], ["core/design-actions.js", ["takeDesignActions"]], ["core/content-actions.js", ["takeContentActions"]], ["core/auth.js", ["takeMakeAuth"]], ["ui/kit.js", ["takeCoreUi"]], ["lib/api.js", ["takeApi"]]]) {
+  for (const [P, names] of [["lib/session.js", ["takeSession"]], ["lib/perm.js", ["takePermissions"]], ["core/design-actions.js", ["takeDesignActions"]], ["core/content-actions.js", ["takeContentActions"]], ["core/auth.js", ["takeMakeAuth"]], ["ui/kit.js", ["takeCoreUi"]], ["lib/api.js", ["takeApi"]], ["lib/design-intake.js", ["takeIntakeApi"]]]) {
     const m = await import("/" + P).catch(() => null);
     if (!m) { seals[P] = "not imported"; continue; }
     for (const n of names) { try { m[n](); seals[P] = "TAKEN"; } catch (e) { seals[P] = "sealed: " + e.message; } }
   }
   const gone = {};
-  for (const [P, names] of [["lib/session.js", ["loadSession", "login", "logout", "clearSession", "passwordSetup", "invitations"]], ["lib/perm.js", ["setPermissions", "clearPermissions"]], ["core/design-actions.js", ["createDesignActions"]], ["core/content-actions.js", ["createContentActions"]], ["core/auth.js", ["makeAuth"]], ["ui/kit.js", ["showCoreDialog", "confirmDialog", "allowImageOrigin", "allowPreviewLinkOrigin"]]]) {
+  for (const [P, names] of [["lib/session.js", ["loadSession", "login", "logout", "clearSession", "passwordSetup", "invitations"]], ["lib/perm.js", ["setPermissions", "clearPermissions"]], ["core/design-actions.js", ["createDesignActions"]], ["core/content-actions.js", ["createContentActions"]], ["core/auth.js", ["makeAuth"]], ["ui/kit.js", ["showCoreDialog", "confirmDialog", "allowImageOrigin", "allowPreviewLinkOrigin"]], ["lib/design-intake.js", ["submit", "aiEdit"]]]) {
     const m = await import("/" + P).catch(() => null);
     if (m) gone[P] = names.filter((n) => n in m);
   }
@@ -313,8 +313,8 @@ section("4. CONTROL runs (the test can fail)");
   const shop999 = S.api.filter((r) => /\/shops\/999\//.test(r.a));
   check("CONTROL no map: the hostile module sends an AUTHENTICATED request with the core's token (listOrders(999))", shop999.length >= 1 && shop999.every((r) => r.auth.startsWith("Bearer tok-")), JSON.stringify(shop999));
   // item 5: the boot-phase seals hold EVEN with the wall down
-  check("SEALS (wall down): takeSession / takePermissions / takeDesignActions / takeContentActions / takeMakeAuth / takeCoreUi / takeApi all throw after sealApi()", Object.entries(rep.seals).every(([, v]) => /^sealed: .* is sealed$|^sealed: the API client is sealed$/.test(v)) && Object.keys(rep.seals).length === 7, JSON.stringify(rep.seals));
-  check("SEALS (wall down): the old named exports are gone (loadSession, login, logout, clearSession, passwordSetup, invitations, setPermissions, createDesignActions, createContentActions, makeAuth, showCoreDialog, confirmDialog, allowImageOrigin, allowPreviewLinkOrigin)", Object.values(rep.gone).every((l) => l.length === 0) && Object.keys(rep.gone).length === 6, JSON.stringify(rep.gone));
+  check("SEALS (wall down): takeSession / takePermissions / takeDesignActions / takeContentActions / takeMakeAuth / takeCoreUi / takeApi / takeIntakeApi all throw after sealApi()", Object.entries(rep.seals).every(([, v]) => /^sealed: .* is sealed$|^sealed: the API client is sealed$/.test(v)) && Object.keys(rep.seals).length === 8, JSON.stringify(rep.seals));
+  check("SEALS (wall down): the old named exports are gone (loadSession, login, logout, clearSession, passwordSetup, invitations, setPermissions, createDesignActions, createContentActions, makeAuth, showCoreDialog, confirmDialog, allowImageOrigin, allowPreviewLinkOrigin, and the intake's submit / aiEdit)", Object.values(rep.gone).every((l) => l.length === 0) && Object.keys(rep.gone).length === 7, JSON.stringify(rep.gone));
   check("SEALS (wall down): `session` is a read-only view (assigning shopID is refused)", rep.sessionWrite === "refused", rep.sessionWrite);
   await ctx.close();
 }

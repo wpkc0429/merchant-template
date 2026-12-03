@@ -25,6 +25,9 @@ const isLocalHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostna
 // Off localhost the override is ignored on purpose: production is same-origin.
 const API_BASE = (isLocalHost ? (cfg.apiBase || "http://localhost:8080") : location.origin).replace(/\/+$/, "");
 const COOKIE_MODE = API_BASE === location.origin;
+// The AI edit intake (ai-edit orchestrator): same-origin through the nginx proxy `/ai-edit/` in production (deploy/nginx.conf.template; the CSP connect-src stays 'self'),
+// a separate local service on localhost (cfg.aiEditBase overrides). Only lib/design-intake.js calls it.
+const AI_BASE = (isLocalHost ? (cfg.aiEditBase || "http://localhost:8787") : `${location.origin}/ai-edit`).replace(/\/+$/, "");
 
 let accessToken = "";
 let scope = ""; // "preview_ro" on a preview host (the platform issues a read-only session there), otherwise ""
@@ -113,6 +116,7 @@ async function readBody(res) {
 }
 
 const url = (path) => `${API_BASE}/api/v1${path}`;
+const aiUrl = (path) => `${AI_BASE}/v1${path}`;
 
 // ── Unauthorized hook (the shell registers it; lib never imports views) ─
 let unauthorizedHandler = () => {};
@@ -178,10 +182,15 @@ async function api(method, path, body) { return (await apiRaw(method, path, body
  * are added to the request (If-Match / If-None-Match for the content documents). Callers that need the
  * ETag of a response use this; everything else uses api().
  */
-async function apiRaw(method, path, body, extraHeaders) {
+async function apiRaw(method, path, body, extraHeaders) { return send(url, method, path, body, extraHeaders); }
+
+/** The same authenticated call (token, one refresh, the Access and disabled-account handling) against the AI edit intake: path is like `/shops/1/design-requests`. */
+async function aiEdit(method, path, body, extraHeaders) { return send(aiUrl, method, path, body, extraHeaders); }
+
+async function send(toUrl, method, path, body, extraHeaders) {
   // Preview mode is read-only (lib/preview.js): the last line of defence behind the core actions. Sign-in, refresh and sign-out do not pass here.
   if (isReadOnly() && !/^(GET|HEAD)$/i.test(method)) throw new ApiError(403, { error: { code: "read_only", message: "this preview is read-only" } });
-  const doFetch = () => accessAwareFetch(url(path), {
+  const doFetch = () => accessAwareFetch(toUrl(path), {
     method,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, ...(extraHeaders || {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -246,7 +255,7 @@ async function publicApi(method, path, body) {
 
 // ── The sealed capability ──────────────────────────────────────────────
 let open = true;
-const client = Object.freeze({ api, apiRaw, publicApi, login, logout, restoreSession, refreshTokens, canRefresh, onUnauthorized });
+const client = Object.freeze({ api, apiRaw, aiEdit, publicApi, login, logout, restoreSession, refreshTokens, canRefresh, onUnauthorized });
 /** Boot phase only: the privileged client. Throws once sealApi() ran, so no module imported after boot can get it. */
 export function takeApi() {
   if (!open) throw new Error("the API client is sealed");

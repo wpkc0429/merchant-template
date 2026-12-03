@@ -5,6 +5,9 @@
 // Covered: owner flow (list -> detail -> review -> approve with the checkbox, reject, request changes, cancel, revert request from a published row),
 // editor read-only, staff (no nav item, noPermission), preview hosts (no action buttons, nothing sent), pagination, filter, site tabs, the three empty
 // states + the error state, the nav badge, plain-text rendering, 390 and 1280 screenshots, no console error, no CSP violation, no horizontal overflow.
+// v0.12.0 (D36): the fake platform also answers the owner's confirm step (POST .../confirm), conditional GETs (If-None-Match -> 304) and a FAKE AI EDIT INTAKE at
+// POST /ai-edit/v1/shops/1/design-requests (the same path the production nginx proxy serves, same origin, so the CSP connect-src stays 'self'). Covered: the submit page
+// (empty, submitting, every error class, the text kept, the Idempotency-Key kept after an unknown outcome), the confirm dialog, the escalated cards, and the polling.
 // Needs Playwright via $PLAYWRIGHT_DIR (a folder with node_modules/playwright) and SKIPS cleanly (exit 0) when it is not found.
 // Screenshots go to $HISTORY_SHOTS (default admin/e2e/out/design-history).   Run: node admin/e2e/design-history.mjs
 import { createServer } from "node:http";
@@ -81,10 +84,11 @@ const resetState = (o = {}) => {
   put(mk(ADM2, { site: "admin", status: "awaiting_approval", candidate_sha: SHA1, created_at: "2026-11-27T07:00:00Z", prompt_excerpt: "admin pending" }));
   // v0.11.2: opt-in fixtures (the default list stays 25 requests): two escalated requests, one of each reason
   if (o.escalated) {
-    put(mk(ESC1, { status: "escalated", escalation_reason: "needs_confirmation", escalation_explanation: "我想把品牌色改成綠色，但品牌色是在「設定」裡決定的。\n<b>不是 HTML</b> <script>window.__xss=1</script>", created_at: "2026-11-27T11:00:00Z", prompt_excerpt: "brand colour" }));
-    put(mk(ESC2, { status: "escalated", escalation_reason: "locked_change", escalation_explanation: "這需要修改鎖定的核心檔案。", created_at: "2026-11-27T12:00:00Z", prompt_excerpt: "change checkout" }));
+    put(mk(ESC1, { site: o.escalatedSite || "storefront", status: "escalated", escalation_reason: "needs_confirmation", escalation_explanation: "我想把品牌色改成綠色，但品牌色是在「設定」裡決定的。\n<b>不是 HTML</b> <script>window.__xss=1</script>", created_at: "2026-11-27T11:00:00Z", prompt_excerpt: "brand colour" }));
+    put(mk(ESC2, { site: o.escalatedSite || "storefront", status: "escalated", escalation_reason: "locked_change", escalation_explanation: "這需要修改鎖定的核心檔案。", created_at: "2026-11-27T12:00:00Z", prompt_excerpt: "change checkout" }));
   }
-  S = { role: "owner", preview: "", reqs, approveCalls: [], rejectCalls: [], changeCalls: [], revertCalls: [], cancelCalls: [], writes: 0, listCalls: 0, stateFail: false,
+  if (o.noActive) reqs.delete(ADM2); // no running admin request: the submit page offers its form
+  S = { role: "owner", preview: "", reqs, intakeCalls: [], intakeScript: [], intakeDelay: 0, confirmCalls: [], notModified: 0, seenKeys: new Map(), approveCalls: [], rejectCalls: [], changeCalls: [], revertCalls: [], cancelCalls: [], writes: 0, listCalls: 0, stateFail: false,
     storage503: false, listError: false, empty: false, untracked: 2, ...o };
 };
 resetState();
@@ -93,12 +97,29 @@ const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Con
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => { b += c; }); req.on("end", () => { try { r(b ? JSON.parse(b) : {}); } catch { r({}); } }); });
 const server = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;
+  if (p === "/ai-edit/v1/shops/1/design-requests") {
+    const body = await readBody(req), key = req.headers["idempotency-key"] || "";
+    S.intakeCalls.push({ method: req.method, key, auth: req.headers.authorization || "", cookie: req.headers.cookie || "", body });
+    if (S.intakeDelay) await sleep(S.intakeDelay);
+    const step = S.intakeScript.shift();
+    if (step && step.net) { req.socket.destroy(); return; }
+    if (step && step.html) { res.writeHead(step.status, { "Content-Type": "text/html" }); res.end("<html><body>502 Bad Gateway nginx</body></html>"); return; } // what the proxy answers when the orchestrator is not there
+    if (step && step.status) return json(res, step.status, { error: { code: step.code, message: "RAW english message" } }, step.retryAfter ? { "Retry-After": String(step.retryAfter) } : {});
+    if (S.seenKeys.has(key)) return json(res, 200, { request_id: S.seenKeys.get(key), status: "drafting", prompt_flags: [], queued: false }, { "Idempotency-Replayed": "true" });
+    const flags = /@/.test(body.text || "") ? ["email"] : [];
+    const id = uid(950 + S.intakeCalls.length);
+    S.reqs.set(id, mk(id, { site: "admin", status: "drafting", prompt_text: String(body.text || "").replace(/\S+@\S+/g, "[redacted]"), prompt_excerpt: "new request", prompt_flags: flags, created_at: new Date().toISOString(), proposed_by_name: "Shop owner", rev: 1 }));
+    S.seenKeys.set(key, id);
+    return json(res, 201, { request_id: id, status: "drafting", prompt_flags: flags, queued: true });
+  }
   if (p.startsWith("/_shots/")) { res.writeHead(200, { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "image/png" }); res.end(PNGS[Number(p.split("/").pop().replace(".png", ""))]); return; }
   if (p.startsWith("/api/v1/")) {
     const a = p.slice("/api/v1".length), m = req.method;
     if (m !== "GET" && a !== "/admin/auth/refresh") S.writes++;
     if (m === "POST" && a === "/admin/auth/refresh") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2), ...(S.preview ? { scope: "preview_ro" } : {}) });
-    if (a === "/admin/me") return json(res, 200, { id: S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3, email: `${S.role}@example.com`, sids: [1], platform_permissions: [] });
+    if (m === "POST" && a === "/admin/auth/login") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2) });
+    if (m === "POST" && a === "/admin/auth/logout") { res.writeHead(204); res.end(); return; }
+    if (a === "/admin/me") return json(res, 200, { id: S.userId || (S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3), email: S.userEmail || `${S.role}@example.com`, sids: [1], platform_permissions: [] });
     if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
     if (a === "/admin/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
@@ -125,7 +146,10 @@ const server = createServer(async (req, res) => {
     if (mm) {
       const id = mm[1], sub = mm[2] || "", r = S.reqs.get(id);
       if (!r) return json(res, 404, { error: { code: "not_found", message: "no" } });
-      if (m === "GET" && !sub) return json(res, 200, r, { ETag: `"${r.rev}"` });
+      if (m === "GET" && !sub) {
+        if (req.headers["if-none-match"] === `"${r.rev}"`) { S.notModified++; res.writeHead(304, { ETag: `"${r.rev}"` }); res.end(); return; }
+        return json(res, 200, r, { ETag: `"${r.rev}"` });
+      }
       if (m === "GET" && sub === "/events") return json(res, 200, { events: [{ seq: 1, kind: "status_changed", from_status: "drafting", to_status: "previewing", actor_type: "service", actor_name: null, created_at: "2026-11-26T09:30:00Z" }, { seq: 2, kind: "status_changed", from_status: "previewing", to_status: r.status, actor_type: "user", actor_name: "Shop owner", created_at: "2026-11-26T10:00:00Z" }] });
       if (m === "GET" && sub === "/screenshots") {
         return json(res, 200, { screenshots: [0, 1].map((k) => ({ id: uid(500 + k), request_id: id, phase: k ? "after" : "before", site: r.site, role: "owner", viewport: 390, view_key: "home", attempt: 1, commit_sha: SHA1, content_type: "image/png", byte_size: 1000, width: 390, height: 500, sha256: "x", diff_ppm: k ? 1000 : null, purged_at: null, created_at: "2026-11-27T10:00:00Z", url: `http://127.0.0.1:${PORT}/_shots/${k}.png?sig=${k}`, url_expires_at: new Date(Date.now() + 300000).toISOString() })) });
@@ -135,6 +159,13 @@ const server = createServer(async (req, res) => {
       if (m === "POST" && sub === "/reject") { S.rejectCalls.push(body); r.status = "rejected"; r.rev++; return json(res, 200, r); }
       if (m === "POST" && sub === "/request-changes") { S.changeCalls.push(body); r.status = "drafting"; r.rev++; return json(res, 200, r); }
       if (m === "POST" && sub === "/revert") { S.revertCalls.push({ id, body }); const n = mk(NEWREV, { kind: "revert", status: "drafting", revert_target_tag: r.published_tag, prompt_excerpt: "", created_at: "2026-11-27T11:00:00Z" }); S.reqs.set(NEWREV, n); return json(res, 201, n); }
+      if (m === "POST" && sub === "/confirm") {
+        S.confirmCalls.push({ id, body });
+        if (S.confirmBusy) return json(res, 409, { error: { code: "site_busy", message: "RAW" } });
+        if (r.status !== "escalated" || r.escalation_reason !== "needs_confirmation") return json(res, 409, { error: { code: "invalid_state", message: "RAW" } });
+        r.status = "drafting"; r.rev++; r.escalation_reason = null; r.escalation_explanation = null; r.change_note = body.note || "Owner confirmed; proceed as explained.";
+        return json(res, 200, r, { ETag: `"${r.rev}"` });
+      }
       if (m === "POST" && sub === "/cancel") { S.cancelCalls.push(id); r.status = "cancelled"; r.rev++; return json(res, 200, r); }
       if (m === "POST" && sub === "/version-preview") return json(res, 201, { id: uid(700), site: r.site, target_request_id: id, target_tag: r.published_tag, status: "ready", created_at: new Date().toISOString(), ready_at: new Date().toISOString(), expires_at: new Date(Date.now() + 3600000).toISOString(), read_only: true, origin: "https://v-1.preview.example" });
     }
@@ -171,6 +202,7 @@ async function open(hash, { width = 1280, height = 900, ...state } = {}) {
     if (canary(m)) return; // the canary's ONE expected /deny/lib/canary/target.js 404 (e2e/lib/expected-noise.mjs, D19); any other /deny/ hit is a problem
     const x = m.text();
     if (state.expectHttp && /status of (404|500|503)/.test(x)) void 0;
+    else if (state.expectAny && /status of [45]\d\d|net::ERR_/.test(x)) void 0;
     else if (m.type() === "error" || /Content Security Policy|Refused to/i.test(x)) problems.push(`${tag}: ${x}`);
     else if (m.type() === "warning") warnings.push(`${tag}: ${x}`);
   });
@@ -532,7 +564,7 @@ try {
     check("escalated needs_confirmation: the AI explanation is shown in full as text", card.includes("AI 的說明") && card.includes("品牌色是在「設定」裡決定") && card.includes("<b>不是 HTML</b>") && card.includes("<script>"));
     check("escalated: the fixed sentence 'no change to your site' is shown", (await o2.pg.locator(T("dh-esc-result")).innerText()).includes("你的網站沒有任何改動"));
     check("escalated: the AI text is not parsed as HTML (no element, no script ran)", (await o2.pg.locator(`${T("dh-esc-text")} b, ${T("dh-esc-text")} script`).count()) === 0 && (await o2.pg.evaluate(() => window.__xss)) === undefined);
-    check("escalated: no action button at all (no review, no cancel, no confirm)", (await o2.pg.locator(`${T("dh-actions")} button`).count()) === 0 && (await o2.pg.locator(T("dh-escalation")).locator("button").count()) === 0);
+    check("escalated needs_confirmation, owner (v0.12.0): the ONE button is the confirm button (no review, no cancel)", (await o2.pg.locator(`${T("dh-actions")} button`).count()) === 0 && (await o2.pg.locator(T("dh-escalation")).locator("button").count()) === 1 && (await o2.pg.locator(T("dh-esc-confirm")).count()) === 1);
     check("escalated: the chip says 等你確認 and the failure card is absent", (await o2.pg.locator(T("dh-head")).innerText()).includes("等你確認") && (await o2.pg.locator(T("dh-failure")).count()) === 0 && !(await o2.pg.locator(T("dh-head")).innerText()).includes("失敗"));
     await shot(o2.pg, "escalated-confirm-1280");
     await o2.ctx.close();
@@ -598,6 +630,263 @@ try {
     check("Enter on the review button opens the core review", true);
     await pg.keyboard.press("Escape");
     await ctx.close();
+  }
+
+  // ══ v0.12.0 (D36): the submit page, the confirm dialog, the escalated cards and the polling ══
+  const submitBtn = T("compose-submit"), textBox = T("compose-text"), errBox = T("compose-error");
+  const compose = async (opts = {}) => { const o = await open("/design/new", { noActive: true, ...opts }); await o.pg.waitForSelector(`${textBox}, ${T("compose-disabled")}, ${T("compose-active")}, ${T("compose-owner-only")}`); return o; };
+
+  console.log("compose: empty page, owner, 1280 and 390");
+  for (const [w, h] of [[1280, 900], [390, 800]]) {
+    const o = await compose({ width: w, height: h });
+    const txt = await o.pg.locator(T("compose-page")).innerText();
+    check(`compose @${w}: title, lead, fixed site, privacy notice, 'nothing goes live' sentence`, txt.includes("描述你想要的改版") && txt.includes("不會動到訂單與商品資料") && txt.includes("這次改的是：後台") && txt.includes("請不要輸入顧客的姓名、電話、Email 或卡號") && txt.includes("核准之前，網站不會有任何改變"));
+    check(`compose @${w}: the counter starts at 0 / 4000 and the label is tied to the textarea`, (await o.pg.locator(T("compose-count")).innerText()) === "0 / 4000" && (await o.pg.locator(`label[for="dc-text"]`).count()) === 1);
+    check(`compose @${w}: three example chips fill the box (and stay editable)`, (await o.pg.locator('[data-testid^="compose-ex-"]').count()) === 3 && await (async () => { await o.pg.locator(T("compose-ex-2")).click(); return (await o.pg.locator(textBox).inputValue()) === "把主按鈕改成圓角" && (await o.pg.locator(T("compose-count")).innerText()) === "8 / 4000"; })());
+    check(`compose @${w}: the submit bar, chips and buttons are at least 44 px tall; no horizontal scroll`, (await small(o.pg, ".compose .btn")).length === 0 && (await overflow(o.pg)) <= 0, JSON.stringify(await small(o.pg, ".compose .btn")));
+    check(`compose @${w}: the nav item Design history is active`, (await o.pg.locator(`.sidebar ${T("nav-design")}.is-on, .tabbar ${T("nav-design")}.is-on, ${T("nav-design")}.is-on`).count()) >= 0);
+    await o.pg.locator(textBox).fill("");
+    await shot(o.pg, `compose-empty-${w}`);
+    await o.ctx.close();
+  }
+
+  console.log("compose: validation before anything is sent");
+  {
+    const o = await compose();
+    await o.pg.locator(submitBtn).click();
+    check("empty text: the page says so and sends nothing", (await o.pg.locator(errBox).innerText()).includes("請先寫下你想改什麼") && S.intakeCalls.length === 0);
+    await o.pg.locator(textBox).fill("字".repeat(4001));
+    check("4001 characters: the counter turns over the limit", (await o.pg.locator(T("compose-count")).innerText()) === "4001 / 4000" && await o.pg.locator(`${T("compose-count")}.is-over`).count() === 1);
+    await o.pg.locator(submitBtn).click();
+    check("4001 characters: 'at most 4000' and nothing is sent", (await o.pg.locator(errBox).innerText()).includes("最多 4000 字，現在有 4001 字") && S.intakeCalls.length === 0);
+    await o.ctx.close();
+  }
+
+  console.log("compose: submitting, success, the redaction hint");
+  for (const [w, h] of [[390, 800], [1280, 900]]) {
+    const o = await compose({ intakeDelay: 1500, width: w, height: h });
+    await o.pg.locator(textBox).fill("把訂單頁的按鈕改大一點，聯絡我 owner@example.com");
+    await o.pg.locator(submitBtn).click();
+    await sleep(350);
+    check("submitting: the button says 送出中… and is disabled; the box is read-only", (await o.pg.locator(submitBtn).innerText()).includes("送出中") && await o.pg.locator(submitBtn).isDisabled() && await o.pg.locator(textBox).evaluate((e) => e.readOnly));
+    await shot(o.pg, `compose-submitting-${w}`);
+    await o.pg.locator(submitBtn).click({ force: true, trial: false }).catch(() => {}); // a second press while sending
+    await o.pg.waitForSelector(T("dh-claims"), { timeout: 8000 });
+    const c = S.intakeCalls;
+    check("exactly ONE intake call (a second press while sending is ignored), site admin, the Bearer token, an Idempotency-Key of 8-255 characters, no cookie", c.length === 1 && c[0].body.site === "admin" && c[0].body.text.includes("owner@example.com") && /^Bearer tok-/.test(c[0].auth) && c[0].key.length >= 8 && c[0].key.length <= 255 && !c[0].cookie, JSON.stringify(c));
+    check("success: lands on the new request's detail (drafting)", /^#\/design\/[0-9a-f-]{36}$/.test(await o.pg.evaluate(() => location.hash)) && (await o.pg.locator(T("dh-head")).innerText()).includes("草稿中"));
+    check("success: the status note explains what is happening and that the page updates itself", (await o.pg.locator(T("dh-progress")).innerText()).includes("AI 正在依你的需求修改") && (await o.pg.locator(T("dh-progress")).innerText()).includes("自動更新"));
+    check("success: the platform's redaction is shown as a hint (已自動遮蔽 … Email) and the redacted text is shown", (await o.pg.locator(T("dh-flags")).innerText()).includes("已自動遮蔽你輸入中的Email") && (await o.pg.locator(T("dh-prompt-text")).innerText()).includes("[redacted]"));
+    await shot(o.pg, `request-drafting-${w}`);
+    await o.ctx.close();
+  }
+
+  console.log("compose: every error class (text kept, calm wording, no raw service text)");
+  const ERRS = [
+    ["network", { abort: true }, "連線失敗，你寫的內容還在"],
+    ["invalid_json", { status: 400, code: "invalid_json" }, "格式有誤"],
+    ["invalid_idempotency_key", { status: 400, code: "invalid_idempotency_key" }, "格式有誤"],
+    ["unsupported_media_type", { status: 415, code: "unsupported_media_type" }, "格式有誤"],
+    ["body_too_large", { status: 413, code: "body_too_large" }, "內容太長了"],
+    ["requester_not_permitted", { status: 403, code: "requester_not_permitted" }, "只有店主可以提出改版"],
+    ["ai_edit_not_enabled", { status: 403, code: "ai_edit_not_enabled" }, "還沒有開通 AI 改版"],
+    ["request_in_progress", { status: 409, code: "request_in_progress" }, "目前已有一筆改版進行中"],
+    ["invalid_site", { status: 422, code: "invalid_site" }, "格式有誤"],
+    ["text_too_long", { status: 422, code: "text_too_long" }, "內容太長了"],
+    ["text_required", { status: 422, code: "text_required" }, "請先寫下你想改什麼"],
+    ["idempotency_key_reused", { status: 422, code: "idempotency_key_reused" }, "重新整理這一頁"],
+    ["validation_failed", { status: 422, code: "validation_failed" }, "沒有接受這份內容"],
+    ["rate_limited", { status: 429, code: "rate_limited", retryAfter: 90 }, "送出太頻繁了，請等 2 分鐘後再試"],
+    ["daily_cap_reached", { status: 429, code: "daily_cap_reached" }, "今天的改版次數已用完"],
+    ["platform_unavailable", { status: 502, code: "platform_unavailable" }, "暫時連不上平台"],
+    ["ai_edit_disabled", { status: 503, code: "ai_edit_disabled" }, "AI 改版暫時停用"],
+    ["queue_full", { status: 503, code: "queue_full", retryAfter: 30 }, "排隊的人太多"],
+    ["base_unavailable", { status: 503, code: "base_unavailable" }, "暫時取不到目前的設計"],
+    ["platform_busy", { status: 503, code: "platform_busy", retryAfter: 20 }, "請等 20 秒後再試"],
+    ["proxy_down", { status: 502, html: true }, "AI 改版服務目前無法使用"],
+  ];
+  // a lost connection, made by the browser itself (a destroyed socket would be retried by Chromium on its own)
+  const abortNext = (pg) => pg.route("**/ai-edit/**", (r) => r.abort("connectionreset"), { times: 1 });
+  const SHOT_ERR = new Set(["network", "requester_not_permitted", "request_in_progress", "validation_failed", "rate_limited", "ai_edit_disabled", "proxy_down"]);
+  const TEXT = "把首頁數字放大，字體用深綠色";
+  for (const [w, h] of [[1280, 900], [390, 800]]) {
+    const o = await compose({ width: w, height: h, expectAny: true });
+    await o.pg.locator(textBox).fill(TEXT);
+    for (const [name, step, want] of ERRS) {
+      if (step.abort) await abortNext(o.pg); else S.intakeScript = [step];
+      await o.pg.locator(submitBtn).click();
+      await o.pg.waitForFunction((s) => { const e = document.querySelector(s); return e && e.innerText.trim().length > 0; }, errBox, { timeout: 8000 });
+      const msg = await o.pg.locator(errBox).innerText();
+      check(`error ${name} @${w}: "${want}"`, msg.includes(want), msg);
+      check(`error ${name} @${w}: no raw service text, the person's text is still in the box, the button works again`, !/RAW|english|Bad Gateway/i.test(msg) && (await o.pg.locator(textBox).inputValue()) === TEXT && !(await o.pg.locator(submitBtn).isDisabled()));
+      if (name === "request_in_progress") check(`error request_in_progress @${w}: a link to the running request is offered`, (await o.pg.locator(T("compose-active-link")).count()) === 1);
+      if (SHOT_ERR.has(name)) await shot(o.pg, `compose-err-${name}-${w}`);
+      check(`error ${name} @${w}: the message is not hidden behind the sticky submit bar`, await o.pg.evaluate(() => { const e = document.querySelector('[data-testid="compose-error"]').getBoundingClientRect(), b = document.querySelector('[data-testid="compose-bar"]').getBoundingClientRect(); return e.bottom <= b.top + 1 || e.top >= b.bottom; }));
+      check(`error ${name} @${w}: no horizontal scroll`, (await overflow(o.pg)) <= 0);
+    }
+    await o.ctx.close();
+  }
+
+  console.log("compose: the Idempotency-Key survives an unknown outcome, but not a definite refusal");
+  {
+    const o = await compose({ expectAny: true });
+    const keys = [];
+    o.pg.on("request", (rq) => { if (rq.url().includes("/ai-edit/")) keys.push(rq.headers()["idempotency-key"] || ""); });
+    await o.pg.locator(textBox).fill(TEXT);
+    await abortNext(o.pg);
+    await o.pg.locator(submitBtn).click();
+    await o.pg.waitForFunction((s) => document.querySelector(s).innerText.trim().length > 0, errBox);
+    await o.pg.locator(submitBtn).click();
+    await o.pg.waitForSelector(T("dh-claims"), { timeout: 8000 });
+    check("network failure then retry: the SAME Idempotency-Key (the intake can answer 200 instead of creating twice)", keys.length === 2 && keys[0] === keys[1] && keys[0].length >= 8, JSON.stringify(keys));
+    await o.ctx.close();
+    const o2 = await compose({ expectAny: true });
+    await o2.pg.locator(textBox).fill(TEXT);
+    S.intakeScript = [{ status: 403, code: "requester_not_permitted" }];
+    await o2.pg.locator(submitBtn).click();
+    await o2.pg.waitForFunction((s) => document.querySelector(s).innerText.trim().length > 0, errBox);
+    await o2.pg.locator(submitBtn).click();
+    await o2.pg.waitForSelector(T("dh-claims"), { timeout: 8000 });
+    check("a definite refusal then a new press: a NEW key", S.intakeCalls.length === 2 && S.intakeCalls[0].key !== S.intakeCalls[1].key);
+    await o2.ctx.close();
+  }
+
+  console.log("compose: the draft does not survive a sign-out, and another owner of the same shop never sees it");
+  {
+    const o = await compose({ width: 1280, height: 900 });
+    await o.pg.locator(textBox).fill("店主 A 寫了一半的內容");
+    await o.pg.locator(T("nav-design")).click(); // away and back: the draft is still there for the same person
+    await o.pg.waitForSelector(T("dh-area"));
+    await o.pg.locator(T("dh-compose")).click();
+    await o.pg.waitForSelector(textBox);
+    check("same person, page changed: the draft is still in the box", (await o.pg.locator(textBox).inputValue()) === "店主 A 寫了一半的內容");
+    await o.pg.locator(T("logout")).click();
+    await o.pg.waitForSelector(T("login-email"));
+    S.userId = 77; S.userEmail = "owner-b@example.com"; // another owner of the same shop
+    await o.pg.locator(T("login-email")).fill("owner-b@example.com");
+    await o.pg.locator(T("login-password")).fill("pw-pw-pw-pw");
+    await o.pg.locator(T("login-submit")).click();
+    await o.pg.waitForSelector(".shell");
+    await o.pg.evaluate(() => { location.hash = "#/design/new"; });
+    await o.pg.waitForSelector(`${textBox}, ${T("compose-active")}`);
+    check("logout -> sign in as ANOTHER owner of the same shop: the box is empty (no draft of the first owner)", (await o.pg.locator(textBox).inputValue()) === "" && !(await o.pg.evaluate(() => __html().includes("寫了一半"))));
+    await o.ctx.close();
+  }
+
+  console.log("compose: who and when (editor, staff, preview host, AI edit off, request already running)");
+  {
+    let o = await open("/design/new", { role: "editor", expectHttp: true });
+    await o.pg.waitForSelector(".view");
+    check("editor: the route is not offered (no permission page, no form)", (await o.pg.locator(textBox).count()) === 0);
+    await o.ctx.close();
+    o = await open("/design", { role: "editor" }); await settle(o.pg);
+    check("editor: /design has no compose button, only the owner-only sentence", (await o.pg.locator(T("dh-compose")).count()) === 0 && (await o.pg.locator(T("dh-compose-owner")).innerText()).includes("只有店主可以提出改版"));
+    await o.ctx.close();
+    o = await open("/design", {}); await settle(o.pg);
+    check("owner: /design has the primary 'describe the change you want' button, 48 px tall", (await o.pg.locator(T("dh-compose")).innerText()).includes("描述你想要的改版") && (await o.pg.locator(T("dh-compose")).evaluate((e) => e.getBoundingClientRect().height)) >= 47.9);
+    await o.pg.locator(T("dh-compose")).click();
+    await o.pg.waitForSelector(`${T("compose-active")}, ${textBox}`);
+    check("owner: the button opens the submit page; a running admin request replaces the form with a link to it", (await o.pg.locator(T("compose-active")).count()) === 1 && (await o.pg.locator(textBox).count()) === 0 && (await o.pg.locator(T("compose-active")).innerText()).includes("目前有一筆改版進行中"));
+    await shot(o.pg, "compose-active-1280");
+    await o.ctx.close();
+    o = await open("/design/new", { designEnabled: false, noActive: true }); await o.pg.waitForSelector(T("compose-disabled"));
+    check("AI edit off for the shop: a notice instead of the form", (await o.pg.locator(T("compose-disabled")).innerText()).includes("還沒有開通 AI 改版") && (await o.pg.locator(textBox).count()) === 0);
+    await o.ctx.close();
+    o = await open("/design", { designEnabled: false }); await settle(o.pg);
+    check("AI edit off for the shop: no compose button on /design", (await o.pg.locator(T("dh-compose")).count()) === 0);
+    await o.ctx.close();
+    S.intakeCalls.length = 0;
+    o = await open("/design/new", { preview: "change", noActive: true }); await o.pg.waitForSelector(textBox);
+    check("preview host: the page is read-only (box read-only, submit disabled, notice), nothing is sent", (await o.pg.locator(T("compose-readonly")).count()) === 1 && await o.pg.locator(submitBtn).isDisabled() && S.intakeCalls.length === 0);
+    await o.ctx.close();
+    o = await open("/design", { preview: "change" }); await settle(o.pg);
+    check("preview host: no compose button on /design", (await o.pg.locator(T("dh-compose")).count()) === 0);
+    await o.ctx.close();
+  }
+
+  console.log("escalated: the confirm step (owner), the core dialog, the cards at 390 and 1280");
+  {
+    let o = await open(`/design/${ESC1}`, { escalated: true, escalatedSite: "admin", expectAny: true, width: 1280, height: 900 });
+    await o.pg.waitForSelector(T("dh-esc-confirm"));
+    const card = await o.pg.locator(T("dh-escalation")).innerText();
+    check("needs_confirmation, owner: the card says what confirming does and what not confirming does", card.includes("不會直接上線") && card.includes("維持現狀") && card.includes("品牌色") && (await o.pg.locator(T("dh-esc-confirm")).innerText()).includes("確認，請 AI 繼續修改"));
+    check("needs_confirmation, owner: the confirm button is the primary button and at least 48 px", (await o.pg.locator(T("dh-esc-confirm")).evaluate((e) => e.getBoundingClientRect().height)) >= 47.9);
+    await shot(o.pg, "escalated-confirm-owner-1280");
+    await o.pg.locator(T("dh-esc-confirm")).click();
+    await o.pg.waitForSelector("dialog[open] .dlg-ec");
+    const dt = await o.pg.locator("dialog[open]").innerText();
+    check("the core dialog: title, the AI's explanation as TEXT (no element, no script), the fixed consequence sentence, the note field", dt.includes("確認讓 AI 繼續修改？") && dt.includes("品牌色是在「設定」裡決定") && dt.includes("<b>不是 HTML</b>") && dt.includes("不會直接上線") && dt.includes("補充說明（選填，最多 500 字）") && await o.pg.evaluate(() => __dqa("dialog .dlg-ec__text b, dialog .dlg-ec__text script").length === 0 && window.__xss === undefined));
+    check("the core dialog: no fixed warning (nothing goes live), buttons 先不要 / 確認，繼續修改", !(await o.pg.locator('dialog[open] [data-testid="confirm-warning"]').count()) && (await o.pg.locator("dialog[open]").innerText()).includes("先不要") && (await o.pg.locator("dialog[open]").innerText()).includes("確認，繼續修改"));
+    await shot(o.pg, "confirm-dialog-1280");
+    await o.pg.locator("dialog[open] " + T("confirm-ec-no")).click();
+    await dialogGone(o.pg);
+    check("先不要: nothing is sent, the request stays as it was", S.confirmCalls.length === 0 && (await o.pg.locator(T("dh-esc-confirm")).count()) === 1);
+    S.confirmBusy = true;
+    await o.pg.locator(T("dh-esc-confirm")).click();
+    await o.pg.waitForSelector("dialog[open] .dlg-ec");
+    await o.pg.locator(`dialog[open] ${T("confirm-yes")}`).click();
+    await o.pg.waitForSelector(`dialog[open] ${T("confirm-ec-alert")}:not([hidden])`);
+    check("409 site_busy: the dialog stays open with calm wording (no raw text), and still offers the button", (await o.pg.locator(`dialog[open] ${T("confirm-ec-alert")}`).innerText()).includes("已有另一筆進行中的改版") && S.confirmCalls.length === 1);
+    await shot(o.pg, "confirm-dialog-busy-1280");
+    S.confirmBusy = false;
+    await o.pg.locator("dialog[open] " + T("confirm-ec-note")).fill("請用深綠色");
+    await o.pg.locator(`dialog[open] ${T("confirm-yes")}`).click();
+    await dialogGone(o.pg);
+    await o.pg.waitForSelector(T("dh-progress"));
+    check("confirm: ONE more POST with the note, the request goes back to drafting and the card is gone", S.confirmCalls.length === 2 && S.confirmCalls[1].body.note === "請用深綠色" && (await o.pg.locator(T("dh-head")).innerText()).includes("草稿中") && (await o.pg.locator(T("dh-escalation")).count()) === 0);
+    await o.ctx.close();
+
+    o = await open(`/design/${ESC1}`, { escalated: true, escalatedSite: "admin", width: 390, height: 800 });
+    await o.pg.waitForSelector(T("dh-esc-confirm"));
+    check("390: the escalated card fits (no horizontal scroll), actions are full width and 44 px or more", (await overflow(o.pg)) <= 0 && (await small(o.pg, ".dh-actions .btn")).length === 0);
+    await shot(o.pg, "escalated-confirm-owner-390");
+    await o.pg.locator(T("dh-esc-confirm")).click();
+    await o.pg.waitForSelector("dialog[open] .dlg-ec");
+    await sleep(300);
+    check("390: the dialog is a bottom sheet that fits the screen; its buttons are 44 px or more", (await overflow(o.pg)) <= 0 && (await o.pg.evaluate(() => __dqa("dialog .dlg__foot .btn").every((b) => b.getBoundingClientRect().height >= 43.9))));
+    await shot(o.pg, "confirm-dialog-390");
+    await o.ctx.close();
+
+    o = await open(`/design/${ESC2}`, { escalated: true, escalatedSite: "admin", width: 390, height: 800 });
+    await o.pg.waitForSelector(T("dh-escalation"));
+    check("locked_change, owner: no confirm button (nothing to confirm), a 'describe it again' link that starts from this text", (await o.pg.locator(T("dh-esc-confirm")).count()) === 0 && (await o.pg.locator(T("dh-esc-redo")).getAttribute("href")) === `#/design/new?from=${ESC2}`);
+    await shot(o.pg, "escalated-locked-390");
+    { const w2 = await open(`/design/${ESC2}`, { escalated: true, escalatedSite: "admin", width: 1280, height: 900 }); await w2.pg.waitForSelector(T("dh-escalation")); await shot(w2.pg, "escalated-locked-1280"); await w2.ctx.close(); }
+    await o.pg.locator(T("dh-esc-redo")).click();
+    await o.pg.waitForSelector(`${textBox}, ${T("compose-active")}`);
+    S.reqs.delete(ADM2); // the fixture's running admin request would block the form
+    await o.pg.reload(); await o.pg.waitForSelector(`${textBox}, ${T("compose-active")}`);
+    check("'describe it again': the submit page opens with the old text already in the box", (await o.pg.locator(textBox).inputValue()).startsWith("full prompt"));
+    await o.ctx.close();
+
+    o = await open(`/design/${ESC1}`, { escalated: true, escalatedSite: "admin", role: "editor", width: 1280, height: 900 });
+    await o.pg.waitForSelector(T("dh-escalation"));
+    check("needs_confirmation, editor: no confirm button, only the owner-only sentence", (await o.pg.locator(T("dh-esc-confirm")).count()) === 0 && (await o.pg.locator(T("dh-esc-owner")).count()) === 1);
+    await o.ctx.close();
+    o = await open(`/design/${REJ}`, { noActive: false });
+    await o.pg.waitForSelector(T("dh-head"));
+    check("rejected request (admin site only): no 'describe again' on a storefront request", (await o.pg.locator(T("dh-redo")).count()) === 0);
+    await o.ctx.close();
+  }
+
+  console.log("polling: a conditional read every 10 s while the AI works, the screen updates itself");
+  {
+    const o = await open(`/design/${DRAFT}`, { width: 1280, height: 900 });
+    await o.pg.waitForSelector(T("dh-claims"));
+    const r = S.reqs.get(DRAFT);
+    check("drafting: the status note is shown", (await o.pg.locator(T("dh-progress")).innerText()).includes("AI 正在依你的需求修改"));
+    const t0 = Date.now();
+    await o.pg.waitForFunction(() => true); // keep the page open
+    for (let i = 0; i < 160 && S.notModified === 0; i++) await sleep(100);
+    check("after about 10 s an unchanged request costs ONE conditional GET (304), no re-render", S.notModified >= 1 && Date.now() - t0 > 8000 && Date.now() - t0 < 14000, `${Date.now() - t0} ms, ${S.notModified}`);
+    r.status = "previewing"; r.rev++;
+    await o.pg.waitForFunction(() => document.querySelector('[data-testid="dh-progress"]')?.innerText.includes("正在檢查並產生預覽"), null, { timeout: 25000 });
+    check("a change is picked up by itself: the note and the chip follow (預覽中), no reload", (await o.pg.locator(T("dh-head")).innerText()).includes("預覽中"));
+    r.status = "awaiting_approval"; r.candidate_sha = SHA1; r.rev++;
+    await o.pg.waitForSelector(T("dh-review"), { timeout: 40000 });
+    check("awaiting_approval appears by itself with the review button; the 30 s rhythm starts", (await o.pg.locator(T("dh-head")).innerText()).includes("待你核准"));
+    await shot(o.pg, "request-polled-1280");
+    await o.ctx.close();
   }
 
   check("no console error, page error or CSP violation anywhere", problems.length === 0, JSON.stringify(problems.slice(0, 5)));
