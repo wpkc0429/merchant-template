@@ -26,7 +26,7 @@ test('the changelog has a v0.11.0 section above v0.10.0 with the API contract an
   const body = log.slice(i, log.indexOf('\n## v0.10.0'));
   for (const n of ['customer_cancel_policy', 'unpaid_and_unshipped', 'shop.update', 'cutoff_hours_before_delivery', 'no confirmation', 'no `ctx` function', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: none/m);
-  assert.equal(JSON.parse(f('template.json')).version, '0.11.1', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.11.2', 'template.json carries the release version');
 });
 
 test('the policy card is wired in the core: lib (enum, sealed capability), controller (permission, validation, no confirmation), ui (select, busy guard), fixed text', async () => {
