@@ -319,6 +319,9 @@ The navigation entry `content` (icon `content`) is listed only for roles with `c
 * Create `<script>`, `<iframe>`, `<object>`, `<embed>`, `<link>`, `<meta>`, `<style>`, or any element with a form `action`.
 * Set `on*` handlers from strings, assign `.onclick = ...`, or call `setTimeout("code")`.
 * Put an external URL (`https://...`, `//...`, `javascript:`) in a string, a link, an image or CSS.
+* Build or edit stylesheets from code (`CSSStyleSheet`, `adoptedStyleSheets`, `document.styleSheets`, and the members `.replaceSync`, `.insertRule`, `.deleteRule`, `.addRule`, `.removeRule`, `.cssText`, `.cssRules`): styles live in `theme.css` / `tokens.css`.
+  Style values written from JS (`h(..., { style: { ... } })`, `el.style.x = "..."`, `style.setProperty(name, "...")`) follow the CSS rules: `url()` may only be a `data:image` URI, and
+  `@import`, `expression()` and similar are refused.
 * Obfuscate: string concatenation of literals, computed member access with templates/calls (`ctx.ui["h"+x]`),
   computed access on `ctx`.
 * Use a `ctx` name that is not in `lib/public-api.json`.
