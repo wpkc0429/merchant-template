@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, tmp, cleanup, node } from './helpers.mjs';
-import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run, LABEL_WORDS, H1_MAX_BYTES, H1_MAX_SWITCHES } from '../scripts/check-uiux.mjs';
+import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run, LABEL_WORDS, H1_MAX_BYTES, H1_MAX_SWITCHES, stripSelArgs, LABEL_SEL_MAX } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
 const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
@@ -444,28 +444,59 @@ test('D38 review fixes: label list in code, D38 and the changelog agree, and the
   const d38 = dec.slice(dec.indexOf('### D38.'), dec.indexOf('### D37.')), sec = cl.slice(cl.indexOf('## v0.12.3'), cl.indexOf('## v0.12.2'));
   assert.ok(LABEL_WORDS.has('overline'));
   for (const w of LABEL_WORDS) { assert.ok(d38.includes('`' + w + '`'), 'D38 lists ' + w); assert.ok(sec.includes('`' + w + '`'), 'changelog lists ' + w); }
-  for (const n of ['if`-chain', 'object map', 'accepted limitation', String(H1_MAX_BYTES), String(H1_MAX_SWITCHES), 'innermost named function', 'exact bare', 'same at-rule context', ':not(', 'escape', 'linear time']) assert.ok(d38.includes(n), n);
+  for (const n of ['if`-chain', 'object map', 'accepted limitation', String(H1_MAX_BYTES), String(H1_MAX_SWITCHES), 'innermost named function', 'exact bare', 'same at-rule context', ':not(', 'escape', 'single passes', 'outermost switches', '5 seconds', 'work budget', 'unclosed block at the end of a file', 'nested `@font-face`', '2000 characters']) assert.ok(d38.includes(n), n);
   assert.doesNotMatch(d38, /stays linear/);
 });
 
-test('D38 timing: hostile shapes finish fast (linear algorithms) and the size cap is a clear h1-unchecked', () => {
-  const ms = (fn) => { const t = Date.now(); const r = fn(); return [Date.now() - t, r]; };
-  const shapes = {
-    'division, 600 KB': 'a / b '.repeat(100000),
-    'unclosed parens': 'function f( '.repeat(20000),
-    'many route switches': 'switch(route){case "a": x(); }'.repeat(20000),
-    'functions without a body': 'function f() '.repeat(40000),
-    'var x = function;': 'var a=function;'.repeat(60000),
-    'regex openers': '(/['.repeat(100000),
-    'equals-slash': '= / '.repeat(100000),
-    'comment openers': 'x(/*'.repeat(25000),
-    'quotes': "'".repeat(50000),
-    'unclosed functions': 'function f(){'.repeat(40000),
-    'many functions and calls': 'function f(){return 1}\n'.repeat(20000) + 'f(); '.repeat(60000) + "switch (route) { case 'a': f(); }",
-    'one switch, many cases': 'function x(){ switch(route){' + Array.from({ length: 20000 }, (_, i) => 'case "c' + i + '": y(); break;').join('') + '}}',
-    'deep nested functions': Array.from({ length: 4000 }, (_, i) => 'function f' + i + '(){').join('') + '}'.repeat(4000),
+test('D38 timing: hostile shapes at the 1 MB cap finish within a firm bound (JS, CSS), and the caps are clear h1-unchecked messages', () => {
+  const M = H1_MAX_BYTES, BOUND = 5000;
+  const fill = (unit, n) => unit.repeat(Math.floor(n / unit.length));
+  const js = {
+    'block comment of spaces': '/*' + ' '.repeat(M - 4) + '*/',
+    'blank lines': '\n'.repeat(M),
+    'template literal with newlines': '`' + '\n'.repeat(M - 2) + '`',
+    'spaces': ' '.repeat(M),
+    'identifier then spaces, no paren': fill('a' + ' '.repeat(99), M),
+    'function keyword then spaces': fill('function' + ' '.repeat(92), M),
+    'division': fill('a / b ', M),
+    'regex openers': fill('(/[', M),
+    'equals-slash': fill('= / ', M),
+    'comment openers': fill('x(/*', M),
+    'quotes': "'".repeat(M),
+    'unclosed parens': fill('function f( ', M),
+    'unclosed functions': fill('function f(){', M),
+    'functions without a body': fill('function f() ', M),
+    'var x = function;': fill('var a=function;', M),
+    'sequential route switches': fill('switch(route){case "a": x(); }', M),
+    'nested route switches around 1 MB of calls': 'function f(){}\n' + 'switch(route){case "a":'.repeat(200) + fill('f(); ', M - 6000) + '}'.repeat(200),
+    'many functions and calls': fill('function f(){return 1}\n', 400000) + fill('f(); ', 500000) + "switch (route) { case 'a': f(); }",
+    'one switch, many cases': 'function x(){ switch(route){' + fill('case "c1": y(); break;', M - 100) + '}}',
+    'deeply nested functions': Array.from({ length: 4000 }, (_, i) => 'function f' + i + '(){').join('') + '}'.repeat(4000),
   };
-  for (const [name, src] of Object.entries(shapes)) { assert.ok(src.length <= H1_MAX_BYTES, name + ' fits under the cap'); const [t] = ms(() => scanH1(src, 'a.js')); assert.ok(t < 2500, name + ' took ' + t + ' ms'); }
+  const css = {
+    'unclosed [': '.a[' + 'x'.repeat(M),
+    'nested :not( at 1 MB': '.a' + fill(':not(', M) + ' { letter-spacing: 1px }',
+    'nested :not( x 20000': '.a' + ':not('.repeat(20000) + ' { letter-spacing: 1px }',
+    'long selector': fill('.a', M) + ' { letter-spacing: 1px }',
+    'many rules': fill('.a { letter-spacing: 1px; color: red !important }\n', M),
+    'many declarations': '.a {' + fill('color:red;', M) + '}',
+    'many commas': '.a' + fill(',.b', M) + '{letter-spacing:1px}',
+    'many closed :not()': '.a' + fill(':not(.b)', M) + '{letter-spacing:1px}',
+    'spaces in a selector': '.a' + ' '.repeat(M) + '.b { letter-spacing: 1px }',
+    'spaces in the important token': '.a { color: red !' + ' '.repeat(M) + 'important }',
+    'bangs': '.a { x: ' + '!'.repeat(M) + ' }',
+    'unclosed comment': '/*' + 'x'.repeat(M),
+    'nested @font-face': fill('@font-face {', M),
+    'nested @media, closed': '@media x{'.repeat(20000) + '.a{color:red}' + '}'.repeat(20000),
+    'nested @media, unclosed': fill('@media x{', M),
+    'rules in one @media': '@media x{' + fill('.a { letter-spacing: 1px }\n', M) + '}',
+    'long text then a closing brace': '@media x{' + 'a'.repeat(M) + '}',
+  };
+  const slow = [], times = [];
+  for (const [name, src] of Object.entries(js)) { assert.ok(src.length <= M, name + ' fits under the cap'); const t = Date.now(); scanH1(src, 'a.js'); const d = Date.now() - t; times.push(`js  ${name} (${src.length} bytes): ${d} ms`); if (d > BOUND) slow.push(`js ${name}: ${d} ms`); }
+  for (const [name, src] of Object.entries(css)) { const t = Date.now(); scanCss(src, 'a.css'); const d = Date.now() - t; times.push(`css ${name} (${src.length} bytes): ${d} ms`); if (d > BOUND) slow.push(`css ${name}: ${d} ms`); }
+  console.log(times.join('\n'));
+  assert.deepEqual(slow, [], 'each shape must finish within ' + BOUND + ' ms');
   assert.deepEqual(scanH1('`${'.repeat(30000), 'a.js').map((x) => x.rule), ['h1-unchecked'], 'deep template nesting is unreadable, not a crash');
   assert.equal(lexJs('`${'.repeat(30000)), null);
   const big = scanH1('x'.repeat(H1_MAX_BYTES + 1), 'a.js');
@@ -473,9 +504,31 @@ test('D38 timing: hostile shapes finish fast (linear algorithms) and the size ca
   assert.match(big[0].text, /larger than 1000000 bytes/);
   const many = scanH1('function f(){}\n' + 'switch (route) { case "a": f(); }\n'.repeat(H1_MAX_SWITCHES + 5), 'a.js');
   assert.ok(many.some((x) => x.rule === 'h1-unchecked' && /more than 200 switches/.test(x.text)));
-  // results are unchanged by the linear rewrite: an <h1 reached through a callee chain is found, line numbers are source lines
+  const work = scanH1('function f(){}\n' + 'f()'.repeat(325000) + 'switch (route) { case "a": f(); }\n'.repeat(H1_MAX_SWITCHES), 'a.js');
+  assert.ok(work.some((x) => x.rule === 'h1-unchecked' && /work cap/.test(x.text)), JSON.stringify(work.map((x) => x.text).slice(0, 2)));
+  // only OUTERMOST route switches are read: the inner one is part of the clause of the outer one
+  const nested = scanH1('function h(){ return "<h1>x</h1>"; }\nfunction page(){ var m;\n switch (route) { case "a": switch (route) { case "z": m = "p"; } m = h(); break; case "b": m = "q"; } return m; }', 'a.js');
+  assert.deepEqual(nested.map((x) => /route '(\w+)'/.exec(x.text)[1]), ['b']);
+  // results are unchanged by the single-pass rewrite: an <h1 reached through a callee chain is found, line numbers are source lines
   const src = '// c\nfunction a(){ return b(); }\nfunction b(){ return "<h1>x</h1>"; }\nfunction page(){ var m;\n switch (route) { case "x": m = a(); break; case "y": m = "p"; }\n return m; }';
   const r = scanH1(src, 'a.js');
   assert.equal(r.length, 1);
   assert.match(r[0].text, /route 'y' \(no function, line 5\)/);
+  // a declaration name is not a call; a call across a long whitespace run still is
+  assert.equal(scanH1('function a(){ return "<h1>x</h1>"; }\nfunction page(){ var m;\n switch (route) { case "x": m = a' + ' '.repeat(5000) + '(); break; case "y": m = a' + '\n'.repeat(5000) + '(); } return m; }', 'a.js').length, 0);
+  const decl = scanH1('function page(){ function z(){ return "<h1>x</h1>"; }\n var m; switch (route) { case "q": m = "p"; } return m; }', 'a.js');
+  assert.deepEqual(decl.map((x) => x.rule), ['h1-missing'], 'the name in `function z(` is no call, so page does not reach the nested helper');
+});
+
+test('D38 css: selector arguments are stripped in one pass; over-long selectors, the nest depth and the line numbers', () => {
+  assert.equal(stripSelArgs('p:not(.a:not(.b)) .c[x="y"]:is(.d, .e)'), 'p .c');
+  assert.equal(stripSelArgs('.a[x'), '.a');
+  assert.equal(stripSelArgs('.a:not(.b'), '.a');
+  assert.equal(rules('.label' + ' '.repeat(10) + '.x'.repeat(LABEL_SEL_MAX) + ' { letter-spacing: .1em }', 'letter-spacing').length, 1, 'a selector over the cap is reported even though it holds a label word');
+  assert.equal(rules('.' + 'a'.repeat(100) + '-label { letter-spacing: .1em }', 'letter-spacing').length, 0);
+  assert.equal(sc('.a {\n}\n\n\n.b { letter-spacing: 1px }').find((x) => x.rule === 'letter-spacing').line, 5);
+  assert.equal(sc('@media x {\n .a { letter-spacing: 1px }\n}').find((x) => x.rule === 'letter-spacing').line, 2);
+  const deep = '@media x{'.repeat(40) + '.a{ letter-spacing: 1px }' + '}'.repeat(40);
+  assert.equal(rules(deep, 'letter-spacing').length, 0, 'rules nested deeper than 32 at-rules are not read');
+  assert.equal(rules('@media x{'.repeat(5) + '.a{ letter-spacing: 1px }' + '}'.repeat(5), 'letter-spacing').length, 1);
 });

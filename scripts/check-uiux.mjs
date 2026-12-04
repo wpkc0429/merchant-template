@@ -110,10 +110,13 @@ export function stripComments(css) {
 }
 
 /* Flat list of style rules: {sel, body, at:[enclosing at-rule preludes], line}. Strings and url() are skipped. */
-export function parseRules(css) {
-  const src = stripComments(css), out = [], stack = [];
+export function parseRules(css, nest = 0) {
+  const src = nest ? css : stripComments(css), // a nested call gets text that is already comment-free
+    out = [], stack = [];
   let i = 0, start = 0;
-  const lineOf = (p) => src.slice(0, p).split('\n').length;
+  const nls = []; for (let k = src.indexOf('\n'); k >= 0; k = src.indexOf('\n', k + 1)) nls.push(k); // line starts once, binary search per rule (slicing per rule was quadratic)
+  const lineOf = (p) => { let lo = 0, hi = nls.length; while (lo < hi) { const m = (lo + hi) >> 1; if (nls[m] < p) lo = m + 1; else hi = m; } return lo + 1; };
+  const skipWs = (k) => { while (k < src.length && /\s/.test(src[k])) k++; return k; };
   while (i < src.length) {
     const c = src[i];
     if (c === '"' || c === "'") { const q = c; i++; while (i < src.length && src[i] !== q) i += src[i] === '\\' ? 2 : 1; i++; continue; }
@@ -130,10 +133,10 @@ export function parseRules(css) {
       }
       const inner = src.slice(i + 1, j - 1);
       if (prelude.startsWith('@')) {
-        if (/^@(media|supports|layer|container|scope)\b/i.test(prelude) && /\{|\}/.test(inner) && /[^{}]*\{/.test(inner)) {
-          for (const r of parseRules(inner)) out.push({ ...r, at: [prelude, ...r.at], line: r.line + lineOf(i) - 1 });
+        if (/^@(media|supports|layer|container|scope)\b/i.test(prelude) && inner.includes('{')) {
+          for (const r of nest >= 32 ? [] : parseRules(inner, nest + 1)) out.push({ ...r, at: [prelude, ...r.at], line: r.line + lineOf(i) - 1 });
         } // @font-face, @keyframes and the like: not style rules
-      } else out.push({ sel: prelude, body: inner, at: [], line: lineOf(start + (src.slice(start).length - src.slice(start).trimStart().length)) });
+      } else out.push({ sel: prelude, body: inner, at: [], line: lineOf(skipWs(start)) });
       i = j; start = j; continue;
     }
     if (c === ';' || c === '}') start = i + 1;
@@ -264,8 +267,21 @@ const NO_SPACING = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:px|em|rem|ch|ex|%|pt|pc|cm|mm|i
 const MOTION_PROPS = new Set(['animation', 'animation-duration', 'animation-delay', 'animation-iteration-count', 'animation-name', 'transition', 'transition-duration', 'transition-delay', 'scroll-behavior']);
 const isReduceMotion = (at) => at.length === 1 && /^@media \( ?prefers-reduced-motion ?: ?reduce ?\)$/i.test(at[0].replace(/\s+/g, ' ').trim()); // the exact bare query: not nested in, combined with or listed beside anything else
 /* A selector is a small label when the last compound of EVERY comma part has a class whose name has a label word between - / _ separators. */
-const stripArgs = (sel) => { let t = sel.replace(/\[[^\]]*\]/g, ''), p; do { p = t; t = t.replace(/:[\w-]+\([^()]*\)/g, ''); } while (t !== p); return t; }; // :not(.label), :is(...) and [class=label] never make a label
-const isLabelSel = (sel0) => stripArgs(sel0).split(',').every((part) => {
+export const LABEL_SEL_MAX = 2000;
+/* Selector text without the arguments of functional pseudo-classes (:not(.label), :is(...), :where(...)) and without attribute selectors, in ONE pass
+   with a depth counter (an unclosed "[" or "(" drops the rest of the text). A selector longer than LABEL_SEL_MAX is never a label. */
+export function stripSelArgs(sel) {
+  const out = []; let depth = 0;
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (depth) { if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--; continue; }
+    if (c === '[') { depth = 1; continue; }
+    if (c === '(') { while (out.length && /[\w-]/.test(out[out.length - 1])) out.pop(); if (out[out.length - 1] === ':') out.pop(); depth = 1; continue; }
+    out.push(c);
+  }
+  return out.join('');
+}
+const isLabelSel = (sel0) => sel0.length <= LABEL_SEL_MAX && stripSelArgs(sel0).split(',').every((part) => {
   const last = part.trim().split(/[\s>+~]+/).pop();
   return [...last.matchAll(/\.([\w-]+)/g)].some((m) => m[1].toLowerCase().split(/[-_]+/).some((w) => LABEL_WORDS.has(w)));
 });
@@ -348,7 +364,7 @@ export function lexJs(src) {
   return code === null ? null : { code, strs };
 }
 const H1_LIT = /<h1[\s>/]/i;
-export const H1_MAX_BYTES = 1000000, H1_MAX_SWITCHES = 200;
+export const H1_MAX_BYTES = 1000000, H1_MAX_SWITCHES = 200, H1_MAX_WORK = 50000000;
 const PH = /\u0001(\d+)\u0002/g;
 /* One linear pass: matchP / matchB map every "(" / "{" to its closing partner (-1 when unbalanced); nextB[i] is the
    offset of the first "{" at or after i. A stack per bracket kind, as the old per-call scans counted. */
@@ -391,7 +407,8 @@ export function scanH1(text, file) {
   const h1At = []; // offsets of <h1 literals
   for (const m of code.matchAll(PH)) if (H1_LIT.test(strs[+m[1]])) { h1At.push(m.index); const o = owner[m.index]; if (o >= 0) list[o].h1++; }
   const calls = []; // {pos, name}
-  for (const m of code.matchAll(/(?<![\w$.])(?<!\bfunction\s+)([A-Za-z_$][\w$]*)\s*\(/g)) if (fns.has(m[1])) { calls.push({ pos: m.index, name: m[1] }); const o = owner[m.index]; if (o >= 0) fns.get(m[1]).callers.push(o); }
+  const isDecl = (p) => { let j = p - 1; while (j >= 0 && (code[j] === ' ' || code[j] === '\t' || code[j] === '\n' || code[j] === '\r' || code[j] === '\f')) j--; return j >= 7 && code.startsWith('function', j - 7) && !/[\w$]/.test(code[j - 8] || ''); }; // the name of `function name(` is no call (no variable-length lookbehind: that was quadratic on whitespace runs)
+  for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) if (fns.has(m[1]) && !isDecl(m.index)) { calls.push({ pos: m.index, name: m[1] }); const o = owner[m.index]; if (o >= 0) fns.get(m[1]).callers.push(o); }
   // reach: a function reaches an <h1 literal when it holds one or calls (through named functions) one that does
   const reach = new Uint8Array(list.length), queue = [];
   for (const f of list) if (f.h1) { reach[f.id] = 1; queue.push(f); }
@@ -409,16 +426,26 @@ export function scanH1(text, file) {
     }
   }
   // (b) each route case of a switch on a route reaches an <h1 literal; a shared shell holds none
-  let routeSwitches = 0, capped = false;
+  let routeSwitches = 0, capped = false, work = 0, doneUntil = -1; // only OUTERMOST route switches are read (a switch inside one is part of its clause); work caps the total effort
   for (const m of code.matchAll(/\bswitch\s*\(/g)) {
+    if (m.index < doneUntil) continue;
     const po = m.index + m[0].length - 1, pc = matchP[po];
     if (pc < 0 || pc - po > 200 || !/route/i.test(code.slice(po, pc))) continue;
     if (routeSwitches >= H1_MAX_SWITCHES) { capped = true; break; }
     const open = nextB[pc], close = open >= 0 ? matchB[open] : -1;
     if (open < 0 || close < 0) continue;
+    work += close - open + h1At.length + calls.length;
+    if (work > H1_MAX_WORK) { capped = 'work'; break; }
+    doneUntil = close;
     routeSwitches++;
     const inner = code.slice(open + 1, close);
-    const labels = [...inner.matchAll(/\bcase\s+\u0001(\d+)\u0002\s*:|\bdefault\s*:/g)];
+    const labels = []; // only the labels of THIS switch (brace depth 0 of its body), not those of a switch nested in a clause
+    { let d = 0, at = 0;
+      for (const l of inner.matchAll(/\bcase\s+\u0001(\d+)\u0002\s*:|\bdefault\s*:/g)) {
+        for (let k = at; k < l.index; k++) { if (inner[k] === '{') d++; else if (inner[k] === '}') d--; }
+        at = l.index;
+        if (d === 0) labels.push(l);
+      } }
     let carry = [];
     const clauses = [];
     labels.forEach((l, k) => {
@@ -441,7 +468,7 @@ export function scanH1(text, file) {
       else if (has && shell) hit('h1-multiple', `${label}: the shared page shell (${encl.name}) already holds an <h1 literal`);
     }
   }
-  if (capped) hit('h1-unchecked', `more than ${H1_MAX_SWITCHES} switches on a route; only the first ${H1_MAX_SWITCHES} were checked`);
+  if (capped) hit('h1-unchecked', capped === 'work' ? `the route switches are too large to read within the work cap (${H1_MAX_WORK}); only the earlier ones were checked` : `more than ${H1_MAX_SWITCHES} switches on a route; only the first ${H1_MAX_SWITCHES} were checked`);
   if (!routeSwitches) hit('h1-unchecked', 'no switch on a route found, so the one-h1-per-route rule is not checked');
   return hits;
 }
