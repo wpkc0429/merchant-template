@@ -325,6 +325,8 @@ test('JS style values: linear time on repeated constructs', () => {
   const ms = (f) => { const a = Date.now(); f(); return Date.now() - a; };
   const wrap = (b) => `const { h } = ctx.ui; ${b}`;
   assert.ok(ms(() => scan(wrap(`h("div", { style: { a: "${'url('.repeat(40000)})" } });`))) < 3000, 'repeated url( in a style value');
+  assert.ok(ms(() => scan(wrap(`const s = "${'url('.repeat(200000)}"; h("div", { style: { a: "${'url('.repeat(200000)}" } });`))) < 2000, '800 KB of url( with no closing parenthesis');
+  assert.ok(ms(() => scan(wrap('h("div", { style: ' + '{style:'.repeat(30000) + '"1"' + '}'.repeat(30000) + ' });'))) < 3000, 'deeply nested style keys');
   assert.ok(ms(() => scan(wrap('const e = h("div");\n' + 'e.style.width = "1px";\n'.repeat(20000)))) < 3000, 'many style assignments');
   assert.ok(ms(() => scan(wrap('const e = h("div");\n' + 'e.style.setProperty("--x", `${a}px`);\n'.repeat(20000)))) < 3000, 'many setProperty calls');
   assert.ok(ms(() => scan(wrap('h("div", { style: ' + '{a:'.repeat(5000) + '"1"' + '}'.repeat(5000) + ' });'))) < 3000, 'deeply nested style object');

@@ -306,8 +306,8 @@ export default function view(root, ctx) { const kids = [...root.children]; retur
   { name: "js style: case 23", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; root.adoptedStyleSheets = [q];") },
   { name: "js style: case 24", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const n = q.styleSheets;") },
   { name: "js style: case 25", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const e = h(\"div\"); e.style.cssText = \"width:10px\";") },
-  { name: "js style: case 26", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const e = h(\"div\"); const sh = e.sheet;") },
-  { name: "js style: case 27", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const e = h(\"div\"); const sh = e[\"sheet\"];") },
+  { name: "js style: case 26", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const e = h(\"div\"); const r = e.sheet.cssRules;") },
+  { name: "js style: case 27", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const e = h(\"div\"); e.sheet[\"insertRule\"](\"a{}\");") },
   { name: "js style: case 28", kind: "code", expect: null, src: view("const { h } = ctx.ui; h(\"div\", { style: { width: \"10px\" } });") },
   { name: "js style: case 29", kind: "code", expect: null, src: view("const { h } = ctx.ui; const e = h(\"div\"); e.style.display = \"none\"; e.style.width = \"10px\";") },
   { name: "js style: case 30", kind: "code", expect: null, src: view("const { h } = ctx.ui; const e = h(\"div\"); e.style.setProperty(\"--x\", \"12px\"); e.style.setProperty(\"--dlg-display\", \"none\");") },
@@ -315,6 +315,13 @@ export default function view(root, ctx) { const kids = [...root.children]; retur
   { name: "js style: case 32", kind: "code", expect: null, src: view("const { h } = ctx.ui; h(\"div\", { style: { paddingLeft: `${q * 18}px`, \"--depth\": 3 } });") },
   { name: "js style: case 33", kind: "code", expect: null, src: view("const { h } = ctx.ui; const e = h(\"div\"); e.style.width = \"100%\";\n  e.title = \"image url(s)\"; const t = \"ab\".replace(\"a\", \"b\");") },
   { name: "js style: case 34", kind: "code", expect: null, src: view("const { h } = ctx.ui; h(\"div\", { class: \"a\", content: \"x\", filter: \"all\", cursor: \"y\" }, \"Behavior: text\");") },
+  { name: "js style: case 35", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const sh = q; sh.addRule(\"a\", \"b\");") },
+  { name: "js style: case 36", kind: "code", expect: "js/forbidden-identifier", src: view("const { h } = ctx.ui; const sh = q; sh.removeRule(0);") },
+  { name: "js style: case 37", kind: "code", expect: null, src: view("const { h } = ctx.ui; function addRule() { return 1; } const insertRule = 2; const o = { deleteRule: 3, replaceSync: 4, removeRule: 5 }; addRule(insertRule, o);") },
+  { name: "js style: case 38", kind: "code", expect: null, src: view("const { h } = ctx.ui; const o = { cssText: 1, cssRules: 2 }; const t = \"replaceSync insertRule cssText\";") },
+  { name: "js style: case 39", kind: "code", expect: null, src: view("const { h } = ctx.ui; const state = { sheet: false }; state.sheet = true; h(\"div\", { class: \"bottom-sheet\" });") },
+  { name: "js style: case 40", kind: "code", expect: null, src: view("const { h } = ctx.ui; const a = \"Image URL (optional)\", b = \"regular expression (regex)\", c = \"Use @import in your CSS\", d = \"image url(s)\"; h(\"p\", {}, a, b, c, d);") },
+  // case 24 keeps the name "styleSheets" as an identifier, key and string ban; the method and property names (cases 19-26, 35-36) are member bans only (cases 37-38)
 ];
 
 // D17: the scanner reads canonical (escape-decoded) values; the generated regression cases live in escaped-cases.mjs

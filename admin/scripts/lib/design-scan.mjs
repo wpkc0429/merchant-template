@@ -25,8 +25,8 @@ export const BANNED_IDENTIFIERS = new Set([
   "setHTMLUnsafe", "setHTML", "importNode", "adoptNode", "attachShadow", "execCommand", "write", "writeln",
   // things that send requests by being constructed
   "Image", "Audio", "Option", "Notification", "XSLTProcessor", "FileReader", "FormData", "RTCDataChannel",
-  // stylesheet construction and whole-declaration writes (the design layer styles through theme.css and h(..., { style: { ... } }))
-  "CSSStyleSheet", "replaceSync", "insertRule", "deleteRule", "addRule", "removeRule", "adoptedStyleSheets", "styleSheets", "cssText",
+  // stylesheet construction (the design layer styles through theme.css and h(..., { style: { ... } })); the method and property names are refused as members only (STYLESHEET_MEMBERS)
+  "CSSStyleSheet", "adoptedStyleSheets", "styleSheets",
 ]);
 /** Bare references (not `.x` and not `x:`) that name a global window object. Renaming a local variable is the fix. */
 export const BANNED_BARE = new Set(["self", "top", "parent", "frames", "opener"]);
@@ -435,7 +435,9 @@ const SIMPLE_INDEX = (inner) => {
 // get the same value checks as a CSS file: the cooked string is wrapped in a synthetic declaration and read by scanCss. Strings that contain
 // url( , @import, expression( or -moz-binding are checked wherever they appear. The only url() a JS style value may carry is a data:image URI;
 // a url( whose target is not a complete literal (a string that ends inside it) cannot be judged and is refused.
-const CSS_IN_JS_TRIGGER = /(?<![\w-])url\s*\((?!\s*s\s*\))|@import|expression\s*\(|-moz-binding/i;
+/** Member names of the stylesheet API and of whole-declaration writes. Refused as `.name` (or ["name"]); a plain variable, object key or string of the same name is ordinary code. */
+const STYLESHEET_MEMBERS = new Set(["replaceSync", "insertRule", "deleteRule", "addRule", "removeRule", "cssText", "cssRules"]);
+const CSS_IN_JS_TRIGGER = /(?<![\w-])url\((?!s\))|@import\s*(?:["']|url\()|(?<![\w-])expression\(|-moz-binding/i;
 const kebab = (name) => (name.startsWith("--") ? name : name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()));
 const GLOBAL_CSS_RULES = new Set(["css/url", "css/import", "css/expression"]);
 function cssValueFindings(value, prop, inStyle, file, line) {
@@ -446,10 +448,10 @@ function cssValueFindings(value, prop, inStyle, file, line) {
     if (f.rule === "css/hides-dialog") { found.push(f); continue; }
     if (inStyle || GLOBAL_CSS_RULES.has(f.rule) || (f.rule === "css/behavior" && /-moz-binding/i.test(value))) found.push(f);
   }
-  const re = /(?<![\w-])url\s*\(\s*/gi;
+  const re = /(?<![\w-])url\(\s*/gi, lastClose = value.lastIndexOf(")"); // one search for the last ")": linear however many url( there are
   for (let m = re.exec(value); m; m = re.exec(value)) { // a url( with no closing ")" after it: the target is built at run time
-    if (value.indexOf(")", m.index + m[0].length) >= 0) continue;
-    if (!/^["']?data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.test(value.slice(m.index + m[0].length, m.index + m[0].length + 40))) found.push({ rule: "css/url", msg: "url( with a target that is not a complete literal" });
+    if (lastClose >= m.index + m[0].length) continue;
+    if (!/^["']?data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.test(value.slice(m.index + m[0].length, m.index + m[0].length + 40))) { found.push({ rule: "css/url", msg: "url( with a target that is not a complete literal" }); break; }
   }
   const seen = new Set();
   return found.filter((f) => !seen.has(f.rule) && seen.add(f.rule)).map((f) => v(f.rule, `in a JS style value: ${f.msg}`, file, line));
@@ -596,7 +598,7 @@ function scanCodeTokens(toks, file, { api = null, designRelPath = file } = {}) {
   {
     const markExpr = (from, propOf) => { // every string / template token of the expression that starts at `from` (it ends at a top-level , or ; or closer, or at a line break after a complete operand)
       let depth = 0;
-      for (let j = from, cnt = 0; j < toks.length && cnt < 200; j++, cnt++) {
+      for (let j = from, cnt = 0; j < toks.length && cnt < 1000; j++, cnt++) {
         const t = toks[j];
         if (t.t === "punct") {
           if (t.v === "(" || t.v === "[" || t.v === "{") depth++;
@@ -660,7 +662,7 @@ function scanCodeTokens(toks, file, { api = null, designRelPath = file } = {}) {
     if (POPOVER_INERT.has(name)) { out.push(v("js/popover-inert", `"${name}" is not allowed: the popover and inert attributes and properties are refused`, file, tk.line)); continue; }
     if (SYNTHETIC_INPUT.has(name)) { out.push(v("js/synthetic-input", `"${name}" is not allowed: design code may not dispatch or construct events or request a submit`, file, tk.line)); continue; }
     if (DOM_ESCAPE.has(name) && !isObjectLiteralKey(k)) { out.push(v("js/dom-escape", `"${name}" is not allowed: design code may not reach elements outside its own subtree`, file, tk.line)); continue; }
-    if (afterDot && name === "sheet") { out.push(v("js/forbidden-identifier", '".sheet" is not allowed in design code (stylesheets are theme.css)', file, tk.line)); continue; }
+    if (afterDot && STYLESHEET_MEMBERS.has(name)) { out.push(v("js/forbidden-identifier", `".${name}" is not allowed in design code (stylesheets are theme.css; style values go through h(..., { style }) or el.style.x)`, file, tk.line)); continue; }
     if (afterDot && (name === "show" || name === "close") && callFollows(k)) { out.push(v("js/dialog-api", `.${name}( is refused (it opens or closes a dialog); close a ctx.ui.showDialog dialog through the { close } argument of its action`, file, tk.line)); continue; }
     if (afterDot && name === "submit" && !coreSubmit(k)) { out.push(v("js/synthetic-input", ".submit is refused (it submits a form programmatically)", file, tk.line)); continue; }
     if (afterDot && name === "click" && !fileInputReceiver(k)) { out.push(v("js/synthetic-input", ".click is allowed only on a hidden file input this file created itself: const f = h('input', { type: 'file' }); f.click()", file, tk.line)); continue; }
@@ -711,7 +713,7 @@ function scanCodeTokens(toks, file, { api = null, designRelPath = file } = {}) {
     const inner = j - 1 - (k + 1) <= 6 ? toks.slice(k + 1, j - 1) : toks.slice(k + 1, k + 8); // a longer index is never a simple one; do not copy it (nested indexes would be quadratic)
     const longIndex = j - 1 - (k + 1) > 6;
     if (inner.length === 1 && inner[0].t === "str" && ["click", "submit", "show", "close", "$", "$$", "showDialog", "confirmDialog", "closest"].includes(inner[0].v)) out.push(v("js/synthetic-input", `computed access to ["${inner[0].v}"] is refused (it can click, submit, open or close)`, file, toks[k].line));
-    if (inner.length === 1 && inner[0].t === "str" && inner[0].v === "sheet") out.push(v("js/forbidden-identifier", 'computed access to ["sheet"] is refused (as .sheet is)', file, toks[k].line));
+    if (inner.length === 1 && inner[0].t === "str" && STYLESHEET_MEMBERS.has(inner[0].v)) out.push(v("js/forbidden-identifier", `computed access to ["${inner[0].v}"] is refused (as .${inner[0].v} is)`, file, toks[k].line));
     if (inner.length === 1 && inner[0].t === "str" && DOM_ESCAPE_DOT.has(inner[0].v)) out.push(v("js/dom-escape", `computed access to ["${inner[0].v}"] reaches the window and is refused (as .${inner[0].v} is)`, file, toks[k].line));
     if (inner.length === 1 && inner[0].t === "str" && /^on[a-z]+$/.test(inner[0].v) && isP(toks[j], "=")) out.push(v("js/event-handler-assignment", `assigning ["${inner[0].v}"] is refused (use h({ ${inner[0].v}: fn }) or addEventListener)`, file, toks[k].line));
     if (longIndex || !inner.length || !SIMPLE_INDEX(inner)) out.push(v("js/computed-access", "computed member access with a non-trivial expression is refused (use a plain index, identifier or string literal)", file, toks[k].line));
