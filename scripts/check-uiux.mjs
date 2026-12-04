@@ -66,7 +66,31 @@ export function ratio(fg, bg) {
 const floor2 = (x) => Math.floor(x * 100 + 1e-9) / 100;
 
 /* ---- css ---- */
-export function stripComments(css) { return css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')); }
+/* One left-to-right pass (CSS tokenization): comments, quoted strings and url() are tokenised together.
+   Comments become spaces (line breaks kept); an unclosed comment is left as written. */
+export function stripComments(css) {
+  let out = '', i = 0;
+  const n = css.length, nl = (t) => t.replace(/[^\n]/g, ' ');
+  while (i < n) {
+    const c = css[i];
+    if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e < 0) { out += '/*'; i += 2; continue; } out += nl(css.slice(i, e + 2)); i = e + 2; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && css[j] !== c && css[j] !== '\n' && css[j] !== '\r' && css[j] !== '\f') j += css[j] === '\\' ? 2 : 1;
+      j = css[j] === c ? j + 1 : Math.min(j, n);
+      out += css.slice(i, j); i = j; continue;
+    }
+    if ((c === 'u' || c === 'U') && /^url\(/i.test(css.slice(i, i + 4))) {
+      let j = i + 4;
+      while (j < n && /[ \t\n\r\f]/.test(css[j])) j++;
+      if (css[j] !== '"' && css[j] !== "'") { let k = j; while (k < n && css[k] !== ')') k += css[k] === '\\' ? 2 : 1; k = Math.min(k, n); out += css.slice(i, k); i = k; continue; }
+      out += css.slice(i, j); i = j; continue;
+    }
+    if (c === '\\') { out += css.slice(i, i + 2); i += 2; continue; }
+    out += c; i++;
+  }
+  return out;
+}
 
 /* Flat list of style rules: {sel, body, at:[enclosing at-rule preludes], line}. Strings and url() are skipped. */
 export function parseRules(css) {

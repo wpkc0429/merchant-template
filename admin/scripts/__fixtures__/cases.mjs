@@ -191,6 +191,24 @@ export default function view(root, ctx) {
   { name: "D12 valid: role dialog is only an ARIA value", kind: "code", expect: null, src: view("const { h } = ctx.ui; h(\"div\", { role: \"dialog\", \"aria-modal\": \"true\" }, \"x\");") },
   { name: "D12 css position fixed and z-index stay allowed", kind: "css", expect: null, src: `.toast { position: fixed; z-index: 9999; inset: auto 0 0 0; }\n.sticky { position: sticky; top: 0; z-index: 3; }` },
 
+  // ── CSS tokenizer: comments, strings and url() are tokenised in one pass ──
+  { name: "css tokenizer: case 01", kind: "css", expect: "css/url", src: `.a::before { content: "/*"; }\n.b { background: url(https://other.example/p.png); }\n/* end */` },
+  { name: "css tokenizer: case 02", kind: "css", expect: "css/import", src: `.a::before { content: '/*'; }\n@import url(other.css);\n/* end */` },
+  { name: "css tokenizer: case 03", kind: "css", expect: "css/expression", src: `.a::before { content: "/*"; }\n.b { width: expression(alert(1)); }\n/* end */` },
+  { name: "css tokenizer: case 04", kind: "css", expect: "css/behavior", src: `.a::before { content: "/*"; }\n.b { behavior: url(x.htc); }\n/* end */` },
+  { name: "css tokenizer: case 05", kind: "css", expect: "css/escape", src: `.a::before { content: "/*"; }\n.b { color: re\\64; }\n/* end */` },
+  { name: "css tokenizer: case 06", kind: "css", expect: "css/hides-dialog", src: `.a::before { content: "/*"; }\ndialog { display: none; }\n/* end */` },
+  { name: "css tokenizer: case 07", kind: "css", expect: "css/url", src: `.a { background: url(assets/a.svg/*); }\n.b { background: url(https://other.example/p.png); }\n/* end */` },
+  { name: "css tokenizer: case 08", kind: "css", expect: "css/hides-dialog", src: `dialog { content: "}"; display: none; }` },
+  { name: "css tokenizer: case 09", kind: "css", expect: "css/escape", src: `.a { color: red; }\n.b\\/* x */ { background: url(https://other.example/p.png); }` },
+  { name: "css tokenizer: case 10", kind: "css", expect: "css/url", src: `.a { background: url(https://other.example/p.png); }\n/* never closed` },
+  { name: "css tokenizer: case 11", kind: "css", expect: "css/url", src: `/* it's a note */\n.a { background: url(https://other.example/p.png); }\n/* it's another */` },
+  { name: "css tokenizer: case 12", kind: "css", expect: "css/url", src: `.a::before { content: "open\n}\n/* note */ .b { background: url(https://other.example/p.png); }` },
+  { name: "css tokenizer: case 13", kind: "css", expect: null, src: `.a::before { content: "/* not a comment */"; }\n.b::after { content: '/*'; }\n.c { color: red; } /* a real comment */` },
+  { name: "css tokenizer: case 14", kind: "css", expect: null, src: `.a { background: url(assets/a/*b*/c.svg); }\n/* ok */` },
+  { name: "css tokenizer: case 15", kind: "css", expect: null, src: `.a::before { content: "say \\"hi\\" /*"; } /* "note" */\n.b { color: red; }` },
+  { name: "css tokenizer: case 16", kind: "css", expect: null, src: `.a::before { content: "open\n}\n/* note */ .b { color: red; }` },
+
   // ── D12 review round (v0.4.2): bypasses found by the independent review, plus the constructs that must keep passing ──
   { name: "D12 review: ctx.ui[\"$\"] computed access", kind: "code", expect: "js/ctx-unknown", src: view("ctx.ui[\"$\"](\".dlg [data-testid=confirm-yes]\");") },
   { name: "D12 review: ctx.ui[\"$\"] string index", kind: "code", expect: "js/synthetic-input", src: view("const u = ctx.ui; u[\"$\"](\".x\");") },

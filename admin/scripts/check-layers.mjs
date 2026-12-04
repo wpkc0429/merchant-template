@@ -20,7 +20,31 @@ import { lexAll } from "./lib/design-scan.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const js = (dir) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((f) => f.endsWith(".js") && !f.includes(".min.")).map((f) => join(dir, f)) : []);
-const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+// One left-to-right pass: comments, strings and template literals are tokenised together.
+// A "//" counts as a line comment only at the start of a line or after a space (as before). Unclosed strings end at the line break.
+function strip(s) {
+  let out = "", i = 0;
+  const n = s.length;
+  const tpl = () => { // inside a template literal, from just after the opening backtick to just after the closing one
+    while (i < n) {
+      const c = s[i];
+      if (c === "\\") { out += s.slice(i, i + 2); i += 2; continue; }
+      if (c === "`") { out += c; i++; return; }
+      if (c === "$" && s[i + 1] === "{") { out += "${"; i += 2; let d = 1; while (i < n && d) { const e = s[i]; if (e === "{") d++; else if (e === "}") d--; if (e === "`") { out += e; i++; tpl(); continue; } if (e === '"' || e === "'") { i = str(e); continue; } out += e; i++; } continue; }
+      out += c; i++;
+    }
+  };
+  const str = (q) => { out += q; i++; while (i < n) { const c = s[i]; if (c === "\\") { out += s.slice(i, i + 2); i += 2; continue; } if (c === "\n") break; out += c; i++; if (c === q) break; } return i; };
+  while (i < n) {
+    const c = s[i];
+    if (c === "/" && s[i + 1] === "*") { const e = s.indexOf("*/", i + 2); if (e < 0) { out += "/*"; i += 2; continue; } i = e + 2; continue; }
+    if (c === "/" && s[i + 1] === "/" && (i === 0 || /\s/.test(s[i - 1])) && (/^\s*$/.test(s.slice(s.lastIndexOf("\n", i - 1) + 1, i)) || s[i + 2] === " ")) { while (i < n && s[i] !== "\n") i++; continue; }
+    if (c === '"' || c === "'") { str(c); continue; }
+    if (c === "`") { out += c; i++; tpl(); continue; }
+    out += c; i++;
+  }
+  return out;
+}
 let bad = 0;
 const fail = (file, msg) => { bad++; console.error(`  x ${file}: ${msg}`); };
 

@@ -822,14 +822,73 @@ function checkCtx(toks, api, file, out) {
 
 // ───────────────────────────── CSS ─────────────────────────────
 
-const stripCssComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-const stripCssStrings = (s) => s.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (m) => '"' + " ".repeat(Math.max(0, m.length - 2)) + '"');
+/**
+ * One left-to-right pass over CSS text, following the CSS tokenization rules, that makes comment and string handling
+ * consistent for every rule below. It returns three views of the source, each the SAME length with the SAME line breaks:
+ *   code      comments blanked; strings and url() text kept as written (what the url / import / expression / behavior rules read)
+ *   skeleton  like code, and the inside of every well-formed quoted string blanked (what the escape rule reads)
+ *   flat      like code, and braces inside strings and url() text neutralised (what the rule-block matcher reads)
+ * Rules of the pass: a quoted string runs to its closing quote (a backslash takes the next character with it) and ends,
+ * unclosed, at an unescaped line break; comment markers inside a string or an unquoted url( ) token are plain text;
+ * unquoted url( ) text runs to its ")". Anything unclosed (comment, string or url( )) is left
+ * as written for every rule rather than blanked, and a backslash outside a string is kept visible (the escape rule refuses it).
+ */
+export function cssViews(src) {
+  const n = src.length;
+  let code = "", skeleton = "", flat = "";
+  const blank = (t) => t.replace(/[^\n]/g, " ");
+  const quiet = (t) => t.replace(/[{}]/g, "_");
+  const emit = (c, sk, fl) => { code += c; skeleton += sk; flat += fl; };
+  const isNl = (ch) => ch === "\n" || ch === "\r" || ch === "\f";
+  let i = 0;
+  while (i < n) {
+    const ch = src[i];
+    if (ch === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      if (end < 0) { emit("/*", "/*", "/*"); i += 2; continue; } // unclosed: left as written
+      const b = blank(src.slice(i, end + 2));
+      emit(b, b, b); i = end + 2; continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1, closed = false;
+      while (j < n) {
+        const c = src[j];
+        if (c === "\\") { j += 2; continue; }
+        if (c === ch) { closed = true; break; }
+        if (isNl(c)) break; // bad string: ends before the line break
+        j++;
+      }
+      if (j > n) j = n;
+      if (closed) {
+        const body = src.slice(i + 1, j);
+        emit(src.slice(i, j + 1), ch + blank(body) + ch, ch + quiet(body) + ch);
+        i = j + 1;
+      } else { emit(src.slice(i, j), src.slice(i, j), quiet(src.slice(i, j))); i = j; }
+      continue;
+    }
+    if ((ch === "u" || ch === "U") && /^url\(/i.test(src.slice(i, i + 4))) {
+      let j = i + 4;
+      while (j < n && /[ \t\n\r\f]/.test(src[j])) j++;
+      if (src[j] !== '"' && src[j] !== "'") { // unquoted url token: no comments, no strings, up to ")"
+        let k = j;
+        while (k < n && src[k] !== ")") k += src[k] === "\\" ? 2 : 1;
+        const head = src.slice(i, j), body = src.slice(j, Math.min(k, n));
+        emit(head + body, head + body, head + quiet(body));
+        i = Math.min(k, n); continue;
+      }
+      emit(src.slice(i, j), src.slice(i, j), src.slice(i, j)); i = j; continue; // url( "string" ): the string is read normally
+    }
+    if (ch === "\\") { const t = src.slice(i, i + 2); emit(t, t, t); i += 2; continue; } // an escape outside a string is kept as written; its next character is not a token start
+    emit(ch, ch, ch); i++;
+  }
+  return { code, skeleton, flat };
+}
 const HIDING = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])|pointer-events\s*:\s*none|(?:^|[;{\s])(?:width|height|max-width|max-height|font-size)\s*:\s*0(?:px|rem|em|%)?\s*(?:[;}!]|$)|clip-path\s*:\s*(?:inset|circle|polygon)|transform\s*:[^;}]*scale\(\s*0/i;
 
 /** cssRel: the file's path relative to the repo root, e.g. "design/theme.css". */
 export function scanCss(src, file, cssRel = file) {
   const out = [];
-  const noComments = stripCssComments(src);
+  const { code: noComments, skeleton, flat } = cssViews(src);
   const lineOf = (idx) => noComments.slice(0, idx).split("\n").length;
   if (/@import/i.test(noComments)) out.push(v("css/import", "@import is not allowed (put the rules in the file)", file, lineOf(noComments.search(/@import/i))));
   for (const m of noComments.matchAll(/url\s*\(\s*(["']?)([^)]*?)\1\s*\)/gi)) {
@@ -842,10 +901,9 @@ export function scanCss(src, file, cssRel = file) {
   if (/image-set\s*\(\s*["']/i.test(noComments) || /\bsrc\s*\(/i.test(noComments)) out.push(v("css/url", "image-set(\"...\") / src() string URLs are refused; use url(assets/...)", file, 1));
   if (/expression\s*\(/i.test(noComments)) out.push(v("css/expression", "expression() is not allowed", file, lineOf(noComments.search(/expression\s*\(/i))));
   if (/behavior\s*:|-moz-binding|javascript\s*:|vbscript\s*:/i.test(noComments)) out.push(v("css/behavior", "behaviour hacks (behavior:, -moz-binding, javascript:) are not allowed", file, 1));
-  if (stripCssStrings(noComments).includes("\\")) out.push(v("css/escape", "CSS escapes (a backslash followed by anything, hex or not) are not allowed outside strings", file, 1));
+  if (skeleton.includes("\\")) out.push(v("css/escape", "CSS escapes (a backslash followed by anything, hex or not) are not allowed outside strings", file, 1));
   if (/<\s*\/?\s*(script|style|iframe)/i.test(noComments)) out.push(v("css/markup", "markup inside CSS", file, 1));
   // rules that make confirmation dialogs invisible or unclickable
-  const flat = noComments;
   for (const m of flat.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
     const sel = m[1], decl = m[2];
     if (/dialog|\.dlg|confirm|::backdrop|data-testid\s*[~|^$*]?=\s*["']?confirm/i.test(sel) && HIDING.test(decl)) {

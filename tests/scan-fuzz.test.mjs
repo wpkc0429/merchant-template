@@ -12,7 +12,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scanCode, lex } from '../admin/scripts/lib/design-scan.mjs';
+import { scanCode, lex, scanCss, cssViews } from '../admin/scripts/lib/design-scan.mjs';
 import { IDENT_CONSTRUCTS } from '../admin/scripts/__fixtures__/escaped-cases.mjs';
 import { BS, LS, PS, NBSP, BOM } from '../admin/scripts/__fixtures__/escapes.mjs';
 
@@ -230,4 +230,55 @@ test('D17 fuzz: the lexer never throws or hangs on hostile input, and tokens sta
   const ms = Date.now() - started;
   assert.ok(ms < 30000, `hostile-input fuzz took ${ms} ms`);
   t.diagnostic(`seed 0x${(SEED ^ 0x3c3c).toString(16)}: ${ITER} hostile inputs, ${tokens} tokens, ${ms} ms`);
+});
+
+// ── CSS: comments, strings and url() are tokenised in one pass (seeded) ──
+test('CSS fuzz: a rule is reported wherever it sits among comments, strings and url() text, and benign mixes pass', (t) => {
+  const rng = makeRng(SEED ^ 0x5151);
+  const junk = ['/*', '*/', '{', '}', ';', ':', '(', ')', ' ', 'a', 'b', '#', '@', '//', '<', '-', '.', 'x y', '0'];
+  const text = (extra = []) => Array.from({ length: rng.int(8) }, () => rng.pick([...junk, ...extra])).join('');
+  const comment = () => '/*' + text(['"', "'", 'url(', '\n']).replace(/\*\//g, '* /') + '*/';
+  const string = () => { const q = rng.pick(['"', "'"]); return q + text().split(q).join('') + q; };
+  const bareUrl = () => 'url(assets/' + text().replace(/[()\s]/g, '') + ')';
+  const piece = () => rng.pick([comment, () => `.k${rng.int(9)}::before { content: ${string()}; }`, () => `.m { background: ${bareUrl()}; }`, () => '.r { color: red; }', () => '\n'])();
+  const payloads = [
+    ['css/url', '.p { background: url(https://other.example/p.png); }'],
+    ['css/import', '@import url(other.css);'],
+    ['css/expression', '.p { width: expression(alert(1)); }'],
+    ['css/hides-dialog', 'dialog { display: none; }'],
+    ['css/escape', '.p { color: re\\64; }'],
+  ];
+  const started = Date.now();
+  let hit = 0, benign = 0;
+  for (let n = 0; n < Math.min(ITER, 3000); n++) {
+    const parts = Array.from({ length: 1 + rng.int(6) }, piece);
+    const clean = parts.join('\n');
+    const views = cssViews(clean);
+    assert.equal(views.code.length, clean.length);
+    assert.equal(views.code.split('\n').length, clean.split('\n').length);
+    const base = scanCss(clean, 'design/t.css', 'design/t.css').map((x) => x.rule);
+    // unclosed pieces inside junk may add findings, but only of the url / escape / markup kind
+    benign++;
+    assert.ok(base.every((r) => r === 'css/url' || r === 'css/escape' || r === 'css/markup'), `benign mix flagged ${base}: ${JSON.stringify(clean)}`);
+    const [rule, payload] = rng.pick(payloads);
+    const at = rng.int(parts.length + 1);
+    const withPayload = [...parts.slice(0, at), payload, ...parts.slice(at)].join('\n');
+    const found = scanCss(withPayload, 'design/t.css', 'design/t.css').map((x) => x.rule);
+    assert.ok(found.includes(rule), `${rule} not reported: ${JSON.stringify(withPayload)}`);
+    hit++;
+  }
+  t.diagnostic(`seed 0x${(SEED ^ 0x5151).toString(16)}: ${hit} payloads found, ${benign} benign mixes, ${Date.now() - started} ms`);
+});
+
+test('CSS fuzz: the tokenizer terminates on arbitrary input and keeps every view the same length', () => {
+  const rng = makeRng(SEED ^ 0x6262);
+  const alphabet = ['/', '*', '"', "'", '\\', '\n', '\r', '\f', '(', ')', '{', '}', 'u', 'r', 'l', 'U', 'R', 'L', ' ', ';', '@', 'i', 'm', 'a'];
+  for (let n = 0; n < ITER; n++) {
+    const src = Array.from({ length: 1 + rng.int(40) }, () => rng.pick(alphabet)).join('');
+    const v = cssViews(src);
+    assert.equal(v.code.length, src.length, JSON.stringify(src));
+    assert.equal(v.skeleton.length, src.length, JSON.stringify(src));
+    assert.equal(v.flat.length, src.length, JSON.stringify(src));
+    scanCss(src, 'design/t.css', 'design/t.css');
+  }
 });
