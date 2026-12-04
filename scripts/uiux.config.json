@@ -55,5 +55,6 @@
   },
   "allowlist": [],
   "scan": ["public/styles.css", "admin/design/tokens.css", "admin/design/theme.css"],
+  "h1": ["public/app.js"],
   "failOn": []
 }

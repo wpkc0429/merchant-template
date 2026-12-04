@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, tmp, cleanup, node } from './helpers.mjs';
-import { parseColor, ratio, readTokens, scanCss, run } from '../scripts/check-uiux.mjs';
+import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
 const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
@@ -286,4 +286,137 @@ test('wiring: locked paths, CI step, skill mention, decision and changelog', () 
   assert.ok(dec.indexOf('### D35.') > 0 && dec.indexOf('### D35.') < dec.indexOf('### D34.'));
   assert.ok(dec.includes('akseolabs-seo/cinematic-ui') && dec.includes('Deliberately NOT adopted') && dec.includes('`!important` order') && dec.includes('counts declared PAIRS, not tokens'));
   assert.match(cl, /^Design-layer action: none for D35/m);
+});
+
+/* ---- D38: design-layer lint (important, letter-spacing, one h1 per route) ---- */
+const sc = (css) => scanCss(css, 'x.css');
+const rules = (css, r) => sc(css).filter((x) => x.rule === r);
+
+test('D38 important: any !important is reported (also "! important", custom properties), the reduced-motion reset is exempt', () => {
+  assert.equal(rules('.a { color: red !important; }', 'important').length, 1);
+  assert.equal(rules('.a { color: red ! important }', 'important').length, 1);
+  assert.equal(rules('.a { --x: 1 !IMPORTANT; }', 'important').length, 1);
+  assert.equal(rules('.a { color: red; } /* !important in a comment */ .b { content: "!important"; }', 'important').length, 0);
+  const rm = '@media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; } }';
+  assert.equal(rules(rm, 'important').length, 0);
+  assert.equal(rules('@media (prefers-reduced-motion: reduce) { .a { color: red !important; } }', 'important').length, 1, 'only motion properties are exempt');
+  assert.equal(rules('@media (max-width: 600px) { .a { animation: none !important; } }', 'important').length, 1, 'only inside the reduced-motion query');
+  // decls() still strips it from the value, so the existing rules still see the plain value
+  assert.equal(sc('.btn { height: 20px !important; }').filter((x) => x.rule === 'touch-target').length, 1);
+});
+
+test('D38 letter-spacing: reported on running text, allowed for uppercase and small label classes, zero values never reported', () => {
+  assert.equal(rules('p { letter-spacing: .05em; }', 'letter-spacing').length, 1);
+  assert.equal(rules('.lede { letter-spacing: 1px; }', 'letter-spacing').length, 1);
+  assert.equal(rules('h1, .title { letter-spacing: -.01em; }', 'letter-spacing').length, 1);
+  assert.equal(rules('.card .body-text { letter-spacing: .02em }', 'letter-spacing').length, 1);
+  assert.equal(rules('p { letter-spacing: 0; } .a { letter-spacing: normal } .b { letter-spacing: 0em } .c { letter-spacing: inherit } .d { letter-spacing: 0.0px }', 'letter-spacing').length, 0);
+  assert.equal(rules('.t { letter-spacing: .1em; text-transform: uppercase; }', 'letter-spacing').length, 0);
+  assert.equal(rules('.t { text-transform: UPPERCASE }\n.t { letter-spacing: .1em }', 'letter-spacing').length, 0, 'same selector, another rule');
+  assert.equal(rules('.t { text-transform: capitalize; letter-spacing: .1em }', 'letter-spacing').length, 1);
+  for (const sel of ['.eyebrow', '.eyebrow--muted', '.m-opt__cap', '.header-meta', '.btn-primary', '.page .tag', '.nav-badge, .brand', '.rule-link', '.Site-Label']) assert.equal(rules(`${sel} { letter-spacing: .2em }`, 'letter-spacing').length, 0, sel);
+  for (const sel of ['.capture', '.tagline-x', '.labelled', 'dt', '.brand p', '.eyebrow, p', '.metadata']) assert.equal(rules(`${sel} { letter-spacing: .2em }`, 'letter-spacing').length, 1, sel);
+  assert.equal(rules('@media (min-width: 900px) { p { letter-spacing: .05em } }', 'letter-spacing').length, 1);
+  assert.equal(rules(':root { --ls: .3em; }', 'letter-spacing').length, 0, 'a token is not a declaration of the property');
+});
+
+test('D38 CSS rules are warnings by default, failOn promotes each, --strict promotes all', () => {
+  const extra = { 'public/x.css': 'p { letter-spacing: .1em; color: red !important; }' };
+  const w = run(tree({ css: GOOD, extra, scan: ['public/x.css'] }));
+  assert.equal(w.fails.length, 0);
+  assert.ok(w.warns.some((m) => /1 important finding/.test(m)) && w.warns.some((m) => /1 letter-spacing finding/.test(m)));
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'], failOn: ['important'] })).fails.length, 1);
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'], failOn: ['letter-spacing'] })).fails.length, 1);
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'] }), { strict: true }).fails.length, 2);
+});
+
+// A minimal storefront app.js: a page function with a route switch.
+const APP = (views, sw = "switch (state.route) { case 'shop': main = shopView(); break; case 'story': main = storyView(); break; default: main = homeView(); }", shell = "'<header>' + brand() + '</header>'") =>
+  `(function () {\n  var state = {};\n${views}\n  function page() {\n    var main;\n    ${sw}\n    return ${shell} + '<main>' + main + '</main>';\n  }\n})();`;
+const GOODV = "function homeView() { return '<h1>Home</h1>'; }\nfunction shopView() { return '<h1>Shop</h1>'; }\nfunction storyView() { return head('x'); }\nfunction head(t) { return '<h1>' + t + '</h1>'; }\nfunction brand() { return '<b>x</b>'; }";
+const h1 = (src, r) => scanH1(src, 'app.js').filter((x) => !r || x.rule === r);
+
+test('D38 h1: a clean page passes; helpers, template literals, arrows and fall-through labels are followed', () => {
+  assert.deepEqual(h1(APP(GOODV)), []);
+  assert.deepEqual(h1(APP("const homeView = () => { return `<h1>${t()}</h1>`; };\nconst shopView = function () { return '<H1 class=\"a\">s</H1>'; };\nvar storyView = function () { return '<h1>s</h1>'; };\nfunction t() { return 'x'; }\nfunction brand() { return ''; }", "switch (state.route) { case 'shop': case 'cart': main = shopView(); break; case 'story': main = storyView(); break; default: main = homeView(); }")), []);
+  // the h1 is two helpers away
+  assert.deepEqual(h1(APP("function homeView() { return wrap(); }\nfunction wrap() { return inner(); }\nfunction inner() { return '<h1>a</h1>'; }\nfunction shopView() { return wrap(); }\nfunction storyView() { return wrap(); }\nfunction brand() { return ''; }")), []);
+});
+
+test('D38 h1-missing: a route whose view reaches no <h1 literal is named, fall-through routes share one clause', () => {
+  const views = GOODV.replace("return '<h1>Shop</h1>'", "return '<h2>Shop</h2>'");
+  const r = h1(APP(views));
+  assert.equal(r.length, 1, JSON.stringify(r));
+  assert.equal(r[0].rule, 'h1-missing');
+  assert.match(r[0].text, /route 'shop' \(shopView, line \d+\) reaches no <h1 literal/);
+  const ft = h1(APP(views, "switch (state.route) { case 'shop': case 'cart': main = shopView(); break; default: main = homeView(); }"));
+  assert.equal(ft.length, 1);
+  assert.match(ft[0].text, /route 'shop'\/'cart'/);
+  // a view with no function call at all
+  assert.match(h1(APP(GOODV, "switch (state.route) { case 'x': main = '<p>x</p>'; break; default: main = homeView(); }"))[0].text, /route 'x' \(no function/);
+  // an h1 in a comment or in a string that is not html does not count
+  assert.equal(h1(APP("function homeView() { return '<h1>a</h1>'; }\nfunction shopView() { /* <h1>x</h1> */ return '<p>h1</p>'; }\nfunction storyView() { // '<h1>'\n return '<h1>s</h1>'; }\nfunction brand() { return ''; }"), 'h1-missing').length, 1);
+});
+
+test('D38 h1-multiple: two literals in one expression, or a shell h1 plus a route h1; exclusive branches are fine', () => {
+  const dup = h1(APP(GOODV.replace("return '<h1>Shop</h1>'", "return '<h1>a</h1>' + '<p>x</p>' + '<h1>b</h1>'")));
+  assert.equal(dup.length, 1);
+  assert.equal(dup[0].rule, 'h1-multiple');
+  assert.match(dup[0].text, /shopView\(\): two <h1 literals in one expression/);
+  for (const ok of ["return c ? '<h1>a</h1>' : '<h1>b</h1>';", "if (c) { return '<h1>a</h1>'; } return '<h1>b</h1>';", "return (c && '<h1>a</h1>') + (d || '<h1>b</h1>');", "if (c) return '<h1>a</h1>'; else return '<h1>b</h1>';"]) {
+    assert.deepEqual(h1(APP(GOODV.replace("return '<h1>Shop</h1>';", ok))), [], ok);
+  }
+  const shell = h1(APP(GOODV, undefined, "'<header><h1>' + brand() + '</h1></header>'"));
+  assert.equal(shell.length, 3, shell.map((x) => x.text).join('|')); // home, shop, story all add a second h1 to the shell
+  assert.ok(shell.every((x) => x.rule === 'h1-multiple' && /shared page shell \(page\)/.test(x.text)));
+  // a shell h1 and routes without their own h1: the shell supplies it, nothing is reported
+  assert.deepEqual(h1(APP("function homeView() { return 'a'; }\nfunction shopView() { return 'b'; }\nfunction storyView() { return 'c'; }\nfunction brand() { return ''; }", undefined, "'<h1>' + brand() + '</h1>'")), []);
+});
+
+test('D38 h1-unchecked: no route switch, or a source that cannot be read, is reported instead of passing silently', () => {
+  assert.deepEqual(h1('function a() { return "<h1>x</h1>"; }').map((x) => x.rule), ['h1-unchecked']);
+  assert.deepEqual(h1("switch (kind) { case 'a': x(); }").map((x) => x.rule), ['h1-unchecked']); // not a route
+  for (const broken of ["var a = 'unterminated;\nfunction f() {}", 'var a = /* never closed', 'var a = `open ${ x '])
+    assert.deepEqual(h1(broken).map((x) => x.rule), ['h1-unchecked'], broken);
+  assert.equal(lexJs("var a = 'x';\n/* c */ var b = `t${ f('}') }u`;\nvar r = /['\"/]+/g;").strs.length, 4);
+});
+
+test('D38 tokeniser: comments, strings with braces and quotes, regex literals and template expressions do not confuse the route switch', () => {
+  const views = "function homeView() { var re = /['\"{]/g; return '<h1>' + '{' + '</h1>'; }\nfunction shopView() { return `<h1>${ '}' }</h1>`; }\nfunction storyView() { return \"<h1 class='x'>s</h1>\"; } // trailing }\nfunction brand() { return ''; }";
+  assert.deepEqual(h1(APP(views)), []);
+  // a division is not a regex
+  assert.deepEqual(h1(APP("function homeView() { var h = 4 / 2, g = 6 / 3; return '<h1>' + h + g + '</h1>'; }\nfunction shopView() { return '<h1>s</h1>'; }\nfunction storyView() { return '<h1>s</h1>'; }\nfunction brand() { return ''; }")), []);
+});
+
+test('D38 config and wiring: the real tree runs the h1 check on public/app.js, the guard still passes, decision and changelog are recorded, skill mentions it', () => {
+  const rd = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '\n');
+  assert.deepEqual(CFG.h1, ['public/app.js']);
+  assert.deepEqual(CFG.failOn, [], 'the new rules are warnings until the owner promotes them');
+  const real = run(TEMPLATE);
+  assert.equal(real.fails.length, 0, real.fails.join('|'));
+  // what the default design shows today (the mobile page has no h1 on five routes); update with the design, not the rule
+  const hits = scanH1(rd('public/app.js'), 'public/app.js');
+  assert.deepEqual(hits.map((x) => x.rule), Array(5).fill('h1-missing'));
+  assert.deepEqual(hits.map((x) => /route '([\w-]+)'/.exec(x.text)[1]), ['shop', 'cart', 'favourites', 'search', 'account']);
+  assert.equal(scanCss(rd('public/styles.css'), 'public/styles.css').filter((x) => x.rule === 'important').length, 0, 'the default storefront has only the reduced-motion !important');
+  const dec = rd('docs/DECISIONS.md');
+  assert.ok(dec.indexOf('### D38.') > 0 && dec.indexOf('### D38.') < dec.indexOf('### D37.'));
+  for (const n of ['PROPOSED, UNRELEASED', 'reduced-motion', 'text-transform: uppercase', 'h1-missing', 'h1-multiple', 'h1-unchecked', 'NOT proved', 'failOn', 'no version bump']) assert.ok(dec.includes(n), n);
+  const cl = rd('docs/CORE-CHANGELOG.md');
+  const sec = cl.slice(cl.indexOf('## v0.12.3 (UNRELEASED)'), cl.indexOf('## v0.12.2'));
+  assert.ok(sec.length > 100 && cl.indexOf('## v0.12.3') < cl.indexOf('## v0.12.2'));
+  assert.equal((sec.match(/^Design-layer action:/gm) || []).length, 1);
+  assert.match(rd('.claude/skills/uiux-design/SKILL.md'), /D38/);
+  assert.match(rd('template.json'), /"version": "0\.12\.2"/, 'no version bump in this change');
+});
+
+test('D38 tokeniser stays linear and does not crash on hostile input (also the nest depth of template literals)', () => {
+  const ms = (fn) => { const t = Date.now(); fn(); return Date.now() - t; };
+  assert.ok(ms(() => scanH1('(/['.repeat(25000), 'a.js')) < 3000, 'repeated regex openers');
+  assert.ok(ms(() => scanH1('x(/*'.repeat(25000), 'a.js')) < 3000, 'repeated comment openers');
+  assert.ok(ms(() => scanH1("'".repeat(50000), 'a.js')) < 3000, 'quotes');
+  assert.ok(ms(() => scanH1('function f(){'.repeat(5000), 'a.js')) < 5000, 'unclosed functions');
+  assert.ok(ms(() => scanH1('function f(){return 1}\n'.repeat(3000) + "switch (route) { case 'a': f(); }", 'a.js')) < 5000, 'many functions');
+  assert.deepEqual(scanH1('`${'.repeat(30000), 'a.js').map((x) => x.rule), ['h1-unchecked'], 'deep template nesting is unreadable, not a crash');
+  assert.equal(lexJs('`${'.repeat(30000)), null);
 });

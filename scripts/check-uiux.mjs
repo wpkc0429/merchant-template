@@ -27,6 +27,19 @@
       css listed in the config. The counts are printed so a design can only be compared by eye; promoting a warning to a
       failure is a later owner decision (set "failOn" in the config, e.g. ["font-weight"]).
 
+   3. DESIGN-LAYER LINT (WARNINGS by default, promoted with "failOn"; D38). More rules over the design layer:
+      "important": any !important in the scanned design css (the one exempt use is the reduced-motion reset for
+      animation / transition / scroll-behavior inside @media (prefers-reduced-motion: reduce)); "letter-spacing": a
+      non-zero letter-spacing on a rule that is not text-transform: uppercase (same rule, or the same selector text
+      elsewhere in the file) and whose selector is not a small label class (a class with a name part such as eyebrow,
+      label, kicker, caption, cap, tag, badge, chip, meta, nav, brand, logo, btn, button, link, cta); "h1-missing" /
+      "h1-multiple" / "h1-unchecked": a STATIC check of the "h1" files of the config (the storefront public/app.js):
+      every `case` of a switch on a route reaches (through the same file's functions) at least one <h1 literal, no
+      expression holds two <h1 literals with no conditional between them, and a shared shell around the switch holds
+      none. "Exactly one h1 per rendered page" cannot be proved statically (branches, loops, data-driven html); this is
+      the narrowest sound static rule (a route with NO <h1 literal at all, or a duplicate in one expression), not a
+      proof of "exactly one". Limits: docs/DECISIONS.md D38.
+
    The config and this script are locked core (template.json lockedPaths): a design/* branch cannot edit the allowlist.
    Exit: 0 ok (warnings may print), 1 a failure, 2 usage / environment error. */
 import { readFileSync, existsSync } from 'node:fs';
@@ -135,7 +148,7 @@ export function decls(body) {
     if (q) { cur += c; if (c === q) q = null; continue; }
     if (c === '"' || c === "'") { q = c; cur += c; continue; }
     if (c === '(') depth++; else if (c === ')') depth--;
-    if (c === ';' && !depth) { const k = cur.indexOf(':'); if (k > 0) out.push([cur.slice(0, k).trim().toLowerCase(), cur.slice(k + 1).replace(/!important/i, '').trim()]); cur = ''; } else cur += c;
+    if (c === ';' && !depth) { const k = cur.indexOf(':'); if (k > 0) { const raw = cur.slice(k + 1).trim(); out.push([cur.slice(0, k).trim().toLowerCase(), raw.replace(/!\s*important$/i, '').trim(), /!\s*important$/i.test(raw)]); } cur = ''; } else cur += c;
   }
   return out;
 }
@@ -235,14 +248,28 @@ const px = (v) => {
   return m ? (m[2] === 'px' ? +m[1] : +m[1] * 16) : null;
 };
 const COLOR_LIT = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
-export const SCAN_RULES = ['touch-target', 'font-size', 'font-weight', 'raw-colour'];
+export const SCAN_RULES = ['touch-target', 'font-size', 'font-weight', 'raw-colour', 'important', 'letter-spacing', 'h1-missing', 'h1-multiple', 'h1-unchecked'];
+const LABEL_WORDS = new Set(['eyebrow', 'label', 'kicker', 'overline', 'caption', 'cap', 'tag', 'badge', 'chip', 'meta', 'nav', 'brand', 'logo', 'btn', 'button', 'link', 'cta']);
+const NO_SPACING = /^(0|0?\.0+)?(px|em|rem|ch|%)?$|^(normal|inherit|initial|unset|revert|revert-layer)$/i;
+const MOTION_PROPS = new Set(['animation', 'animation-duration', 'animation-delay', 'animation-iteration-count', 'animation-name', 'transition', 'transition-duration', 'transition-delay', 'scroll-behavior']);
+const isReduceMotion = (at) => at.some((a) => /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/i.test(a.replace(/\s+/g, ' ').trim()));
+/* A selector is a small label when the last compound of EVERY comma part has a class whose name has a label word between - / _ separators. */
+const isLabelSel = (sel) => sel.split(',').every((part) => {
+  const last = part.trim().split(/[\s>+~]+/).pop();
+  return [...last.matchAll(/\.([\w-]+)/g)].some((m) => m[1].toLowerCase().split(/[-_]+/).some((w) => LABEL_WORDS.has(w)));
+});
 export function scanCss(text, file) {
   const hits = [];
-  for (const r of parseRules(text)) {
+  const rules = parseRules(text);
+  const upperSels = new Set(); // selector texts that get text-transform: uppercase somewhere in the file
+  for (const r of rules) if (decls(r.body).some(([k, v]) => k === 'text-transform' && /^uppercase$/i.test(v))) upperSels.add(r.sel.replace(/\s+/g, ' ').trim());
+  for (const r of rules) {
     const rootBlock = isRootSel(r.sel);
     const lastCompounds = r.sel.split(',').map((s) => s.trim().split(/[\s>+~]+/).pop());
     const interactive = lastCompounds.some((c) => INTERACTIVE.test(' ' + c) && !/::?(before|after|placeholder|-webkit)/.test(c));
-    for (const [k, v] of decls(r.body)) {
+    for (const [k, v, imp] of decls(r.body)) {
+      if (imp && !(isReduceMotion(r.at) && MOTION_PROPS.has(k))) hits.push({ rule: 'important', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v.slice(0, 30)} !important }` });
+      if (k === 'letter-spacing' && !NO_SPACING.test(v.trim()) && !upperSels.has(r.sel.replace(/\s+/g, ' ').trim()) && !isLabelSel(r.sel)) hits.push({ rule: 'letter-spacing', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { letter-spacing: ${v} }` });
       if (interactive && /^(min-)?(width|height)$/.test(k)) {
         const n = px(v);
         if (n !== null && n > 0 && n < 40) hits.push({ rule: 'touch-target', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v} }` });
@@ -253,6 +280,126 @@ export function scanCss(text, file) {
       if (!rootBlock && !k.startsWith('--') && COLOR_LIT.test(v) && !/^url\(/.test(v)) hits.push({ rule: 'raw-colour', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v.slice(0, 40)} }` });
     }
   }
+  return hits;
+}
+
+/* ---- check 3: one <h1> per route, static (D38) ---- */
+/* Reduces JS source to "code" in which every string literal (and every template-literal text part) is replaced by
+   \u0001<index>\u0002 and comments are dropped; ${...} of a template literal stays as code. Returns null when the source
+   cannot be read reliably (an unterminated string, comment or template), so the caller reports "unchecked" instead of
+   guessing. Regex literals are recognised by the previous significant character (the usual heuristic). */
+export function lexJs(src) {
+  const strs = [], n = src.length;
+  let i = 0, noRegexUntil = 0, nest = 0; // noRegexUntil: a regex scan from before this offset already ran to the end of its line without a closing slash (keeps the scan linear)
+  function lex(untilBrace) {
+    if (++nest > 40) return null; // template literals nested absurdly deep: unreadable, not a crash
+    let code = '', depth = 0, prev = '';
+    while (i < n) {
+      const c = src[i];
+      if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
+      if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); if (e < 0) return null; code += src.slice(i, e + 2).replace(/[^\n]/g, ' '); i = e + 2; continue; }
+      if (c === '"' || c === "'") {
+        let j = i + 1;
+        while (j < n && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1;
+        if (src[j] !== c) return null;
+        strs.push(src.slice(i + 1, j)); code += `\u0001${strs.length - 1}\u0002`; i = j + 1; prev = '"'; continue;
+      }
+      if (c === '`') {
+        i++; let text = '';
+        for (;;) {
+          if (i >= n) return null;
+          if (src[i] === '\\') { text += src.slice(i, i + 2); i += 2; continue; }
+          if (src[i] === '`') { i++; break; }
+          if (src[i] === '$' && src[i + 1] === '{') {
+            strs.push(text); text = ''; code += `\u0001${strs.length - 1}\u0002+(`; i += 2;
+            const inner = lex(true); nest--; if (inner === null) return null;
+            code += inner + ')+'; continue;
+          }
+          text += src[i++];
+        }
+        strs.push(text); code += `\u0001${strs.length - 1}\u0002` + text.replace(/[^\n]/g, ''); prev = '"'; continue;
+      }
+      if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /(^|[^\w$])(return|typeof|case|in|of)\s*$/.test(code.slice(-12))) && i >= noRegexUntil) {
+        let j = i + 1, cls = false;
+        while (j < n && src[j] !== '\n' && (cls || src[j] !== '/')) { if (src[j] === '\\') j++; else if (src[j] === '[') cls = true; else if (src[j] === ']') cls = false; j++; }
+        if (src[j] === '/') { j++; while (/[a-z]/i.test(src[j] || '')) j++; code += ' R '; i = j; prev = '"'; continue; }
+        noRegexUntil = j;
+      }
+      if (untilBrace) { if (c === '{') depth++; else if (c === '}') { if (!depth) { i++; return code; } depth--; } }
+      code += c; i++;
+      if (!/\s/.test(c)) prev = c;
+    }
+    return untilBrace ? null : code;
+  }
+  const code = lex(false);
+  return code === null ? null : { code, strs };
+}
+const H1_LIT = /<h1[\s>/]/i;
+const matchClose = (code, open) => { let d = 0; for (let k = open; k < code.length; k++) { if (code[k] === '{') d++; else if (code[k] === '}' && !--d) return k; } return -1; };
+const matchParen = (code, open) => { let d = 0; for (let k = open; k < code.length; k++) { if (code[k] === '(') d++; else if (code[k] === ')' && !--d) return k; } return -1; };
+const h1Count = (code, strs) => [...code.matchAll(/\u0001(\d+)\u0002/g)].filter((m) => H1_LIT.test(strs[+m[1]])).length;
+export function scanH1(text, file) {
+  const hits = [], hit = (rule, msg) => hits.push({ rule, file, line: 1, text: msg });
+  const lx = lexJs(text);
+  if (!lx) { hit('h1-unchecked', 'the file could not be read statically (unterminated string, comment or template); the one-h1 rule is not checked'); return hits; }
+  const { code, strs } = lx;
+  const lineOf = (p) => code.slice(0, p).split('\n').length;
+  // named functions: declarations, and var/let/const x = function ... / (..) => {
+  const fns = new Map();
+  const add = (name, bodyOpen, at) => { if (bodyOpen < 0 || fns.has(name)) return; const close = matchClose(code, bodyOpen); if (close > 0) fns.set(name, { start: bodyOpen + 1, end: close, line: lineOf(at) }); };
+  for (const m of code.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) { const pc = matchParen(code, m.index + m[0].length - 1); if (pc > 0) add(m[1], code.indexOf('{', pc), m.index); }
+  for (const m of code.matchAll(/\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?function\b[^(]*\(/g)) { const pc = matchParen(code, m.index + m[0].length - 1); if (pc > 0) add(m[1], code.indexOf('{', pc), m.index); }
+  for (const m of code.matchAll(/\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/g)) add(m[1], m.index + m[0].length - 1, m.index);
+  const body = (f) => code.slice(f.start, f.end);
+  const callsIn = (txt) => [...new Set([...txt.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]).filter((nm) => fns.has(nm)))];
+  const closure = (names) => { const seen = new Set(), todo = [...names]; while (todo.length) { const nm = todo.pop(); if (seen.has(nm)) continue; seen.add(nm); todo.push(...callsIn(body(fns.get(nm)))); } return seen; };
+  const own = (nm) => { const f = fns.get(nm); return h1Count(body(f), strs); };
+  // (a) two <h1 literals in one expression with no conditional between them
+  for (const [nm, f] of fns) {
+    const b = body(f);
+    let off = 0;
+    for (const stmt of b.split(/[;{}]/)) {
+      const lits = [...stmt.matchAll(/\u0001(\d+)\u0002/g)].filter((m) => H1_LIT.test(strs[+m[1]]));
+      for (let k = 1; k < lits.length; k++) {
+        const between = stmt.slice(lits[k - 1].index, lits[k].index);
+        if (!/\?|:|\|\||&&|\bif\b|\belse\b|\bcase\b|\breturn\b/.test(between)) { hit('h1-multiple', `${nm}(): two <h1 literals in one expression with no condition between them (around line ${lineOf(f.start + off)})`); break; }
+      }
+      off += stmt.length + 1;
+    }
+  }
+  // (b) each route case of a switch on a route reaches an <h1 literal; a shared shell holds none
+  let routeSwitches = 0;
+  for (const m of code.matchAll(/\bswitch\s*\(/g)) {
+    const pc = matchParen(code, m.index + m[0].length - 1);
+    if (pc < 0 || !/route/i.test(code.slice(m.index + m[0].length, pc))) continue;
+    const open = code.indexOf('{', pc), close = matchClose(code, open);
+    if (open < 0 || close < 0) continue;
+    routeSwitches++;
+    const inner = code.slice(open + 1, close);
+    const labels = [...inner.matchAll(/\bcase\s+\u0001(\d+)\u0002\s*:|\bdefault\s*:/g)];
+    let carry = [];
+    const clauses = [];
+    labels.forEach((l, k) => {
+      carry.push(l[1] === undefined ? 'default' : strs[+l[1]]);
+      const txt = inner.slice(l.index + l[0].length, k + 1 < labels.length ? labels[k + 1].index : inner.length);
+      if (/^[\s;]*(break\s*;?\s*)?$/.test(txt)) return; // fall-through label: shares the next clause
+      clauses.push({ routes: carry, txt }); carry = [];
+    });
+    const encl = [...fns.entries()].filter(([, f]) => f.start <= m.index && close <= f.end).sort((a, b) => (b[1].start - a[1].start))[0];
+    let shell = 0;
+    if (encl) {
+      const f = encl[1], b = code.slice(f.start, m.index) + ' ' + code.slice(close + 1, f.end);
+      shell = h1Count(b, strs) + [...closure(callsIn(b))].reduce((a, nm) => a + own(nm), 0);
+    }
+    for (const c of clauses) {
+      const names = callsIn(c.txt), reach = closure(names);
+      const sum = h1Count(c.txt, strs) + [...reach].reduce((a, nm) => a + own(nm), 0);
+      const label = `route ${c.routes.map((r) => `'${r}'`).join('/')} (${names.join(', ') || 'no function'}, line ${lineOf(open)})`;
+      if (!sum && !shell) hit('h1-missing', `${label} reaches no <h1 literal`);
+      else if (sum && shell) hit('h1-multiple', `${label}: the shared page shell (${encl[0]}) already holds an <h1 literal`);
+    }
+  }
+  if (!routeSwitches) hit('h1-unchecked', 'no switch on a route found, so the one-h1-per-route rule is not checked (the browser suite still asserts it)');
   return hits;
 }
 
@@ -279,6 +426,18 @@ export function run(root, { strict = false, quiet = false } = {}) {
       if (!h.length) continue;
       const sink = failOn.has(rule) || strict ? out.fail : out.warn;
       sink(`${f}: ${h.length} ${rule} finding(s), e.g. line ${h[0].line}: ${h[0].text}`);
+    }
+  }
+  const h1Files = Array.isArray(config.h1) ? config.h1 : [];
+  for (const f of h1Files) {
+    const file = path.join(root, f);
+    if (!existsSync(file)) { out.warn(`h1 file ${f} is missing`); continue; }
+    const hits = scanH1(readFileSync(file, 'utf8'), f);
+    for (const rule of ['h1-missing', 'h1-multiple', 'h1-unchecked']) {
+      const h = hits.filter((x) => x.rule === rule);
+      if (!h.length) continue;
+      const sink = failOn.has(rule) || (strict && rule !== 'h1-unchecked') ? out.fail : out.warn;
+      sink(`${f}: ${h.length} ${rule} finding(s), e.g. ${h[0].text}`);
     }
   }
   return out;

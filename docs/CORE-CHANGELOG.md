@@ -13,6 +13,18 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.12.3 (UNRELEASED)
+
+Design-layer lint in the UIUX guard (decision D38 in docs/DECISIONS.md, proposed; human-reviewed core change; no `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, deploy or CSP change; both `public-api.json` files and both hash manifests are unchanged). `scripts/check-uiux.mjs` (run by the existing "UIUX guard" step of the `guards` job) gets three more design-layer rules, all WARNINGS by default exactly like the D34 CSS scan, promoted by `failOn` in `scripts/uiux.config.json`:
+
+* **`important`:** any `!important` in the design CSS (the reduced-motion reset of animation, transition and scroll-behavior is exempt).
+* **`letter-spacing`:** a non-zero `letter-spacing` on a rule that is neither `text-transform: uppercase` nor a small label class (`eyebrow`, `label`, `kicker`, `caption`, `cap`, `tag`, `badge`, `chip`, `meta`, `nav`, `brand`, `logo`, `btn`, `button`, `link`, `cta`).
+* **One `<h1>` per storefront route (static):** `h1-missing` (a `case` of a switch on the route reaches no `<h1` literal in `public/app.js`), `h1-multiple` (two `<h1` literals in one expression, or one in a shared shell plus one in the route) and `h1-unchecked` (the file cannot be read statically or has no route switch). It is the narrowest sound static rule: it does not prove "exactly one" (branches and loops cannot be proved statically). The new config key `h1` lists the files.
+
+On the default template the guard prints 0 `important`, 11 `letter-spacing` and 5 `h1-missing` warnings (the default mobile views of the shop, bag, favourites, search and account routes have no `<h1>`); nothing fails.
+
+Design-layer action: a merchant that wants a clean guard output may remove `!important`, drop letter-spacing on running text and give every route exactly one `<h1>` (including the mobile views); nothing is required, the new rules only warn until the owner promotes them with `failOn`.
+
 ## v0.12.2 (2026-12-04)
 
 Guard fix and documentation (human-reviewed core change; no `ctx` or `ShopCommerce` change, no route, no deploy or CSP change; `public-api.json` is unchanged).

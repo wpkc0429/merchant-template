@@ -110,7 +110,7 @@ describe('D36 and the surface', () => {
   test('D36 is recorded first, with the owner approval, the two ctx names, the proxy, the no-warning rule and the core-owned page', () => {
     const lines = f('docs/DECISIONS.md').split('\n');
     const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-    assert.equal(ids[0], 'D37'); assert.equal(ids[1], 'D36'); assert.equal(ids[2], 'D35');
+    assert.equal(ids[0], 'D38'); assert.equal(ids[1], 'D37'); assert.equal(ids[2], 'D36'); assert.equal(ids[3], 'D35');
     const start = lines.findIndex((l) => l.startsWith('### D36.'));
     let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
     const body = lines.slice(start + 1, end).join('\n');

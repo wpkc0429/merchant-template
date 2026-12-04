@@ -13,7 +13,7 @@ const js = (dir) => readdirSync(path.join(TEMPLATE, 'admin', dir)).filter((x) =>
 test('D18 is recorded (newest first) with the owner approval, the five items, the residual risks and what is postponed', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[16], 'D21'); assert.equal(ids[17], 'D20'); assert.equal(ids[18], 'D19'); assert.equal(ids[19], 'D18'); assert.equal(ids[20], 'D17');
+  assert.equal(ids[17], 'D21'); assert.equal(ids[18], 'D20'); assert.equal(ids[19], 'D19'); assert.equal(ids[20], 'D18'); assert.equal(ids[21], 'D17');
   const start = lines.findIndex((l) => l.startsWith('### D18.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
