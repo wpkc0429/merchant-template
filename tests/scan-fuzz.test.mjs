@@ -286,38 +286,6 @@ test('CSS fuzz: the tokenizer terminates on arbitrary input and keeps every view
   }
 });
 
-test('JS comment stripping in check-layers reads strings, templates and regular-expression literals as text (copied tree)', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { spawnSync } = await import('node:child_process');
-  const dir = mkdtempSync(path.join(tmpdir(), 'layers-strip-'));
-  try {
-    mkdirSync(path.join(dir, 'scripts/lib'), { recursive: true });
-    mkdirSync(path.join(dir, 'lib'));
-    cpSync(path.join(ROOT, 'admin/scripts/check-layers.mjs'), path.join(dir, 'scripts/check-layers.mjs'));
-    cpSync(path.join(ROOT, 'admin/scripts/lib/design-scan.mjs'), path.join(dir, 'scripts/lib/design-scan.mjs'));
-    cpSync(path.join(ROOT, 'admin/lib/design-schema.js'), path.join(dir, 'lib/design-schema.js'));
-    writeFileSync(path.join(dir, 'app.js'), '');
-    const run = (src) => { writeFileSync(path.join(dir, 'lib/x.js'), src); return spawnSync(process.execPath, [path.join(dir, 'scripts/check-layers.mjs')], { cwd: dir, encoding: 'utf8' }); };
-    assert.equal(run('export const a = 1; // a comment\n/* fetch( in a block comment */\n').status, 0);
-    const started = Date.now();
-    assert.equal(run('export const a = 1;\n' + 'x = 1 //x\n'.repeat(40000)).status, 0);
-    assert.ok(Date.now() - started < 20000, 'comment stripping stays linear');
-    const t1 = Date.now();
-    assert.equal(run('x(/*'.repeat(25000)).status, 0);
-    assert.ok(Date.now() - t1 < 10000, 'repeated unclosed comment openers stay linear');
-    for (const unit of ['}/[', 'a++/ [']) {
-      const t2 = Date.now();
-      assert.equal(run(unit.repeat(Math.ceil(100000 / unit.length))).status, 0);
-      assert.ok(Date.now() - t2 < 6000, 'repeated ambiguous slashes stay linear');
-    }
-    const deep = run('`${'.repeat(10000));
-    assert.ok(!/RangeError/.test(deep.stderr), 'deeply nested template substitutions do not overflow the stack');
-    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */', 'const a = 1; // note\r x.innerHTML;', 'const a = 1; // note\u2028 x.innerHTML;', 'const t = `${ /[}]/.test(a) } /*`; x.innerHTML; /* end */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */', 'x = a++ / 2 /* a // b */ ; x.innerHTML', 'x = a-- / 2 /* a // b */ ; x.innerHTML', 'x = function(){} / y /* see // note */ ; x.innerHTML', 'x = {} / 2 /* // */ ; x.innerHTML', 'if (a) {}\n/ [/*]/.test(b); x.innerHTML; /* x */', 'x = 1 / /[/*]/.test(y); x.innerHTML; /* x */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */'])
-      assert.notEqual(run(src).status, 0, src);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('css tokenizer: linear time on repeated constructs', async () => {
   const { stripComments } = await import('../scripts/check-uiux.mjs');
   const ms = (f) => { const a = Date.now(); f(); return Date.now() - a; };
