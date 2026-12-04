@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.12.3 (UNRELEASED)
+## v0.12.3 (2026-12-05)
 
 Design-layer lint in the UIUX guard (decision D38 in docs/DECISIONS.md, proposed; human-reviewed core change; no `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, deploy or CSP change; both `public-api.json` files and both hash manifests are unchanged). `scripts/check-uiux.mjs` (run by the existing "UIUX guard" step of the `guards` job) gets three more design-layer rules, all WARNINGS by default exactly like the D34 CSS scan, promoted by `failOn` in `scripts/uiux.config.json`:
 
