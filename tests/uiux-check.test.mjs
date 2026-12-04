@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, tmp, cleanup, node } from './helpers.mjs';
-import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run } from '../scripts/check-uiux.mjs';
+import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run, LABEL_WORDS, H1_MAX_BYTES, H1_MAX_SWITCHES } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
 const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
@@ -410,13 +410,72 @@ test('D38 config and wiring: the real tree runs the h1 check on public/app.js, t
   assert.match(rd('template.json'), /"version": "0\.12\.2"/, 'no version bump in this change');
 });
 
-test('D38 tokeniser stays linear and does not crash on hostile input (also the nest depth of template literals)', () => {
-  const ms = (fn) => { const t = Date.now(); fn(); return Date.now() - t; };
-  assert.ok(ms(() => scanH1('(/['.repeat(25000), 'a.js')) < 3000, 'repeated regex openers');
-  assert.ok(ms(() => scanH1('x(/*'.repeat(25000), 'a.js')) < 3000, 'repeated comment openers');
-  assert.ok(ms(() => scanH1("'".repeat(50000), 'a.js')) < 3000, 'quotes');
-  assert.ok(ms(() => scanH1('function f(){'.repeat(5000), 'a.js')) < 5000, 'unclosed functions');
-  assert.ok(ms(() => scanH1('function f(){return 1}\n'.repeat(3000) + "switch (route) { case 'a': f(); }", 'a.js')) < 5000, 'many functions');
+test('D38 review fixes: a CSS escape in the !important token cannot hide it', () => {
+  for (const v of ['!\\69mportant', '!\\000069mportant', '! \\69 mportant', '!i\\6dportant', '!\\i\\6dportant', '!IMPORTAN\\54', '!\\important', '!imp\\ortant']) assert.equal(rules('.a { color: red ' + v + '; }', 'important').length, 1, v);
+  assert.equal(rules('.a { color: red !ie; } .b { content: "a!\\"b"; } .c { background: url(a!b.png); }', 'important').length, 0, 'not important: no false positive on other bangs');
+  assert.equal(sc('.btn { height: 20px !\\69mportant; }').filter((x) => x.rule === 'touch-target').length, 1, 'the value is still read');
+});
+
+test('D38 review fixes: the reduced-motion exemption is only the exact bare query', () => {
+  const body = '{ * { animation-duration: .001ms !important; } }';
+  for (const q of ['@media (prefers-reduced-motion: reduce)', '@media   ( prefers-reduced-motion:reduce )', '@MEDIA (prefers-reduced-motion : reduce)']) assert.equal(rules(q + ' ' + body, 'important').length, 0, q);
+  for (const q of ['@media (prefers-reduced-motion: reduce) and (min-width: 1px)', '@media (prefers-reduced-motion: reduce), print', '@media not (prefers-reduced-motion: reduce)', '@media (prefers-reduced-motion: no-preference)', '@media screen and (prefers-reduced-motion: reduce)', '@media (min-width: 1px)'])
+    assert.equal(rules(q + ' ' + body, 'important').length, 1, q);
+  assert.equal(rules('@media (min-width: 1px) { @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; } } }', 'important').length, 1, 'nested in another at-rule');
+  assert.equal(rules('@supports (color: red) { @media (prefers-reduced-motion: reduce) { * { transition: none !important; } } }', 'important').length, 1);
+});
+
+test('D38 review fixes: letter-spacing exemptions are narrower', () => {
+  for (const sel of ['p:not(.label)', '.x:not(.eyebrow)', 'p:is(.label)', 'p:where(.badge, .tag)', 'p[class\\="label"]', '.x:not(.a:not(.b)) p']) assert.equal(rules(sel + ' { letter-spacing: .1em }', 'letter-spacing').length, 1, sel);
+  assert.equal(rules('.label:not(.x) { letter-spacing: .1em }', 'letter-spacing').length, 0, 'a real label class that also has a :not');
+  for (const z of ['-0', '-0.0', '+0', '-0px', '-0.00em', '0.', '00', '.0em']) assert.equal(rules('p { letter-spacing: ' + z + ' }', 'letter-spacing').length, 0, z);
+  for (const z of ['-.01em', '0.01em', '1px', '-1px']) assert.equal(rules('p { letter-spacing: ' + z + ' }', 'letter-spacing').length, 1, z);
+  // text-transform: uppercase counts only from the same selector in the same at-rule context, and the last one wins
+  assert.equal(rules('.t { text-transform: uppercase } @media (min-width: 1px) { .t { letter-spacing: .1em } }', 'letter-spacing').length, 1, 'other context');
+  assert.equal(rules('@media (min-width: 1px) { .t { text-transform: uppercase } .t { letter-spacing: .1em } }', 'letter-spacing').length, 0, 'same context');
+  assert.equal(rules('.t { text-transform: uppercase } .t { text-transform: none } .t { letter-spacing: .1em }', 'letter-spacing').length, 1, 'overridden');
+  assert.equal(rules('.t { text-transform: uppercase } .u { letter-spacing: .1em }', 'letter-spacing').length, 1, 'another selector');
+  assert.equal(rules('.t { text-transform: none; letter-spacing: .1em; text-transform: uppercase }', 'letter-spacing').length, 0, 'last declaration in the rule');
+});
+
+test('D38 review fixes: label list in code, D38 and the changelog agree, and the h1 limits are written down', () => {
+  const rd = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '\n');
+  const dec = rd('docs/DECISIONS.md'), cl = rd('docs/CORE-CHANGELOG.md');
+  const d38 = dec.slice(dec.indexOf('### D38.'), dec.indexOf('### D37.')), sec = cl.slice(cl.indexOf('## v0.12.3'), cl.indexOf('## v0.12.2'));
+  assert.ok(LABEL_WORDS.has('overline'));
+  for (const w of LABEL_WORDS) { assert.ok(d38.includes('`' + w + '`'), 'D38 lists ' + w); assert.ok(sec.includes('`' + w + '`'), 'changelog lists ' + w); }
+  for (const n of ['if`-chain', 'object map', 'accepted limitation', String(H1_MAX_BYTES), String(H1_MAX_SWITCHES), 'innermost named function', 'exact bare', 'same at-rule context', ':not(', 'escape', 'linear time']) assert.ok(d38.includes(n), n);
+  assert.doesNotMatch(d38, /stays linear/);
+});
+
+test('D38 timing: hostile shapes finish fast (linear algorithms) and the size cap is a clear h1-unchecked', () => {
+  const ms = (fn) => { const t = Date.now(); const r = fn(); return [Date.now() - t, r]; };
+  const shapes = {
+    'division, 600 KB': 'a / b '.repeat(100000),
+    'unclosed parens': 'function f( '.repeat(20000),
+    'many route switches': 'switch(route){case "a": x(); }'.repeat(20000),
+    'functions without a body': 'function f() '.repeat(40000),
+    'var x = function;': 'var a=function;'.repeat(60000),
+    'regex openers': '(/['.repeat(100000),
+    'equals-slash': '= / '.repeat(100000),
+    'comment openers': 'x(/*'.repeat(25000),
+    'quotes': "'".repeat(50000),
+    'unclosed functions': 'function f(){'.repeat(40000),
+    'many functions and calls': 'function f(){return 1}\n'.repeat(20000) + 'f(); '.repeat(60000) + "switch (route) { case 'a': f(); }",
+    'one switch, many cases': 'function x(){ switch(route){' + Array.from({ length: 20000 }, (_, i) => 'case "c' + i + '": y(); break;').join('') + '}}',
+    'deep nested functions': Array.from({ length: 4000 }, (_, i) => 'function f' + i + '(){').join('') + '}'.repeat(4000),
+  };
+  for (const [name, src] of Object.entries(shapes)) { assert.ok(src.length <= H1_MAX_BYTES, name + ' fits under the cap'); const [t] = ms(() => scanH1(src, 'a.js')); assert.ok(t < 2500, name + ' took ' + t + ' ms'); }
   assert.deepEqual(scanH1('`${'.repeat(30000), 'a.js').map((x) => x.rule), ['h1-unchecked'], 'deep template nesting is unreadable, not a crash');
   assert.equal(lexJs('`${'.repeat(30000)), null);
+  const big = scanH1('x'.repeat(H1_MAX_BYTES + 1), 'a.js');
+  assert.deepEqual(big.map((x) => x.rule), ['h1-unchecked']);
+  assert.match(big[0].text, /larger than 1000000 bytes/);
+  const many = scanH1('function f(){}\n' + 'switch (route) { case "a": f(); }\n'.repeat(H1_MAX_SWITCHES + 5), 'a.js');
+  assert.ok(many.some((x) => x.rule === 'h1-unchecked' && /more than 200 switches/.test(x.text)));
+  // results are unchanged by the linear rewrite: an <h1 reached through a callee chain is found, line numbers are source lines
+  const src = '// c\nfunction a(){ return b(); }\nfunction b(){ return "<h1>x</h1>"; }\nfunction page(){ var m;\n switch (route) { case "x": m = a(); break; case "y": m = "p"; }\n return m; }';
+  const r = scanH1(src, 'a.js');
+  assert.equal(r.length, 1);
+  assert.match(r[0].text, /route 'y' \(no function, line 5\)/);
 });
