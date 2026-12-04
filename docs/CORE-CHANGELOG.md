@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.12.2 (UNRELEASED)
+## v0.12.2 (2026-12-04)
 
 Guard fix and documentation (human-reviewed core change; no `ctx` or `ShopCommerce` change, no route, no deploy or CSP change; `public-api.json` is unchanged).
 
