@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.12.1 (UNRELEASED)
+## v0.12.1 (2026-12-04)
 
 Admin design history, fixes found in the AI edit trial (human-reviewed core change; additive; no new `ctx` name, no route, no deploy or CSP change; `public-api.json` is unchanged). The platform change that sends `ai_notes` is on the platform branch `ai-edit-trial-fixes` and is not deployed yet: until it is, `aiNotes` is `null` and nothing new is shown.
 
