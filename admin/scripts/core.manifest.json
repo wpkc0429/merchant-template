@@ -96,7 +96,7 @@
   "scripts/check-design.mjs": "509444455d720cbab41e7afe5533a43575c225503b9c999f5976fdb8ea2f7278",
   "scripts/check-layers.mjs": "2568c27321bbfd3622ea3d08a056d05aae4b9abb01cc95d48f10d0f8dea5d47a",
   "scripts/lib/ctx-surface.mjs": "b04a39914a684ae1184d08d701a3eb25706c29f7ad0e7da1d3bc1b1784fe01f9",
-  "scripts/lib/design-scan.mjs": "43d9e5752ccfd7f91184c2b98dc0af95ad149f0446465d1901df186d74277454",
+  "scripts/lib/design-scan.mjs": "1ceeeff1148b53b447840a7ad3c4b358e3c4e6acd1e5358ed58427188f336219",
   "scripts/lib/html-scan.mjs": "e86cc23449b929ae074cccd5ab8b2df2c9c27f9fdb3aa8a138395f125a10f4c7",
   "scripts/lib/test-signin.mjs": "74b982c1a5200b7505750e94ffdb07c323f958e77e818e14b099cf4815e2d1d6",
   "scripts/serve.mjs": "d21a2e13e49807d77872578cc35d88098913ed08c6d73dcedaf80d869da9a155",
