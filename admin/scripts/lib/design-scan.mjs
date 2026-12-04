@@ -842,7 +842,7 @@ export function scanCss(src, file, cssRel = file) {
   if (/image-set\s*\(\s*["']/i.test(noComments) || /\bsrc\s*\(/i.test(noComments)) out.push(v("css/url", "image-set(\"...\") / src() string URLs are refused; use url(assets/...)", file, 1));
   if (/expression\s*\(/i.test(noComments)) out.push(v("css/expression", "expression() is not allowed", file, lineOf(noComments.search(/expression\s*\(/i))));
   if (/behavior\s*:|-moz-binding|javascript\s*:|vbscript\s*:/i.test(noComments)) out.push(v("css/behavior", "behaviour hacks (behavior:, -moz-binding, javascript:) are not allowed", file, 1));
-  if (/\\[0-9a-fA-F]{1,6}/.test(stripCssStrings(noComments))) out.push(v("css/escape", "CSS escapes outside strings can hide forbidden tokens", file, 1));
+  if (stripCssStrings(noComments).includes("\\")) out.push(v("css/escape", "CSS escapes (a backslash followed by anything, hex or not) are not allowed outside strings", file, 1));
   if (/<\s*\/?\s*(script|style|iframe)/i.test(noComments)) out.push(v("css/markup", "markup inside CSS", file, 1));
   // rules that make confirmation dialogs invisible or unclickable
   const flat = noComments;
