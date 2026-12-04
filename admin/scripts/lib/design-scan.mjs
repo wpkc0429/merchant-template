@@ -824,7 +824,7 @@ function checkCtx(toks, api, file, out) {
 
 /**
  * One left-to-right pass over CSS text, following the CSS tokenization rules, that makes comment and string handling
- * consistent for every rule below. "url(" is recognised as the url token only at a token boundary (not inside a longer name such as "curl("). It returns three views of the source, each the SAME length with the SAME line breaks:
+ * consistent for every rule below. "url(" is recognised as the url token only at a token boundary. It returns three views of the source, each the SAME length with the SAME line breaks:
  *   code      comments blanked; strings and url() text kept as written (what the url / import / expression / behavior rules read)
  *   skeleton  like code, and the inside of every well-formed quoted string blanked (what the escape rule reads)
  *   flat      like code, and braces inside strings and url() text neutralised (what the rule-block matcher reads)
@@ -838,8 +838,8 @@ export function cssViews(src) {
   let code = "", skeleton = "", flat = "";
   const blank = (t) => t.replace(/[^\n]/g, " ");
   const quiet = (t) => t.replace(/[{};@]/g, "_");
-  const identChar = (c) => /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f;
-  let prevId = false; // the previous character belongs to an identifier (or was an escape), so a following "url(" is part of a longer function name
+  const identChar = (c) => /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f || c === "\0";
+  let prevId = false; // the previous character belongs to a name (or was an escape, or starts a hash / at-keyword), so a following "url(" is not at a token boundary
   const emit = (c, sk, fl) => { code += c; skeleton += sk; flat += fl; };
   const isNl = (ch) => ch === "\n" || ch === "\r" || ch === "\f";
   let i = 0;
@@ -882,9 +882,10 @@ export function cssViews(src) {
       }
       emit(src.slice(i, j), src.slice(i, j), src.slice(i, j)); i = j; continue; // url( "string" ): the string is read normally
     }
+    if (ch === "<" && src.startsWith("<!--", i)) { emit("<!--", "<!--", "<!--"); i += 4; continue; } // a comment-open token is not part of a name
     if (ch === "\\") { const t = src.slice(i, i + 2); emit(t, t, t); i += 2; prevId = true; continue; } // an escape outside a string is kept as written; its next character is not a token start
     emit(ch, ch, ch); i++;
-    prevId = identChar(ch);
+    prevId = identChar(ch) || ((ch === "#" || ch === "@") && i < n && (identChar(src[i]) || src[i] === "\\"));
   }
   return { code, skeleton, flat };
 }
@@ -909,17 +910,21 @@ export function scanCss(src, file, cssRel = file) {
   if (skeleton.includes("\\")) out.push(v("css/escape", "CSS escapes (a backslash followed by anything, hex or not) are not allowed outside strings", file, 1));
   if (/<\s*\/?\s*(script|style|iframe)/i.test(noComments)) out.push(v("css/markup", "markup inside CSS", file, 1));
   // rules that make confirmation dialogs invisible or unclickable
-  // rule matching follows brace depth: a rule's declarations are everything inside its braces, nested blocks included
+  // rule matching is a structural walk over the neutralised view: a rule's declarations are everything inside its braces
   const DIALOGISH = /dialog|\.dlg|confirm|::backdrop|data-testid\s*[~|^$*]?=\s*["']?confirm/i;
   const stack = [];
   let pre = 0;
   const judge = (f, body) => {
-    if (f.sel.startsWith("@") || !DIALOGISH.test(f.sel) || !HIDING.test(body)) return;
+    let text = body;
+    if (f.sel.startsWith("@")) { if (!/^@scope\b/i.test(f.sel)) return; text = f.own; } // @scope (root): its own declarations; rules inside are judged below
+    const viaScope = f.parent && /^@scope\b/i.test(f.parent.sel) && DIALOGISH.test(f.parent.sel) && /:scope|&/.test(f.sel);
+    if (!(DIALOGISH.test(f.sel) || viaScope) || !HIDING.test(text)) return;
     out.push(v("css/hides-dialog", `a rule on "${f.sel.slice(0, 50)}" hides or disables a dialog / confirmation control`, file, lineOf(f.start)));
   };
   for (let k = 0; k < flat.length; k++) {
     const c = flat[k];
-    if (c === "{") { stack.push({ sel: flat.slice(pre, k).trim(), start: pre, open: k + 1 }); pre = k + 1; }
+    if (stack.length && c !== "{" && c !== "}") stack[stack.length - 1].own += c;
+    if (c === "{") { stack.push({ sel: flat.slice(pre, k).trim(), start: pre, open: k + 1, own: "", parent: stack[stack.length - 1] }); pre = k + 1; }
     else if (c === "}") { const f = stack.pop(); if (f) judge(f, flat.slice(f.open, k)); pre = k + 1; }
     else if (c === ";") pre = k + 1;
   }

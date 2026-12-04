@@ -87,9 +87,10 @@ export function stripComments(css) {
       if (css[j] !== '"' && css[j] !== "'") { let k = j; while (k < n && css[k] !== ')') k += css[k] === '\\' ? 2 : 1; k = Math.min(k, n); out += css.slice(i, k); i = k; continue; }
       out += css.slice(i, j); i = j; continue;
     }
+    if (c === '<' && css.startsWith('<!--', i)) { out += '<!--'; i += 4; continue; }
     if (c === '\\') { out += css.slice(i, i + 2); i += 2; prevId = true; continue; }
     out += c; i++;
-    prevId = /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f;
+    prevId = /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f || c === "\0" || ((c === '#' || c === '@') && i < n && (/[A-Za-z0-9_-]/.test(css[i]) || css[i] === '\\' || css.charCodeAt(i) > 0x7f));
   }
   return out;
 }

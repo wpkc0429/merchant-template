@@ -300,7 +300,10 @@ test('JS comment stripping in check-layers reads strings, templates and regular-
     writeFileSync(path.join(dir, 'app.js'), '');
     const run = (src) => { writeFileSync(path.join(dir, 'lib/x.js'), src); return spawnSync(process.execPath, [path.join(dir, 'scripts/check-layers.mjs')], { cwd: dir, encoding: 'utf8' }); };
     assert.equal(run('export const a = 1; // a comment\n/* fetch( in a block comment */\n').status, 0);
-    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */'])
+    const started = Date.now();
+    assert.equal(run('export const a = 1;\n' + 'x = 1 //x\n'.repeat(40000)).status, 0);
+    assert.ok(Date.now() - started < 20000, 'comment stripping stays linear');
+    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */', 'const a = 1; // note\r x.innerHTML;', 'const a = 1; // note\u2028 x.innerHTML;', 'const t = `${ /[}]/.test(a) } /*`; x.innerHTML; /* end */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */'])
       assert.notEqual(run(src).status, 0, src);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
