@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, tmp, cleanup, node } from './helpers.mjs';
-import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run, LABEL_WORDS, H1_MAX_BYTES, H1_MAX_SWITCHES, stripSelArgs, LABEL_SEL_MAX } from '../scripts/check-uiux.mjs';
+import { parseColor, ratio, readTokens, scanCss, scanH1, lexJs, run, LABEL_WORDS, H1_MAX_BYTES, H1_MAX_SWITCHES, stripSelArgs, LABEL_SEL_MAX, CSS_PRELUDE_MAX, CSS_MAX_BYTES, cssUnescape } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
 const CFG = JSON.parse(readFileSync(path.join(TEMPLATE, 'scripts/uiux.config.json'), 'utf8'));
@@ -444,7 +444,7 @@ test('D38 review fixes: label list in code, D38 and the changelog agree, and the
   const d38 = dec.slice(dec.indexOf('### D38.'), dec.indexOf('### D37.')), sec = cl.slice(cl.indexOf('## v0.12.3'), cl.indexOf('## v0.12.2'));
   assert.ok(LABEL_WORDS.has('overline'));
   for (const w of LABEL_WORDS) { assert.ok(d38.includes('`' + w + '`'), 'D38 lists ' + w); assert.ok(sec.includes('`' + w + '`'), 'changelog lists ' + w); }
-  for (const n of ['if`-chain', 'object map', 'accepted limitation', String(H1_MAX_BYTES), String(H1_MAX_SWITCHES), 'innermost named function', 'exact bare', 'same at-rule context', ':not(', 'escape', 'single passes', 'outermost switches', '5 seconds', 'work budget', 'unclosed block at the end of a file', 'nested `@font-face`', '2000 characters']) assert.ok(d38.includes(n), n);
+  for (const n of ['if`-chain', 'object map', 'accepted limitation', String(H1_MAX_BYTES), String(H1_MAX_SWITCHES), 'innermost named function', 'exact bare', 'same at-rule context', ':not(', 'escape', 'single passes', 'outermost switches', '5 seconds', 'work budget', 'unclosed block at the end of a file', '`@font-face`', '2000 characters']) assert.ok(d38.includes(n), n);
   assert.doesNotMatch(d38, /stays linear/);
 });
 
@@ -473,28 +473,37 @@ test('D38 timing: hostile shapes at the 1 MB cap finish within a firm bound (JS,
     'one switch, many cases': 'function x(){ switch(route){' + fill('case "c1": y(); break;', M - 100) + '}}',
     'deeply nested functions': Array.from({ length: 4000 }, (_, i) => 'function f' + i + '(){').join('') + '}'.repeat(4000),
   };
+  const C = CSS_MAX_BYTES - 100; // css shapes stay under the file cap, otherwise the scan would not run at all
   const css = {
-    'unclosed [': '.a[' + 'x'.repeat(M),
-    'nested :not( at 1 MB': '.a' + fill(':not(', M) + ' { letter-spacing: 1px }',
+    'unclosed [': '.a[' + 'x'.repeat(C),
+    'nested :not( at 1 MB': '.a' + fill(':not(', C) + ' { letter-spacing: 1px }',
     'nested :not( x 20000': '.a' + ':not('.repeat(20000) + ' { letter-spacing: 1px }',
-    'long selector': fill('.a', M) + ' { letter-spacing: 1px }',
-    'many rules': fill('.a { letter-spacing: 1px; color: red !important }\n', M),
-    'many declarations': '.a {' + fill('color:red;', M) + '}',
-    'many commas': '.a' + fill(',.b', M) + '{letter-spacing:1px}',
-    'many closed :not()': '.a' + fill(':not(.b)', M) + '{letter-spacing:1px}',
-    'spaces in a selector': '.a' + ' '.repeat(M) + '.b { letter-spacing: 1px }',
-    'spaces in the important token': '.a { color: red !' + ' '.repeat(M) + 'important }',
-    'bangs': '.a { x: ' + '!'.repeat(M) + ' }',
-    'unclosed comment': '/*' + 'x'.repeat(M),
-    'nested @font-face': fill('@font-face {', M),
+    'long selector': fill('.a', C) + ' { letter-spacing: 1px }',
+    'many rules': fill('.a { letter-spacing: 1px; color: red !important }\n', C),
+    'many declarations': '.a {' + fill('color:red;', C) + '}',
+    'many commas': '.a' + fill(',.b', C) + '{letter-spacing:1px}',
+    'many closed :not()': '.a' + fill(':not(.b)', C) + '{letter-spacing:1px}',
+    'spaces in a selector': '.a' + ' '.repeat(C) + '.b { letter-spacing: 1px }',
+    'spaces in the important token': '.a { color: red !' + ' '.repeat(C) + 'important }',
+    'bangs': '.a { x: ' + '!'.repeat(C) + ' }',
+    'unclosed comment': '/*' + 'x'.repeat(C),
+    'nested @font-face': fill('@font-face {', C),
     'nested @media, closed': '@media x{'.repeat(20000) + '.a{color:red}' + '}'.repeat(20000),
-    'nested @media, unclosed': fill('@media x{', M),
-    'rules in one @media': '@media x{' + fill('.a { letter-spacing: 1px }\n', M) + '}',
-    'long text then a closing brace': '@media x{' + 'a'.repeat(M) + '}',
+    'nested @media, unclosed': fill('@media x{', C),
+    'rules in one @media': '@media x{' + fill('.a { letter-spacing: 1px }\n', C) + '}',
+    'long text then a closing brace': '@media x{' + 'a'.repeat(C) + '}',
+    // the exact shapes of the third review (per-declaration work that depended on the selector or the at-rule prelude)
+    'selector x many letter-spacing declarations': '.a '.repeat(600) + '{' + fill('letter-spacing:1px;', C - 1800) + '}',
+    'long selector x many letter-spacing declarations': fill('.a ', 200000) + '{' + fill('letter-spacing:1px;', 390000) + '}',
+    'many text-transform declarations': '.a{' + fill('text-transform:none;', C) + '}',
+    'long at-rule prelude x many !important declarations': '@media ' + fill('(a) ', 125000) + '{b{' + fill('x:y!important;', 800000) + '}}',
+    'at-rule prelude at the cap x many !important': '@media ' + fill('(a) ', 1900) + '{b{' + fill('x:y!important;', C - 2000) + '}}',
+    'escaped property names': fill('.a{letter-spac' + String.fromCharCode(92) + '69ng:1px}', C),
+    'native nesting': fill('.x{.y{color:red}}', C),
   };
   const slow = [], times = [];
   for (const [name, src] of Object.entries(js)) { assert.ok(src.length <= M, name + ' fits under the cap'); const t = Date.now(); scanH1(src, 'a.js'); const d = Date.now() - t; times.push(`js  ${name} (${src.length} bytes): ${d} ms`); if (d > BOUND) slow.push(`js ${name}: ${d} ms`); }
-  for (const [name, src] of Object.entries(css)) { const t = Date.now(); scanCss(src, 'a.css'); const d = Date.now() - t; times.push(`css ${name} (${src.length} bytes): ${d} ms`); if (d > BOUND) slow.push(`css ${name}: ${d} ms`); }
+  for (const [name, src] of Object.entries(css)) { assert.ok(src.length <= CSS_MAX_BYTES, name + ' fits under the css cap'); const t = Date.now(); scanCss(src, 'a.css'); const d = Date.now() - t; times.push(`css ${name} (${src.length} bytes): ${d} ms`); if (d > BOUND) slow.push(`css ${name}: ${d} ms`); }
   console.log(times.join('\n'));
   assert.deepEqual(slow, [], 'each shape must finish within ' + BOUND + ' ms');
   assert.deepEqual(scanH1('`${'.repeat(30000), 'a.js').map((x) => x.rule), ['h1-unchecked'], 'deep template nesting is unreadable, not a crash');
@@ -524,11 +533,61 @@ test('D38 css: selector arguments are stripped in one pass; over-long selectors,
   assert.equal(stripSelArgs('p:not(.a:not(.b)) .c[x="y"]:is(.d, .e)'), 'p .c');
   assert.equal(stripSelArgs('.a[x'), '.a');
   assert.equal(stripSelArgs('.a:not(.b'), '.a');
-  assert.equal(rules('.label' + ' '.repeat(10) + '.x'.repeat(LABEL_SEL_MAX) + ' { letter-spacing: .1em }', 'letter-spacing').length, 1, 'a selector over the cap is reported even though it holds a label word');
+  const longSel = '.label' + ' '.repeat(10) + '.x'.repeat(CSS_PRELUDE_MAX) + ' { letter-spacing: .1em }';
+  assert.equal(rules(longSel, 'letter-spacing').length, 0, 'a selector over the cap is not read ...');
+  assert.match(sc(longSel).find((x) => x.rule === 'css-unchecked').text, /1 rule\(s\) with a selector or an at-rule prelude over 2000 characters were not read/, '... and says so');
+  assert.ok(sc('@media ' + '(a) '.repeat(600) + '{ .a { letter-spacing: .1em } }').some((x) => x.rule === 'css-unchecked'), 'an at-rule prelude over the cap too');
   assert.equal(rules('.' + 'a'.repeat(100) + '-label { letter-spacing: .1em }', 'letter-spacing').length, 0);
   assert.equal(sc('.a {\n}\n\n\n.b { letter-spacing: 1px }').find((x) => x.rule === 'letter-spacing').line, 5);
   assert.equal(sc('@media x {\n .a { letter-spacing: 1px }\n}').find((x) => x.rule === 'letter-spacing').line, 2);
   const deep = '@media x{'.repeat(40) + '.a{ letter-spacing: 1px }' + '}'.repeat(40);
-  assert.equal(rules(deep, 'letter-spacing').length, 0, 'rules nested deeper than 32 at-rules are not read');
+  assert.equal(rules(deep, 'letter-spacing').length, 0, 'rules nested deeper than 32 at-rules are not read ...');
+  assert.match(sc(deep).find((x) => x.rule === 'css-unchecked').text, /more than 32 deep/, '... and it is reported');
   assert.equal(rules('@media x{'.repeat(5) + '.a{ letter-spacing: 1px }' + '}'.repeat(5), 'letter-spacing').length, 1);
+});
+
+test('D38 round 3: css-unchecked is reported for every silent skip, escaped property names are decoded, the file cap is visible', () => {
+  const BS = String.fromCharCode(92);
+  // escaped property names and keyword values
+  assert.equal(rules('p { letter-spac' + BS + '69ng: .1em }', 'letter-spacing').length, 1);
+  assert.equal(rules('p { ' + BS + '6c ' + 'etter-spacing: .1em }', 'letter-spacing').length, 1);
+  assert.equal(rules('.t { text-transform: upper' + BS + '63 ase; letter-spacing: .1em }', 'letter-spacing').length, 0, 'an escaped keyword is still uppercase');
+  assert.equal(rules('.t { text-' + BS + '74ransform: uppercase; letter-spacing: .1em }', 'letter-spacing').length, 0, 'an escaped property name of text-transform');
+  assert.equal(rules('p { letter-spacing: ' + BS + '30 }', 'letter-spacing').length, 0, 'an escaped zero');
+  assert.equal(cssUnescape('a' + BS + '41 b' + BS + '.c'), 'aAb.c');
+  assert.equal(cssUnescape('plain'), 'plain');
+  // native nesting, nested at-rule in a rule, unread at-rules and the depth limit: one css-unchecked each, never silent
+  const un = (css) => sc(css).filter((x) => x.rule === 'css-unchecked').map((x) => x.text);
+  assert.match(un('.x { color: red; .y { letter-spacing: 1px } }').join('|'), /1 block\(s\) were not read, e\.g. line 1: a nested block inside a rule \(native CSS nesting\)/);
+  assert.match(un('.x { &:hover { color: red } }').join('|'), /native CSS nesting/);
+  assert.match(un('.x { @media (min-width: 1px) { color: red } }').join('|'), /native CSS nesting/);
+  assert.match(un('@starting-style { .a { color: red } }').join('|'), /the rules inside @starting-style are not read/);
+  assert.match(un('@media x { .a { .b { color: red } } }').join('|'), /native CSS nesting/);
+  assert.deepEqual(un('@font-face { font-family: x; src: url(a.woff) } @keyframes k { from { color: red } } @page { margin: 1cm } @property --p { syntax: "*"; inherits: false }'), [], 'declaration-only at-rules are the documented blind spot, not reported');
+  assert.deepEqual(un('.a { color: red } @media x { .b { color: red } }'), []);
+  // the file cap
+  const huge = sc('.a{color:red}' + ' '.repeat(CSS_MAX_BYTES));
+  assert.deepEqual(huge.map((x) => x.rule), ['css-unchecked']);
+  assert.match(huge[0].text, /larger than 1000000 bytes/);
+  // run(): a warning, never a failure; --strict does not turn it into one; failOn can
+  const extra = { 'public/x.css': '.x { .y { color: red } }' };
+  const r = run(tree({ css: GOOD, extra, scan: ['public/x.css'] }));
+  assert.equal(r.fails.length, 0);
+  assert.ok(r.warns.some((m) => /1 css-unchecked finding/.test(m)));
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'] }), { strict: true }).fails.length, 0);
+  assert.equal(run(tree({ css: GOOD, extra, scan: ['public/x.css'], failOn: ['css-unchecked'] })).fails.length, 1);
+  // the real tree has nothing unchecked
+  assert.ok(!run(TEMPLATE).warns.some((m) => /css-unchecked/.test(m)));
+});
+
+test('D38 round 3: the changelog line is "Design-layer action: none" so sync-core does not demand --ack-design-actions, and D38 documents the limits', async () => {
+  const rd = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '\n');
+  const cl = rd('docs/CORE-CHANGELOG.md');
+  const sec = cl.slice(cl.indexOf('## v0.12.3'), cl.indexOf('## v0.12.2'));
+  assert.deepEqual(sec.match(/^.*Design-layer action.*$/gim), ['Design-layer action: none']);
+  const { designActions } = await import('../scripts/sync-core.mjs');
+  assert.deepEqual(designActions({ fromVersion: '0.12.2', toVersion: '0.12.3', changelogText: cl, apiPairs: [] }), [], 'no blocking notice for the new section');
+  const dec = rd('docs/DECISIONS.md');
+  const d38 = dec.slice(dec.indexOf('### D38.'), dec.indexOf('### D37.'));
+  for (const n of ['css-unchecked', 'native CSS nesting', '`@font-face`, `@keyframes`, `@page`', 'text-transform: none', 'CSS escapes', 'not a string literal', 'early `return`', 'non-ASCII names', 'expression-bodied arrow', 'object methods', 'first one wins', 'nested inside another route switch', 'unclosed block at the end of a file', '1000000 bytes', 'over 2000 characters']) assert.ok(d38.includes(n), n);
 });

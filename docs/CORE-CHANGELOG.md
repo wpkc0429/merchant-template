@@ -23,7 +23,9 @@ Design-layer lint in the UIUX guard (decision D38 in docs/DECISIONS.md, proposed
 
 On the default template the guard prints 0 `important`, 11 `letter-spacing` and 5 `h1-missing` warnings (the default mobile views of the shop, bag, favourites, search and account routes have no `<h1>`); nothing fails.
 
-Design-layer action: a merchant that wants a clean guard output may remove `!important`, drop letter-spacing on running text and give every route exactly one `<h1>` (including the mobile views); nothing is required, the new rules only warn until the owner promotes them with `failOn`.
+Design-layer action: none
+
+Nothing is required of a merchant's design layer. A merchant that wants a clean guard output may remove `!important`, drop letter-spacing on running text and give every route exactly one `<h1>` (including the mobile views); the new rules only warn until the owner promotes them with `failOn`.
 
 ## v0.12.2 (2026-12-04)
 

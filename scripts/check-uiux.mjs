@@ -113,6 +113,7 @@ export function stripComments(css) {
 export function parseRules(css, nest = 0) {
   const src = nest ? css : stripComments(css), // a nested call gets text that is already comment-free
     out = [], stack = [];
+  out.skipped = []; // [{line, reason}]: blocks that are NOT read (reported by scanCss as css-unchecked, never silent)
   let i = 0, start = 0;
   const nls = []; for (let k = src.indexOf('\n'); k >= 0; k = src.indexOf('\n', k + 1)) nls.push(k); // line starts once, binary search per rule (slicing per rule was quadratic)
   const lineOf = (p) => { let lo = 0, hi = nls.length; while (lo < hi) { const m = (lo + hi) >> 1; if (nls[m] < p) lo = m + 1; else hi = m; } return lo + 1; };
@@ -134,15 +135,29 @@ export function parseRules(css, nest = 0) {
       const inner = src.slice(i + 1, j - 1);
       if (prelude.startsWith('@')) {
         if (/^@(media|supports|layer|container|scope)\b/i.test(prelude) && inner.includes('{')) {
-          for (const r of nest >= 32 ? [] : parseRules(inner, nest + 1)) out.push({ ...r, at: [prelude, ...r.at], line: r.line + lineOf(i) - 1 });
-        } // @font-face, @keyframes and the like: not style rules
-      } else out.push({ sel: prelude, body: inner, at: [], line: lineOf(skipWs(start)) });
+          if (nest >= 32) out.skipped.push({ line: lineOf(i), reason: 'at-rules nested more than 32 deep are not read' });
+          else {
+            const child = parseRules(inner, nest + 1);
+            for (const r of child) out.push({ ...r, at: [prelude, ...r.at], line: r.line + lineOf(i) - 1 });
+            for (const s of child.skipped) out.skipped.push({ line: s.line + lineOf(i) - 1, reason: s.reason });
+          }
+        } else if (inner.includes('{') && !/^@(font-face|(-\w+-)?keyframes|page|property|counter-style|font-palette-values|font-feature-values|position-try|view-transition)\b/i.test(prelude)) out.skipped.push({ line: lineOf(i), reason: `the rules inside ${prelude.slice(0, 30)} are not read` });
+        // @font-face, @keyframes, @page and the like hold no style rules the scan reads: not reported (documented in D38)
+      } else {
+        if (inner.includes('{')) out.skipped.push({ line: lineOf(skipWs(start)), reason: 'a nested block inside a rule (native CSS nesting) is not read' });
+        out.push({ sel: prelude, body: inner, at: [], line: lineOf(skipWs(start)) });
+      }
       i = j; start = j; continue;
     }
     if (c === ';' || c === '}') start = i + 1;
     i++;
   }
   return out;
+}
+/* Decodes CSS escapes (a backslash with 1 to 6 hex digits and an optional space, or a backslash and any other character): used for property names and keyword values. */
+export function cssUnescape(s) {
+  if (!s.includes('\\')) return s;
+  return s.replace(/\\([0-9a-f]{1,6})[ \t\n\r\f]?|\\([^\n])/gi, (_, h, c) => h ? String.fromCodePoint(Math.min(parseInt(h, 16) || 0xfffd, 0x10ffff)) : c);
 }
 /* Offset of a trailing "!important" in a declaration value, or -1. CSS escapes are decoded (a backslash-hex spelling of "i" still means important),
    and any backslash in the token after the last "!" (outside a string) counts as important, fail-safe: the token cannot be proved to be anything else. */
@@ -161,7 +176,7 @@ export function decls(body) {
     if (q) { cur += c; if (c === q) q = null; continue; }
     if (c === '"' || c === "'") { q = c; cur += c; continue; }
     if (c === '(') depth++; else if (c === ')') depth--;
-    if (c === ';' && !depth) { const k = cur.indexOf(':'); if (k > 0) { const raw = cur.slice(k + 1).trim(), im = importantTail(raw); out.push([cur.slice(0, k).trim().toLowerCase(), im >= 0 ? raw.slice(0, im).trim() : raw, im >= 0]); } cur = ''; } else cur += c;
+    if (c === ';' && !depth) { const k = cur.indexOf(':'); if (k > 0) { const raw = cur.slice(k + 1).trim(), im = importantTail(raw); out.push([cssUnescape(cur.slice(0, k).trim()).toLowerCase(), im >= 0 ? raw.slice(0, im).trim() : raw, im >= 0]); } cur = ''; } else cur += c;
   }
   return out;
 }
@@ -261,7 +276,7 @@ const px = (v) => {
   return m ? (m[2] === 'px' ? +m[1] : +m[1] * 16) : null;
 };
 const COLOR_LIT = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
-export const SCAN_RULES = ['touch-target', 'font-size', 'font-weight', 'raw-colour', 'important', 'letter-spacing', 'h1-missing', 'h1-multiple', 'h1-unchecked'];
+export const SCAN_RULES = ['touch-target', 'font-size', 'font-weight', 'raw-colour', 'important', 'letter-spacing', 'h1-missing', 'h1-multiple', 'h1-unchecked', 'css-unchecked'];
 export const LABEL_WORDS = new Set(['eyebrow', 'label', 'kicker', 'overline', 'caption', 'cap', 'tag', 'badge', 'chip', 'meta', 'nav', 'brand', 'logo', 'btn', 'button', 'link', 'cta']);
 const NO_SPACING = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:px|em|rem|ch|ex|%|pt|pc|cm|mm|in|vw|vh)?$|^(normal|inherit|initial|unset|revert|revert-layer)$/i;
 const MOTION_PROPS = new Set(['animation', 'animation-duration', 'animation-delay', 'animation-iteration-count', 'animation-name', 'transition', 'transition-duration', 'transition-delay', 'scroll-behavior']);
@@ -285,19 +300,31 @@ const isLabelSel = (sel0) => sel0.length <= LABEL_SEL_MAX && stripSelArgs(sel0).
   const last = part.trim().split(/[\s>+~]+/).pop();
   return [...last.matchAll(/\.([\w-]+)/g)].some((m) => m[1].toLowerCase().split(/[-_]+/).some((w) => LABEL_WORDS.has(w)));
 });
+export const CSS_MAX_BYTES = 1000000, CSS_PRELUDE_MAX = 2000;
 export function scanCss(text, file) {
   const hits = [];
-  const rules = parseRules(text);
-  const ctxKey = (r) => r.at.join('|').replace(/\s+/g, ' ') + '||' + r.sel.replace(/\s+/g, ' ').trim();
+  const unchecked = (line, msg) => hits.push({ rule: 'css-unchecked', file, line, text: msg });
+  if (text.length > CSS_MAX_BYTES) { unchecked(1, `the file is larger than ${CSS_MAX_BYTES} bytes; the CSS scan is not run (size cap keeps the guard fast)`); return hits; }
+  const all = parseRules(text);
+  // a selector or an at-rule prelude over CSS_PRELUDE_MAX characters is not read (its rule is skipped, visibly)
+  const rules = [];
+  let tooLong = 0, firstLong = 0;
+  for (const r of all) { if (r.sel.length > CSS_PRELUDE_MAX || r.at.some((a) => a.length > CSS_PRELUDE_MAX)) { if (!tooLong++) firstLong = r.line; } else rules.push(r); }
+  if (tooLong) unchecked(firstLong, `${tooLong} rule(s) with a selector or an at-rule prelude over ${CSS_PRELUDE_MAX} characters were not read`);
+  if (all.skipped.length) unchecked(all.skipped[0].line, `${all.skipped.length} block(s) were not read, e.g. line ${all.skipped[0].line}: ${all.skipped[0].reason}`);
+  // per-rule values are computed ONCE per rule (a rule can hold tens of thousands of declarations)
+  const norm = (t) => t.replace(/\s+/g, ' ').trim();
+  const ctxKeyOf = new Map(), ctxKey = (r) => { let k = ctxKeyOf.get(r); if (k === undefined) { k = r.at.map(norm).join('|') + '||' + norm(r.sel); ctxKeyOf.set(r, k); } return k; };
   const upper = new Map(); // same at-rule context + same selector text: is the LAST text-transform declared there uppercase?
-  for (const r of rules) for (const [k, v] of decls(r.body)) if (k === 'text-transform') upper.set(ctxKey(r), /^uppercase$/i.test(v));
+  for (const r of rules) if (r.body.includes('text-transform') || r.body.includes('\\')) for (const [k, v] of decls(r.body)) if (k === 'text-transform') upper.set(ctxKey(r), /^uppercase$/i.test(cssUnescape(v).trim()));
   for (const r of rules) {
     const rootBlock = isRootSel(r.sel);
     const lastCompounds = r.sel.split(',').map((s) => s.trim().split(/[\s>+~]+/).pop());
     const interactive = lastCompounds.some((c) => INTERACTIVE.test(' ' + c) && !/::?(before|after|placeholder|-webkit)/.test(c));
+    let reduce, label; // lazy, once per rule
     for (const [k, v, imp] of decls(r.body)) {
-      if (imp && !(isReduceMotion(r.at) && MOTION_PROPS.has(k))) hits.push({ rule: 'important', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v.slice(0, 30)} !important }` });
-      if (k === 'letter-spacing' && !NO_SPACING.test(v.trim()) && upper.get(ctxKey(r)) !== true && !isLabelSel(r.sel)) hits.push({ rule: 'letter-spacing', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { letter-spacing: ${v} }` });
+      if (imp && !((reduce ??= isReduceMotion(r.at)) && MOTION_PROPS.has(k))) hits.push({ rule: 'important', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v.slice(0, 30)} !important }` });
+      if (k === 'letter-spacing' && !NO_SPACING.test(cssUnescape(v).trim()) && upper.get(ctxKey(r)) !== true && !(label ??= isLabelSel(r.sel))) hits.push({ rule: 'letter-spacing', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { letter-spacing: ${v} }` });
       if (interactive && /^(min-)?(width|height)$/.test(k)) {
         const n = px(v);
         if (n !== null && n > 0 && n < 40) hits.push({ rule: 'touch-target', file, line: r.line, text: `${r.sel.trim().slice(0, 60)} { ${k}: ${v} }` });
@@ -494,7 +521,7 @@ export function run(root, { strict = false, quiet = false } = {}) {
     for (const rule of SCAN_RULES) {
       const h = hits.filter((x) => x.rule === rule);
       if (!h.length) continue;
-      const sink = failOn.has(rule) || strict ? out.fail : out.warn;
+      const sink = failOn.has(rule) || (strict && rule !== 'css-unchecked') ? out.fail : out.warn;
       sink(`${f}: ${h.length} ${rule} finding(s), e.g. line ${h[0].line}: ${h[0].text}`);
     }
   }
