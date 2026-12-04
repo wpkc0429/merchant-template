@@ -123,7 +123,7 @@ describe('D36 and the surface', () => {
     assert.ok(start > 0);
     let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
     const body = lines.slice(start + 1, end).join('\n');
-    for (const n of ['2026-12-04', 'ai_notes', 'core-drawn approval dialog', 'before they can approve', 'plain text', 'never alter the review basis', 'ETag, head, candidate', 'default request detail page also shows', 'dh.notes.hint', 'not design-editable', 'loopback preview link', 'only in the core dialog', 'itself is served from a loopback host']) assert.ok(body.includes(n), n);
+    for (const n of ['2026-12-04', 'ai_notes', 'core-drawn approval dialog', 'before they can approve', 'plain text', 'never alter the review basis', 'ETag, head, candidate', 'default request detail page also shows', 'same pinned panel as the approve button', 'fixed warning and the acknowledgement checkbox', 'dh.notes.hint', 'rv.notes.hint', 'admin/lib/fixed-text.js', 'fails closed', 'dropped with a warning', 'not design-editable', 'loopback preview link', 'only in the core dialog', 'itself is served from a loopback host']) assert.ok(body.includes(n), n);
     assert.match(body.trim(), /\.$/, 'ends with a full stop');
   });
   test('public-api.json: exactly openEscalationConfirm and watchDesignRequest were added; nothing in ctx.ui, ctx.auth or ctx itself; the docs name both', () => {

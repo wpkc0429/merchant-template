@@ -10,10 +10,10 @@ first. Newest first. This file is part of the locked core (it is synced to merch
 
 Decided by the owner on 2026-12-04, recorded after the fact for the behaviour that shipped in v0.12.1. The design service can attach plain-text notes to a request (`ai_notes`: what it did and what it skipped).
 
-* **Shown before approval.** The notes must be shown to the merchant in the core-drawn approval dialog (`ui/design-review.js`) before they can approve, directly above the approve button. The default request detail page also shows them.
+* **Shown before approval.** The notes must be shown to the merchant in the core-drawn approval dialog (`ui/design-review.js`) before they can approve, above the fixed warning and the acknowledgement checkbox, in the same pinned panel as the approve button. The default request detail page also shows them.
 * **Read-only plain text.** The notes are shown as sanitised plain text (line breaks kept), never as HTML, and cannot be edited by the merchant or by a design.
 * **Never part of the review basis.** The notes come from the same read as the pinned ETag and head, but they never alter the review basis (ETag, head, candidate): a change in the notes cannot affect the `head_moved` safety.
-* **Fixed hint copy.** The hint line `dh.notes.hint` is core-owned fixed text (`lib/fixed-text.js`, defined only in `design-defaults/copy.js`) and is not design-editable.
+* **Fixed hint copy.** The hint lines are core-owned fixed text in `admin/lib/fixed-text.js`, mirrored in `design-defaults/copy.js` (`loadDesign` fails closed if the two disagree), and are not design-editable: `dh.notes.hint` is the hint of the default request detail page, and the approval dialog uses its own fixed key `rv.notes.hint` (same wording, also in `fixed-text.js`). An override of `dh.notes.hint` in `design/copy.js` is dropped with a warning.
 * **Preview links.** A loopback preview link (`localhost`, `127.0.0.1`, `[::1]`) is rendered only in the core dialog and only when the admin itself is served from a loopback host; every other deployment keeps the strict https rule.
 
 ## 2026-12-03, decided by the owner

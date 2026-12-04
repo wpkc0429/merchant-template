@@ -15,8 +15,9 @@ Format rules (the sync script parses them):
 
 ## v0.12.2 (UNRELEASED)
 
-Documentation only (human-reviewed core change; no code, `ctx`, route, guard, deploy or CSP change).
+Guard fix and documentation (human-reviewed core change; no `ctx` or `ShopCommerce` change, no route, no deploy or CSP change; `public-api.json` is unchanged).
 
+* **Stricter, consistent CSS escape rule.** The admin design scan (`admin/scripts/lib/design-scan.mjs`, rule `css/escape`) now rejects any backslash escape outside a string in design CSS, not only hex escapes. Backslashes inside quoted strings (for example `content: "\201C"`) stay allowed. No file shipped in `design/` or `design-defaults/` contains such an escape, so existing design CSS is unaffected. Fixtures were added to `admin/scripts/__fixtures__/cases.mjs`; `admin/scripts/core.manifest.json` was re-locked (only `scripts/lib/design-scan.mjs` changed).
 * **D37 recorded in `docs/DECISIONS.md`.** The standing decision for the AI notes of the design service: shown to the merchant in the core-drawn approval dialog before they can approve, read-only plain text, never part of the review basis (ETag, head, candidate), also shown by the default detail page, the hint `dh.notes.hint` is fixed core text, and a loopback preview link appears only in the core dialog and only when the admin itself runs on loopback. This documents the behaviour that shipped in v0.12.1. Tests that pin the order of the decisions by index were updated (`tests/guard-d12`, `design-history-screens`, `import-map-isolation`, `profile`, `runtime-hardening`, `scan-lexer`, `settings`, `storefront-origins`, `design-ai-edit`), and `tests/design-ai-edit.test.mjs` pins D37's content. No manifest changes.
 
 Design-layer action: none.
