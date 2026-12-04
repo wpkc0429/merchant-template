@@ -13,6 +13,14 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.12.2 (UNRELEASED)
+
+Guard fix (human-reviewed core change; no `ctx` or `ShopCommerce` change, no route, no deploy or CSP change; `public-api.json` is unchanged).
+
+* **Stricter, consistent CSS escape rule.** The admin design scan (`admin/scripts/lib/design-scan.mjs`, rule `css/escape`) now rejects any backslash escape outside a string in design CSS, not only hex escapes. Backslashes inside quoted strings (for example `content: "\201C"`) stay allowed. No file shipped in `design/` or `design-defaults/` contains such an escape, so existing design CSS is unaffected. Fixtures were added to `admin/scripts/__fixtures__/cases.mjs`; `admin/scripts/core.manifest.json` was re-locked (only `scripts/lib/design-scan.mjs` changed).
+
+Design-layer action: none.
+
 ## v0.12.1 (2026-12-04)
 
 Admin design history, fixes found in the AI edit trial (human-reviewed core change; additive; no new `ctx` name, no route, no deploy or CSP change; `public-api.json` is unchanged). The platform change that sends `ai_notes` is on the platform branch `ai-edit-trial-fixes` and is not deployed yet: until it is, `aiNotes` is `null` and nothing new is shown.
