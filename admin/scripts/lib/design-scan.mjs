@@ -908,7 +908,8 @@ export function scanCss(src, file, cssRel = file) {
     return lo;
   };
   if (/@import/i.test(noComments)) out.push(v("css/import", "@import is not allowed (put the rules in the file)", file, lineOf(noComments.search(/@import/i))));
-  for (const m of noComments.matchAll(/url\s*\(\s*(["']?)([^)]*?)\1\s*\)/gi)) {
+  const urlText = noComments.slice(0, noComments.lastIndexOf(")") + 1); // a url( with no ")" after it cannot match
+  for (const m of urlText.matchAll(/url\s*\(\s*(["']?)([^)]*?)\1\s*\)/gi)) {
     const target = m[2].trim();
     const ok = /^data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.test(target) ||
       (!/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith("//") && !target.startsWith("\\") &&
@@ -929,7 +930,7 @@ export function scanCss(src, file, cssRel = file) {
   const finish = (f) => {
     const isAt = f.sel.startsWith("@");
     if (!f.hid && HIDING.test(f.own)) f.hid = true;
-    if (f.hid && (isAt ? /^@scope\b/i.test(f.sel) && DIALOGISH.test(f.sel) : DIALOGISH.test(f.sel))) {
+    if (f.hid && (isAt ? /^@scope\b/i.test(f.sel) && DIALOGISH.test(f.sel.replace(/\bto\s*\(.*$/is, "")) : DIALOGISH.test(f.sel))) { // an @scope is judged by its root, not by its "to (...)" limit
       out.push(v("css/hides-dialog", `a rule on "${f.sel.slice(0, 50)}" hides or disables a dialog / confirmation control`, file, lineOf(f.start)));
     }
     if (f.hid && f.parent) f.parent.hid = true;

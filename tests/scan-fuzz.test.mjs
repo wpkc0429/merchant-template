@@ -306,9 +306,14 @@ test('JS comment stripping in check-layers reads strings, templates and regular-
     const t1 = Date.now();
     assert.equal(run('x(/*'.repeat(25000)).status, 0);
     assert.ok(Date.now() - t1 < 10000, 'repeated unclosed comment openers stay linear');
+    for (const unit of ['}/[', 'a++/ [']) {
+      const t2 = Date.now();
+      assert.equal(run(unit.repeat(Math.ceil(100000 / unit.length))).status, 0);
+      assert.ok(Date.now() - t2 < 6000, 'repeated ambiguous slashes stay linear');
+    }
     const deep = run('`${'.repeat(10000));
     assert.ok(!/RangeError/.test(deep.stderr), 'deeply nested template substitutions do not overflow the stack');
-    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */', 'const a = 1; // note\r x.innerHTML;', 'const a = 1; // note\u2028 x.innerHTML;', 'const t = `${ /[}]/.test(a) } /*`; x.innerHTML; /* end */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */', 'x = a++ / 2 /* a // b */ ; x.innerHTML', 'x = a-- / 2 /* a // b */ ; x.innerHTML', 'x = function(){} / y /* see // note */ ; x.innerHTML', 'x = {} / 2 /* // */ ; x.innerHTML'])
+    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */', 'const a = 1; // note\r x.innerHTML;', 'const a = 1; // note\u2028 x.innerHTML;', 'const t = `${ /[}]/.test(a) } /*`; x.innerHTML; /* end */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */', 'x = a++ / 2 /* a // b */ ; x.innerHTML', 'x = a-- / 2 /* a // b */ ; x.innerHTML', 'x = function(){} / y /* see // note */ ; x.innerHTML', 'x = {} / 2 /* // */ ; x.innerHTML', 'if (a) {}\n/ [/*]/.test(b); x.innerHTML; /* x */', 'x = 1 / /[/*]/.test(y); x.innerHTML; /* x */', 'if (a) {}\n/[/*]/.test(b); x.innerHTML; /* end */'])
       assert.notEqual(run(src).status, 0, src);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -319,5 +324,6 @@ test('css tokenizer: linear time on repeated constructs', async () => {
   assert.ok(ms(() => scanCss('x(/*'.repeat(25000), 'design/t.css', 'design/t.css')) < 3000, 'repeated unclosed comment openers');
   assert.ok(ms(() => stripComments('x(/*'.repeat(25000))) < 3000, 'repeated unclosed comment openers (uiux)');
   assert.ok(ms(() => scanCss('dialog{'.repeat(40000) + 'display:none' + '}'.repeat(40000), 'design/t.css', 'design/t.css')) < 5000, 'deeply nested rules');
+  assert.ok(ms(() => scanCss('url('.repeat(50000), 'design/t.css', 'design/t.css')) < 2000, 'repeated url( openers');
   assert.ok(ms(() => scanCss('"a'.repeat(50000) + '\n' + "'".repeat(50000), 'design/t.css', 'design/t.css')) < 3000, 'repeated string openers');
 });

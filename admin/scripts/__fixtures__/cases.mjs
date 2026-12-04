@@ -242,6 +242,8 @@ export default function view(root, ctx) {
   { name: "css tokenizer: case 45", kind: "css", expect: null, src: "@scope (.card) { button { display: none; } }\n@scope (.card) { @media all { :scope { display: none; } } }" },
   { name: "css tokenizer: case 46", kind: "css", expect: null, src: "@font-face { font-family: x; unicode-range: U+0025-00FF, u+4??; src: url(assets/f.woff2); }" },
 
+  { name: "css tokenizer: case 47", kind: "css", expect: null, src: "@scope (.card) to (dialog) { button { display: none; } }" },
+
   // ── D12 review round (v0.4.2): bypasses found by the independent review, plus the constructs that must keep passing ──
   { name: "D12 review: ctx.ui[\"$\"] computed access", kind: "code", expect: "js/ctx-unknown", src: view("ctx.ui[\"$\"](\".dlg [data-testid=confirm-yes]\");") },
   { name: "D12 review: ctx.ui[\"$\"] string index", kind: "code", expect: "js/synthetic-input", src: view("const u = ctx.ui; u[\"$\"](\".x\");") },

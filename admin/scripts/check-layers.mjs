@@ -29,16 +29,17 @@ function strip(s) {
   const KEYWORDS = new Set(["return", "typeof", "case", "throw", "else", "do", "in", "of", "void", "delete", "new", "yield", "await"]);
   // what the last significant (non-space, non-comment) code looked like, to tell a regular-expression literal from a division
   let lastCh = "", word = "", inWord = false, wordAfterDot = false, ambiguous = false;
+  let suppressUntil = -1; // where a "/" could be read two ways, comments are not recognised up to this index (the text stays visible)
   let noCommentEnd = false; // an unclosed "/*" was met: no later "*/" exists, so the search is not repeated
-  const value = () => { lastCh = ")"; word = ""; inWord = false; ambiguous = false; }; // a string, template or regex literal just ended: a "/" after it is a division
+  const value = () => { lastCh = "v"; word = ""; inWord = false; ambiguous = false; }; // a string, template or regex literal just ended: a "/" after it is a division
   const note = (c) => {
     if (/\s/.test(c)) { inWord = false; return; }
-    ambiguous = c === "}" || ((c === "+" || c === "-") && lastCh === c); // after a block end or a postfix ++ / --, "/" may be either
+    ambiguous = c === "}" || c === ")" || c === "]" || ((c === "+" || c === "-") && lastCh === c); // after a closing bracket or a postfix ++ / --, "/" may be either
     if (/[\w$]/.test(c)) { if (!inWord) { word = ""; wordAfterDot = lastCh === "."; inWord = true; } word += c; lastCh = c; return; }
     word = ""; inWord = false; lastCh = c;
   };
-  const regexAllowed = () => lastCh === "" || "(,=:[!&|?{};+-*%<>~^".includes(lastCh) || (inWord || word) && KEYWORDS.has(word) && !wordAfterDot;
-  const regexEnd = (at) => { let k = at + 1, cls = false; while (k < n && !EOL.includes(s[k])) { const d = s[k]; if (d === "\\") { k += 2; continue; } k++; if (d === "[") cls = true; else if (d === "]") cls = false; else if (d === "/" && !cls) return k; } return -1; };
+  const regexAllowed = () => lastCh === "" || ambiguous || "(,=:[!&|?{};+-*%<>~^/".includes(lastCh) || (inWord || word) && KEYWORDS.has(word) && !wordAfterDot;
+  const regexEnd = (at) => { let k = at + 1, cls = false; const lim = Math.min(n, at + 1000); while (k < lim && !EOL.includes(s[k])) { const d = s[k]; if (d === "\\") { k += 2; continue; } k++; if (d === "[") cls = true; else if (d === "]") cls = false; else if (d === "/" && !cls) return k; } return -1; };
   const lineStart = (at) => { let k = at - 1; while (k >= 0 && (s[k] === " " || s[k] === "\t")) k--; return k < 0 || EOL.includes(s[k]); }; // only blanks between the line start and here
   const str = (q) => { out += q; i++; while (i < n) { const c = s[i]; if (c === "\\") { const w = s[i + 1] === "\r" && s[i + 2] === "\n" ? 3 : 2; out += s.slice(i, i + w); i += w; continue; } if (EOL.includes(c)) break; out += c; i++; if (c === q) break; } value(); };
   // one loop with an explicit stack (no recursion): mode "c" is code, mode "t" is template text; depth counts "{" inside a ${ } substitution (-1 outside one)
@@ -56,14 +57,21 @@ function strip(s) {
       if (c === "{") depth++;
       else if (c === "}") { if (!depth) { out += c; i++; value(); const p = stack.pop(); mode = p.mode; depth = p.depth; continue; } depth--; }
     }
-    if (c === "/" && s[i + 1] === "*") { const e = noCommentEnd ? -1 : s.indexOf("*/", i + 2); if (e < 0) { noCommentEnd = true; out += "/*"; i += 2; continue; } i = e + 2; continue; }
-    if (c === "/" && s[i + 1] === "/" && (i === 0 || /\s/.test(s[i - 1])) && (lineStart(i) || s[i + 2] === " ")) { while (i < n && !EOL.includes(s[i])) i++; continue; }
+    if (c === "/" && s[i + 1] === "*" && i >= suppressUntil) { const e = noCommentEnd ? -1 : s.indexOf("*/", i + 2); if (e < 0) { noCommentEnd = true; out += "/*"; i += 2; continue; } i = e + 2; continue; }
+    if (c === "/" && s[i + 1] === "/" && i >= suppressUntil && (i === 0 || /\s/.test(s[i - 1])) && (lineStart(i) || s[i + 2] === " ")) { while (i < n && !EOL.includes(s[i])) i++; continue; }
     if (c === '"' || c === "'") { str(c); continue; }
     if (c === "`") { out += c; i++; stack.push({ mode, depth }); mode = "t"; continue; }
     if (c === "/" && s[i + 1] !== "/" && s[i + 1] !== "*" && regexAllowed()) { // a regular-expression literal: read as text, a "/" inside a [...] class does not end it
       const e = regexEnd(i);
-      const doubtful = ambiguous && (e < 0 || /\s/.test(s[i + 1] || "") || /^[A-Za-z]*\s*[*\/]/.test(s.slice(e, e + 64))); // after "}" or "++" / "--" prefer a division when the literal reading is doubtful
-      if (!doubtful) { const stop = e < 0 ? i + 1 : e; let k = stop; if (e < 0) { while (k < n && !EOL.includes(s[k])) k++; } out += s.slice(i, e < 0 ? k : stop); i = e < 0 ? k : stop; value(); continue; }
+      if (e < 0 && !ambiguous) { let k = i + 1; while (k < n && !EOL.includes(s[k])) k++; out += s.slice(i, k); i = k; value(); continue; }
+      if (e >= 0) {
+        // after a closing bracket or a postfix operator the slash may also be a division: when the two readings could disagree about a comment or a quote, nothing on the line is treated as a comment
+        const span = s.slice(i + 1, e);
+        const split = ambiguous && (span.includes("/*") || /['"`{}$]/.test(span) || /^[A-Za-z]*\s*[*\/]/.test(s.slice(e, e + 64)));
+        if (!split) { out += s.slice(i, e); i = e; value(); continue; }
+        let k = i; while (k < n && !EOL.includes(s[k])) k++;
+        suppressUntil = k;
+      }
     }
     out += c; i++; note(c);
   }
