@@ -13,6 +13,14 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.12.4 (UNRELEASED)
+
+Default storefront phone views: exactly one `<h1>` per route. No core, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or guard change; `public/app.js` and `public/styles.css` are design-layer files, so neither hash manifest moves and no new decision is needed (D38 only reported the gap). The phone bag, favourites and account views use `<h1>` instead of `<h2>` for their existing visible title (`.m-cart h1` carries the rules `.m-cart h2` had), and the phone shop and search views get a visually hidden `<h1 class="sr-only">` (the category name, and the word for search; the phone layout shows no title there). The rendered pixels are unchanged (before/after screenshots at 390 and 1280 px are byte-identical). The five `h1-missing` warnings of the UIUX guard on the default template are gone. `tests/e2e/search-storefront.mjs` section 8 asserts at 390 and 1280 px that nine routes each render one non-empty `<h1>` and only one of the phone and desktop layouts.
+
+Design-layer action: none
+
+A merchant design layer is not touched by a sync of this version (the changed files are design paths). A merchant that wants a clean guard output can give its own phone views an `<h1>` the same way.
+
 ## v0.12.3 (2026-12-05)
 
 Design-layer lint in the UIUX guard (decision D38 in docs/DECISIONS.md, proposed; human-reviewed core change; no `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, deploy or CSP change; both `public-api.json` files and both hash manifests are unchanged). `scripts/check-uiux.mjs` (run by the existing "UIUX guard" step of the `guards` job) gets three more design-layer rules, all WARNINGS by default exactly like the D34 CSS scan, promoted by `failOn` in `scripts/uiux.config.json`:

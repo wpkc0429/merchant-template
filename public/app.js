@@ -1612,6 +1612,7 @@
   function mSearchView() {
     var s = state.search, n = filterCount(s);
     return '<div class="m-search">' +
+      '<h1 class="sr-only">搜尋</h1>' +
       searchForm() +
       '<button type="button" class="m-search__toggle" data-act="sToggleFilters" aria-expanded="' + (s.filtersOpen ? 'true' : 'false') + '">篩選' + (n ? '（' + n + '）' : '') + (s.filtersOpen ? ' ▴' : ' ▾') + '</button>' +
       (s.filtersOpen ? searchFilters(true) : '') +
@@ -1960,9 +1961,9 @@
   }
 
   function mShopView() {
-    if (state.catalog.status !== 'ready') return mCats() + catalogStatusBlock(true);
+    if (state.catalog.status !== 'ready') return '<h1 class="sr-only">' + esc(catTitle()) + '</h1>' + mCats() + catalogStatusBlock(true);
     var list = visibleList();
-    return mCats() +
+    return '<h1 class="sr-only">' + esc(catTitle()) + '</h1>' + mCats() +
       '<div class="m-count">' + list.length + ' 件商品</div>' +
       '<div class="m-grid m-grid--shop">' +
         list.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') +
@@ -1993,7 +1994,7 @@
     var lines = cartLines();
     var sub = subtotal();
     return '<div class="m-cart">' +
-      '<h2>購物袋</h2>' +
+      '<h1>購物袋</h1>' +
       lines.map(function (l) {
         return '<div class="m-cart__line">' +
           '<div class="m-cart__thumb" style="' + imgCss(l.img) + '"></div>' +
@@ -2021,10 +2022,10 @@
 
   function mFavView() {
     if (state.catalog.status !== 'ready') {
-      return '<div class="m-cart"><h2>收藏</h2></div>' + catalogStatusBlock(true);
+      return '<div class="m-cart"><h1>收藏</h1></div>' + catalogStatusBlock(true);
     }
     var list = state.catalog.products.filter(function (p) { return state.fav.indexOf(p.id) >= 0; });
-    return '<div class="m-cart"><h2>收藏</h2></div>' +
+    return '<div class="m-cart"><h1>收藏</h1></div>' +
       (list.length
         ? '<div class="m-grid m-grid--shop">' +
             list.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') +
@@ -2034,7 +2035,7 @@
 
   function mAccountView() {
     return '<div class="m-cart m-account">' +
-      '<h2>我的</h2>' +
+      '<h1>我的</h1>' +
       accountPanel() +
       '<div class="m-cart__line"><div style="flex:1">' +
         '<div class="m-cart__name">購物袋</div></div>' +
