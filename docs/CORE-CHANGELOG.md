@@ -13,6 +13,14 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.12.2 (UNRELEASED)
+
+Documentation only (human-reviewed core change; no code, `ctx`, route, guard, deploy or CSP change).
+
+* **D37 recorded in `docs/DECISIONS.md`.** The standing decision for the AI notes of the design service: shown to the merchant in the core-drawn approval dialog before they can approve, read-only plain text, never part of the review basis (ETag, head, candidate), also shown by the default detail page, the hint `dh.notes.hint` is fixed core text, and a loopback preview link appears only in the core dialog and only when the admin itself runs on loopback. This documents the behaviour that shipped in v0.12.1. Tests that pin the order of the decisions by index were updated (`tests/guard-d12`, `design-history-screens`, `import-map-isolation`, `profile`, `runtime-hardening`, `scan-lexer`, `settings`, `storefront-origins`, `design-ai-edit`), and `tests/design-ai-edit.test.mjs` pins D37's content. No manifest changes.
+
+Design-layer action: none.
+
 ## v0.12.1 (2026-12-04)
 
 Admin design history, fixes found in the AI edit trial (human-reviewed core change; additive; no new `ctx` name, no route, no deploy or CSP change; `public-api.json` is unchanged). The platform change that sends `ai_notes` is on the platform branch `ai-edit-trial-fixes` and is not deployed yet: until it is, `aiNotes` is `null` and nothing new is shown.
