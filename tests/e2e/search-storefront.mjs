@@ -347,6 +347,22 @@ try {
   check('resizing to the phone width keeps the query and the results', (await r2.page.inputValue('[data-k="sq"]')) === '木' && (await names(r2.page)).join() === '木盒');
   check('no page or CSP errors', r2.page.errors.length === 0, r2.page.errors.join(' | '));
   await r2.ctx.close();
+
+  section('8. Exactly one <h1> per route, phone and desktop trees (never both in the DOM)');
+  const ROUTES = ['/', '/shop', '/cart', '/favourites', '/search', '/account', '/story', '/store', '/product/tee'];
+  for (const [w, tree, other] of [[390, '.phone', '.site-header'], [1280, '.site-header', '.phone']]) {
+    const r = await open(w, 900);
+    await r.page.goto(SITE + '/#/'); await r.page.waitForSelector(tree); await settle(r.page, 300);
+    for (const route of ROUTES) {
+      await r.page.evaluate((h) => { location.hash = h; }, route);
+      await settle(r.page, 600);
+      const info = await r.page.evaluate((o) => ({ h1: Array.from(document.querySelectorAll('h1')).map((e) => e.textContent.trim()), other: !!document.querySelector(o) }), other);
+      check(`${w}px ${route}: exactly one non-empty h1 ${JSON.stringify(info.h1)} and one layout tree`, info.h1.length === 1 && info.h1[0] !== '' && !info.other);
+      if (['/shop', '/cart', '/favourites', '/search', '/account'].includes(route)) await r.page.screenshot({ path: resolve(OUT, `route-${route.slice(1)}-${w}.png`), fullPage: true });
+    }
+    check(`${w}px: no page or CSP errors`, r.page.errors.length === 0, r.page.errors.join(' | '));
+    await r.ctx.close();
+  }
 } finally {
   await browser.close();
   await stop();

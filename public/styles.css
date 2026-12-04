@@ -1266,7 +1266,7 @@ button { cursor: pointer; }
 .m-store__faq .acc__a { font-size: 12.5px; line-height: 1.95; }
 
 .m-cart { padding: 6px 20px 30px; }
-.m-cart h2 { margin: 0 0 20px; font-size: 24px; font-weight: 500; }
+.m-cart h1 { margin: 0 0 20px; font-size: 24px; font-weight: 500; }
 .m-cart__line {
   display: flex;
   gap: 14px;
@@ -1505,6 +1505,7 @@ button { cursor: pointer; }
 .search-pager__n { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); }
 .empty-state .rule-link, .m-empty .rule-link { background: none; border-width: 0 0 1px; color: inherit; }
 .sf-group > .rule-link { background: none; border-width: 0 0 1px; color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .m-search { padding: 4px 20px 30px; }
 .m-search .search-form { margin: 0 0 14px; gap: 10px; }
 .m-search .search-input { font-size: 17px; }

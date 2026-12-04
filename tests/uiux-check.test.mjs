@@ -394,10 +394,16 @@ test('D38 config and wiring: the real tree runs the h1 check on public/app.js, t
   assert.deepEqual(CFG.failOn, [], 'the new rules are warnings until the owner promotes them');
   const real = run(TEMPLATE);
   assert.equal(real.fails.length, 0, real.fails.join('|'));
-  // what the default design shows today (the mobile page has no h1 on five routes); update with the design, not the rule
+  // the default design reaches an h1 on every route (v0.12.4 gave the five phone views theirs); a regression reappears as h1-missing
   const hits = scanH1(rd('public/app.js'), 'public/app.js');
-  assert.deepEqual(hits.map((x) => x.rule), Array(5).fill('h1-missing'));
-  assert.deepEqual(hits.map((x) => /route '([\w-]+)'/.exec(x.text)[1]), ['shop', 'cart', 'favourites', 'search', 'account']);
+  assert.deepEqual(hits.map((x) => x.rule + ' ' + x.text), []);
+  // each phone view holds its own h1 literal and no h2 title; the runtime proof is tests/e2e/search-storefront.mjs section 8
+  const app = rd('public/app.js');
+  for (const fn of ['mShopView', 'mCartView', 'mFavView', 'mSearchView', 'mAccountView']) {
+    const at = app.indexOf('function ' + fn + '()');
+    const body = app.slice(at, app.indexOf('\n  }\n', at));
+    assert.ok(at > 0 && /<h1[\s>]/.test(body) && !/<h2[\s>]/.test(body), fn + ' holds an <h1 literal and no <h2 title');
+  }
   assert.equal(scanCss(rd('public/styles.css'), 'public/styles.css').filter((x) => x.rule === 'important').length, 0, 'the default storefront has only the reduced-motion !important');
   const dec = rd('docs/DECISIONS.md');
   assert.ok(dec.indexOf('### D38.') > 0 && dec.indexOf('### D38.') < dec.indexOf('### D37.'));
