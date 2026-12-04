@@ -231,6 +231,17 @@ export default function view(root, ctx) {
   { name: "css tokenizer: case 35", kind: "css", expect: null, src: "@scope (.card) { :scope { display: none; } }\n@scope (.card) { .x { display: none; } }" },
   { name: "css tokenizer: case 36", kind: "css", expect: null, src: ".a { background: url(assets/a.svg); }\n#b { color: red; }\n.c { background: url(assets/b.svg); }" },
 
+  { name: "css tokenizer: case 37", kind: "css", expect: "css/hides-dialog", src: "U+0url(a/*) {}\ndialog { display: none; }\n/* */" },
+  { name: "css tokenizer: case 38", kind: "css", expect: "css/hides-dialog", src: "u+?url(a/*) {}\ndialog { display: none; }\n/* */" },
+  { name: "css tokenizer: case 39", kind: "css", expect: "css/hides-dialog", src: "@scope (dialog) { button { display: none; } }" },
+  { name: "css tokenizer: case 40", kind: "css", expect: "css/hides-dialog", src: "@scope (.dlg) { * { display: none; } }" },
+  { name: "css tokenizer: case 41", kind: "css", expect: "css/hides-dialog", src: "@scope (dialog) { > button { opacity: 0; } }" },
+  { name: "css tokenizer: case 42", kind: "css", expect: "css/hides-dialog", src: "@scope (dialog) to (.x) { button { display: none; } }" },
+  { name: "css tokenizer: case 43", kind: "css", expect: "css/hides-dialog", src: "@scope (dialog) { @layer a { & { display: none; } } }" },
+  { name: "css tokenizer: case 44", kind: "css", expect: "css/hides-dialog", src: "@scope (dialog) { @media all { :scope { display: none; } } }" },
+  { name: "css tokenizer: case 45", kind: "css", expect: null, src: "@scope (.card) { button { display: none; } }\n@scope (.card) { @media all { :scope { display: none; } } }" },
+  { name: "css tokenizer: case 46", kind: "css", expect: null, src: "@font-face { font-family: x; unicode-range: U+0025-00FF, u+4??; src: url(assets/f.woff2); }" },
+
   // ── D12 review round (v0.4.2): bypasses found by the independent review, plus the constructs that must keep passing ──
   { name: "D12 review: ctx.ui[\"$\"] computed access", kind: "code", expect: "js/ctx-unknown", src: view("ctx.ui[\"$\"](\".dlg [data-testid=confirm-yes]\");") },
   { name: "D12 review: ctx.ui[\"$\"] string index", kind: "code", expect: "js/synthetic-input", src: view("const u = ctx.ui; u[\"$\"](\".x\");") },
