@@ -69,25 +69,27 @@ const floor2 = (x) => Math.floor(x * 100 + 1e-9) / 100;
 /* One left-to-right pass (CSS tokenization): comments, quoted strings and url() are tokenised together.
    Comments become spaces (line breaks kept); an unclosed comment is left as written. */
 export function stripComments(css) {
-  let out = '', i = 0;
+  let out = '', i = 0, prevId = false; // prevId: the previous character is part of an identifier (or an escape), so "url(" belongs to a longer name
   const n = css.length, nl = (t) => t.replace(/[^\n]/g, ' ');
   while (i < n) {
-    const c = css[i];
+    const c = css[i], afterIdent = prevId;
+    prevId = false;
     if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e < 0) { out += '/*'; i += 2; continue; } out += nl(css.slice(i, e + 2)); i = e + 2; continue; }
     if (c === '"' || c === "'") {
       let j = i + 1;
-      while (j < n && css[j] !== c && css[j] !== '\n' && css[j] !== '\r' && css[j] !== '\f') j += css[j] === '\\' ? 2 : 1;
+      while (j < n && css[j] !== c && css[j] !== '\n' && css[j] !== '\r' && css[j] !== '\f') j += css[j] === '\\' ? (css[j + 1] === '\r' && css[j + 2] === '\n' ? 3 : 2) : 1;
       j = css[j] === c ? j + 1 : Math.min(j, n);
       out += css.slice(i, j); i = j; continue;
     }
-    if ((c === 'u' || c === 'U') && /^url\(/i.test(css.slice(i, i + 4))) {
+    if (!afterIdent && (c === 'u' || c === 'U') && /^url\(/i.test(css.slice(i, i + 4))) {
       let j = i + 4;
       while (j < n && /[ \t\n\r\f]/.test(css[j])) j++;
       if (css[j] !== '"' && css[j] !== "'") { let k = j; while (k < n && css[k] !== ')') k += css[k] === '\\' ? 2 : 1; k = Math.min(k, n); out += css.slice(i, k); i = k; continue; }
       out += css.slice(i, j); i = j; continue;
     }
-    if (c === '\\') { out += css.slice(i, i + 2); i += 2; continue; }
+    if (c === '\\') { out += css.slice(i, i + 2); i += 2; prevId = true; continue; }
     out += c; i++;
+    prevId = /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f;
   }
   return out;
 }

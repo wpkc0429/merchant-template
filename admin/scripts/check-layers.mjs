@@ -34,13 +34,22 @@ function strip(s) {
       out += c; i++;
     }
   };
-  const str = (q) => { out += q; i++; while (i < n) { const c = s[i]; if (c === "\\") { out += s.slice(i, i + 2); i += 2; continue; } if (c === "\n") break; out += c; i++; if (c === q) break; } return i; };
+  const str = (q) => { out += q; i++; while (i < n) { const c = s[i]; if (c === "\\") { const w = s[i + 1] === "\r" && s[i + 2] === "\n" ? 3 : 2; out += s.slice(i, i + w); i += w; continue; } if (c === "\n") break; out += c; i++; if (c === q) break; } return i; };
   while (i < n) {
     const c = s[i];
     if (c === "/" && s[i + 1] === "*") { const e = s.indexOf("*/", i + 2); if (e < 0) { out += "/*"; i += 2; continue; } i = e + 2; continue; }
     if (c === "/" && s[i + 1] === "/" && (i === 0 || /\s/.test(s[i - 1])) && (/^\s*$/.test(s.slice(s.lastIndexOf("\n", i - 1) + 1, i)) || s[i + 2] === " ")) { while (i < n && s[i] !== "\n") i++; continue; }
     if (c === '"' || c === "'") { str(c); continue; }
     if (c === "`") { out += c; i++; tpl(); continue; }
+    if (c === "/" && s[i + 1] !== "/" && s[i + 1] !== "*") { // a regular-expression literal (after an operator, an opening bracket, a separator or a keyword): its text is read as a literal, a "/" inside a [...] class does not end it
+      const head = out.trimEnd();
+      if (head === "" || "(,=:[!&|?{};+-*%<>~^".includes(head.slice(-1)) || /(?:^|[^\w$.])(?:return|typeof|case|throw|else|do|in|of|void|delete|new|yield|await)$/.test(head)) {
+        out += c; i++;
+        let cls = false;
+        while (i < n && s[i] !== "\n") { const d = s[i]; if (d === "\\") { out += s.slice(i, i + 2); i += 2; continue; } out += d; i++; if (d === "[") cls = true; else if (d === "]") cls = false; else if (d === "/" && !cls) break; }
+        continue;
+      }
+    }
     out += c; i++;
   }
   return out;

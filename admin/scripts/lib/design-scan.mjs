@@ -824,7 +824,7 @@ function checkCtx(toks, api, file, out) {
 
 /**
  * One left-to-right pass over CSS text, following the CSS tokenization rules, that makes comment and string handling
- * consistent for every rule below. It returns three views of the source, each the SAME length with the SAME line breaks:
+ * consistent for every rule below. "url(" is recognised as the url token only at a token boundary (not inside a longer name such as "curl("). It returns three views of the source, each the SAME length with the SAME line breaks:
  *   code      comments blanked; strings and url() text kept as written (what the url / import / expression / behavior rules read)
  *   skeleton  like code, and the inside of every well-formed quoted string blanked (what the escape rule reads)
  *   flat      like code, and braces inside strings and url() text neutralised (what the rule-block matcher reads)
@@ -837,12 +837,16 @@ export function cssViews(src) {
   const n = src.length;
   let code = "", skeleton = "", flat = "";
   const blank = (t) => t.replace(/[^\n]/g, " ");
-  const quiet = (t) => t.replace(/[{}]/g, "_");
+  const quiet = (t) => t.replace(/[{};@]/g, "_");
+  const identChar = (c) => /[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) > 0x7f;
+  let prevId = false; // the previous character belongs to an identifier (or was an escape), so a following "url(" is part of a longer function name
   const emit = (c, sk, fl) => { code += c; skeleton += sk; flat += fl; };
   const isNl = (ch) => ch === "\n" || ch === "\r" || ch === "\f";
   let i = 0;
   while (i < n) {
     const ch = src[i];
+    const afterIdent = prevId;
+    prevId = false;
     if (ch === "/" && src[i + 1] === "*") {
       const end = src.indexOf("*/", i + 2);
       if (end < 0) { emit("/*", "/*", "/*"); i += 2; continue; } // unclosed: left as written
@@ -853,7 +857,7 @@ export function cssViews(src) {
       let j = i + 1, closed = false;
       while (j < n) {
         const c = src[j];
-        if (c === "\\") { j += 2; continue; }
+        if (c === "\\") { j += src[j + 1] === "\r" && src[j + 2] === "\n" ? 3 : 2; continue; }
         if (c === ch) { closed = true; break; }
         if (isNl(c)) break; // bad string: ends before the line break
         j++;
@@ -866,7 +870,7 @@ export function cssViews(src) {
       } else { emit(src.slice(i, j), src.slice(i, j), quiet(src.slice(i, j))); i = j; }
       continue;
     }
-    if ((ch === "u" || ch === "U") && /^url\(/i.test(src.slice(i, i + 4))) {
+    if (!afterIdent && (ch === "u" || ch === "U") && /^url\(/i.test(src.slice(i, i + 4))) { // "url(" is the url token only at a token boundary
       let j = i + 4;
       while (j < n && /[ \t\n\r\f]/.test(src[j])) j++;
       if (src[j] !== '"' && src[j] !== "'") { // unquoted url token: no comments, no strings, up to ")"
@@ -878,8 +882,9 @@ export function cssViews(src) {
       }
       emit(src.slice(i, j), src.slice(i, j), src.slice(i, j)); i = j; continue; // url( "string" ): the string is read normally
     }
-    if (ch === "\\") { const t = src.slice(i, i + 2); emit(t, t, t); i += 2; continue; } // an escape outside a string is kept as written; its next character is not a token start
+    if (ch === "\\") { const t = src.slice(i, i + 2); emit(t, t, t); i += 2; prevId = true; continue; } // an escape outside a string is kept as written; its next character is not a token start
     emit(ch, ch, ch); i++;
+    prevId = identChar(ch);
   }
   return { code, skeleton, flat };
 }
@@ -904,12 +909,21 @@ export function scanCss(src, file, cssRel = file) {
   if (skeleton.includes("\\")) out.push(v("css/escape", "CSS escapes (a backslash followed by anything, hex or not) are not allowed outside strings", file, 1));
   if (/<\s*\/?\s*(script|style|iframe)/i.test(noComments)) out.push(v("css/markup", "markup inside CSS", file, 1));
   // rules that make confirmation dialogs invisible or unclickable
-  for (const m of flat.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
-    const sel = m[1], decl = m[2];
-    if (/dialog|\.dlg|confirm|::backdrop|data-testid\s*[~|^$*]?=\s*["']?confirm/i.test(sel) && HIDING.test(decl)) {
-      out.push(v("css/hides-dialog", `a rule on "${sel.trim().slice(0, 50)}" hides or disables a dialog / confirmation control`, file, lineOf(m.index)));
-    }
+  // rule matching follows brace depth: a rule's declarations are everything inside its braces, nested blocks included
+  const DIALOGISH = /dialog|\.dlg|confirm|::backdrop|data-testid\s*[~|^$*]?=\s*["']?confirm/i;
+  const stack = [];
+  let pre = 0;
+  const judge = (f, body) => {
+    if (f.sel.startsWith("@") || !DIALOGISH.test(f.sel) || !HIDING.test(body)) return;
+    out.push(v("css/hides-dialog", `a rule on "${f.sel.slice(0, 50)}" hides or disables a dialog / confirmation control`, file, lineOf(f.start)));
+  };
+  for (let k = 0; k < flat.length; k++) {
+    const c = flat[k];
+    if (c === "{") { stack.push({ sel: flat.slice(pre, k).trim(), start: pre, open: k + 1 }); pre = k + 1; }
+    else if (c === "}") { const f = stack.pop(); if (f) judge(f, flat.slice(f.open, k)); pre = k + 1; }
+    else if (c === ";") pre = k + 1;
   }
+  while (stack.length) { const f = stack.pop(); judge(f, flat.slice(f.open)); }
   return out;
 }
 

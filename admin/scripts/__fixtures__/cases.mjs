@@ -209,6 +209,18 @@ export default function view(root, ctx) {
   { name: "css tokenizer: case 15", kind: "css", expect: null, src: `.a::before { content: "say \\"hi\\" /*"; } /* "note" */\n.b { color: red; }` },
   { name: "css tokenizer: case 16", kind: "css", expect: null, src: `.a::before { content: "open\n}\n/* note */ .b { color: red; }` },
 
+  { name: "css tokenizer: case 01", kind: "css", expect: "css/url", src: ".a { x: curl(assets/a \"b) /*\n}\n.c { background: url(https://other.example/x.png); } /* */" },
+  { name: "css tokenizer: case 02", kind: "css", expect: "css/url", src: ".a { x: foo-url(assets/a \"b) /*\n}\n.c { background: url(https://other.example/x.png); } /* */" },
+  { name: "css tokenizer: case 03", kind: "css", expect: "css/url", src: ".a { x: xURL(assets/a \"b) /*\n}\n.c { background: url(https://other.example/x.png); } /* */" },
+  { name: "css tokenizer: case 04", kind: "css", expect: null, src: ".a { x: calc(1px + 2px); }\n/* c */\n.b { color: red; }" },
+  { name: "css tokenizer: case 05", kind: "css", expect: null, src: ".a::before { content: \"line\\\r\nnext /* in a string */\"; }\n.b { color: red; }" },
+  { name: "css tokenizer: case 06", kind: "css", expect: "css/hides-dialog", src: "dialog[title=\"@\"] { display: none; }" },
+  { name: "css tokenizer: case 07", kind: "css", expect: "css/hides-dialog", src: "dialog { --x: {a: b}; display: none; }" },
+  { name: "css tokenizer: case 08", kind: "css", expect: "css/hides-dialog", src: "dialog { &:hover { color: red; } display: none; }" },
+  { name: "css tokenizer: case 09", kind: "css", expect: "css/hides-dialog", src: "dialog { &:hover { display: none; } }" },
+  { name: "css tokenizer: case 10", kind: "css", expect: null, src: "@layer dialog { .x { color: red; } }\n@media (min-width: 10px) { .y { display: none; } }\n.z { color: red; }" },
+  { name: "css tokenizer: case 11", kind: "css", expect: null, src: ".q[data-x=\";\"] { color: red; }\n.r { display: none; }" },
+
   // ── D12 review round (v0.4.2): bypasses found by the independent review, plus the constructs that must keep passing ──
   { name: "D12 review: ctx.ui[\"$\"] computed access", kind: "code", expect: "js/ctx-unknown", src: view("ctx.ui[\"$\"](\".dlg [data-testid=confirm-yes]\");") },
   { name: "D12 review: ctx.ui[\"$\"] string index", kind: "code", expect: "js/synthetic-input", src: view("const u = ctx.ui; u[\"$\"](\".x\");") },

@@ -240,12 +240,15 @@ test('CSS fuzz: a rule is reported wherever it sits among comments, strings and 
   const comment = () => '/*' + text(['"', "'", 'url(', '\n']).replace(/\*\//g, '* /') + '*/';
   const string = () => { const q = rng.pick(['"', "'"]); return q + text().split(q).join('') + q; };
   const bareUrl = () => 'url(assets/' + text().replace(/[()\s]/g, '') + ')';
-  const piece = () => rng.pick([comment, () => `.k${rng.int(9)}::before { content: ${string()}; }`, () => `.m { background: ${bareUrl()}; }`, () => '.r { color: red; }', () => '\n'])();
+  const piece = () => rng.pick([comment, () => `.k${rng.int(9)}::before { content: ${string()}; }`, () => `.m { background: ${bareUrl()}; }`, () => '.r { color: red; }', () => `.w { x: ${rng.pick(['curl', 'foo-url', 'xURL', '-url'])}(assets/a "b) /*\n}`, () => '\n'])();
   const payloads = [
     ['css/url', '.p { background: url(https://other.example/p.png); }'],
     ['css/import', '@import url(other.css);'],
     ['css/expression', '.p { width: expression(alert(1)); }'],
     ['css/hides-dialog', 'dialog { display: none; }'],
+    ['css/hides-dialog', 'dialog[title="@"] { display: none; }'],
+    ['css/hides-dialog', 'dialog { --x: {a: b}; display: none; }'],
+    ['css/hides-dialog', 'dialog { &:hover { color: red; } display: none; }'],
     ['css/escape', '.p { color: re\\64; }'],
   ];
   const started = Date.now();
@@ -281,4 +284,23 @@ test('CSS fuzz: the tokenizer terminates on arbitrary input and keeps every view
     assert.equal(v.flat.length, src.length, JSON.stringify(src));
     scanCss(src, 'design/t.css', 'design/t.css');
   }
+});
+
+test('JS comment stripping in check-layers reads strings, templates and regular-expression literals as text (copied tree)', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(path.join(tmpdir(), 'layers-strip-'));
+  try {
+    mkdirSync(path.join(dir, 'scripts/lib'), { recursive: true });
+    mkdirSync(path.join(dir, 'lib'));
+    cpSync(path.join(ROOT, 'admin/scripts/check-layers.mjs'), path.join(dir, 'scripts/check-layers.mjs'));
+    cpSync(path.join(ROOT, 'admin/scripts/lib/design-scan.mjs'), path.join(dir, 'scripts/lib/design-scan.mjs'));
+    cpSync(path.join(ROOT, 'admin/lib/design-schema.js'), path.join(dir, 'lib/design-schema.js'));
+    writeFileSync(path.join(dir, 'app.js'), '');
+    const run = (src) => { writeFileSync(path.join(dir, 'lib/x.js'), src); return spawnSync(process.execPath, [path.join(dir, 'scripts/check-layers.mjs')], { cwd: dir, encoding: 'utf8' }); };
+    assert.equal(run('export const a = 1; // a comment\n/* fetch( in a block comment */\n').status, 0);
+    for (const src of ['const s = "/*"; x.innerHTML; /* end */', "const t = `/*`; x.innerHTML; /* end */", 'const r = /[/*]/; x.innerHTML; /* end */', 'const s = "a\\\r\n/*"; x.innerHTML; /* end */'])
+      assert.notEqual(run(src).status, 0, src);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
