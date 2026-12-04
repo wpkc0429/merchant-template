@@ -206,7 +206,7 @@ describe('D36 and the surface', () => {
     const actions = section.split('\n').filter((l) => /^Design-layer action:/.test(l));
     assert.ok(actions.length >= 3, 'ctx names, copy keys, nginx / deploy');
     for (const n of ['openEscalationConfirm', 'watchDesignRequest', 'dh.escalated.confirm.act', 'ADMIN_AI_EDIT_ORIGIN', '#/design/new']) assert.ok(section.includes(n), n);
-    assert.equal(JSON.parse(f('template.json')).version, '0.12.2');
+    assert.equal(JSON.parse(f('template.json')).version, '0.12.3');
   });
   test('the real-browser suite covers the intake, the confirm dialog and the polling (design-history.mjs, run by CI)', () => {
     const e = f('admin/e2e/design-history.mjs');
