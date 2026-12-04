@@ -295,3 +295,38 @@ test('css tokenizer: linear time on repeated constructs', async () => {
   assert.ok(ms(() => scanCss('url('.repeat(50000), 'design/t.css', 'design/t.css')) < 2000, 'repeated url( openers');
   assert.ok(ms(() => scanCss('"a'.repeat(50000) + '\n' + "'".repeat(50000), 'design/t.css', 'design/t.css')) < 3000, 'repeated string openers');
 });
+
+// CSS carried in JS strings: each way of writing a style value is flagged with the same rule, whatever else surrounds it.
+test('JS style values: payloads in every style context are flagged, benign style code is not (seeded)', (t) => {
+  const rng = makeRng(SEED ^ 0x7373);
+  const payloads = [['url(//x.example/p.png)', 'css/url'], ['url(/api/v1/x)', 'css/url'], ['url(https://x.example/p.png)', 'css/url'], ['expression(alert(1))', 'css/expression'], ['url(a.css)', 'css/url']];
+  const contexts = [
+    (p) => `h("div", { style: { backgroundImage: ${JSON.stringify(p)} } });`,
+    (p) => `var z = h("div"); z.style.backgroundImage = ${JSON.stringify(p)};`,
+    (p) => `var z = h("div"); z.style["background"] = ${JSON.stringify(p)};`,
+    (p) => `var z = h("div"); z.style.setProperty("--x", ${JSON.stringify(p)});`,
+    (p) => `var z = h("div"); z.style = ${JSON.stringify(p)};`,
+    (p) => `h("div", { style: { "--x": ${'`' + p + '`'} } });`,
+  ];
+  const benign = ['h("div", { style: { width: "10px", "--depth": 2 } });', 'var b1 = h("div"); b1.style.display = "none";', 'var b2 = h("div"); b2.style.setProperty("--x", "12px");', 'var a = "x".replace("x", "y");', 'h("div", { style: { backgroundImage: "url(data:image/png;base64,AAAA)" } });'];
+  const started = Date.now();
+  for (let n = 0; n < Math.min(ITER, 1500); n++) {
+    const [p, rule] = rng.pick(payloads), mk = rng.pick(contexts);
+    const body = `const { h } = ctx.ui; ${rng.pick(benign)}\n${mk(p)}\n${rng.pick(benign)}`;
+    assert.ok(syntaxOk(body), body);
+    assert.ok(rulesOf(scan(body)).has(rule), `${rule} not reported: ${body}`);
+    const clean = `const { h } = ctx.ui; ${rng.pick(benign)}\n${rng.pick(benign)}`;
+    assert.deepEqual(scan(clean).map((x) => x.rule), [], clean);
+  }
+  t.diagnostic(`${Date.now() - started} ms`);
+});
+
+test('JS style values: linear time on repeated constructs', () => {
+  const ms = (f) => { const a = Date.now(); f(); return Date.now() - a; };
+  const wrap = (b) => `const { h } = ctx.ui; ${b}`;
+  assert.ok(ms(() => scan(wrap(`h("div", { style: { a: "${'url('.repeat(40000)})" } });`))) < 3000, 'repeated url( in a style value');
+  assert.ok(ms(() => scan(wrap('const e = h("div");\n' + 'e.style.width = "1px";\n'.repeat(20000)))) < 3000, 'many style assignments');
+  assert.ok(ms(() => scan(wrap('const e = h("div");\n' + 'e.style.setProperty("--x", `${a}px`);\n'.repeat(20000)))) < 3000, 'many setProperty calls');
+  assert.ok(ms(() => scan(wrap('h("div", { style: ' + '{a:'.repeat(5000) + '"1"' + '}'.repeat(5000) + ' });'))) < 3000, 'deeply nested style object');
+  assert.ok(ms(() => scan(wrap(`const s = "${'@import '.repeat(25000)}";`))) < 3000, 'repeated @import');
+});
