@@ -100,7 +100,7 @@ test('D12 is recorded in docs/DECISIONS.md and the v0.4.2 changelog section exis
   const log = readFileSync(path.join(TEMPLATE, 'docs/CORE-CHANGELOG.md'), 'utf8');
   assert.match(log, /^## v0\.4\.2$/m);
   assert.match(log, /^Design-layer action: the stricter scan newly flags/m);
-  assert.equal(JSON.parse(readFileSync(path.join(TEMPLATE, 'template.json'), 'utf8')).version, '0.12.3');
+  assert.equal(JSON.parse(readFileSync(path.join(TEMPLATE, 'template.json'), 'utf8')).version, '0.12.4');
 });
 
 test('D12 runtime restrictions exist in the core: untrusted events ignored, h() throws, ctx.ui.$ scoped, showDialog hands back only close', () => {
