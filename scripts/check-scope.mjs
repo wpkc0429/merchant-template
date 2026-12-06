@@ -21,7 +21,7 @@
    repo-root file. "Changed" = `git diff --name-only <ref>` plus untracked, non-ignored files.
    Exit: 0 ok, 1 violation, 2 usage/environment error. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -40,6 +40,8 @@ let changed;
 try {
   changed = [...new Set([
     ...git('diff', '--name-only', '--no-renames', base).split(/\r?\n/),
+    ...git('diff', '--name-only', '--no-renames', '--cached', base).split(/\r?\n/), // staged but absent from the work tree
+    ...git('diff', '--name-only', '--no-renames', base, 'HEAD').split(/\r?\n/),     // committed
     ...git('ls-files', '--others', '--exclude-standard').split(/\r?\n/),
   ].map((l) => l.trim()).filter(Boolean))];
 } catch (e) {
@@ -51,7 +53,7 @@ try {
 // Read from the BASE ref when possible, so a branch cannot widen its own scope by editing template.json.
 let tpl;
 try { tpl = JSON.parse(git('show', `${base}:template.json`)); }
-catch { try { tpl = JSON.parse(readFileSync(path.join(ROOT, 'template.json'), 'utf8')); } catch (e) { console.error('cannot read template.json: ' + e.message); process.exit(2); } }
+catch (e) { console.error(`cannot read template.json at the base ref "${base}": ${(e.stderr || e.message).toString().trim()}`); process.exit(2); }
 const sitePaths = (name) => {
   const p = tpl.sites?.[name]?.designPaths;
   if (!Array.isArray(p) || !p.length) { console.error(`template.json has no sites.${name}.designPaths`); process.exit(2); }
@@ -72,9 +74,18 @@ if (site === 'bundle') {
 // merchant's origin config, its rendering, the core template or the renderer (a hostile design layer could otherwise widen its own egress).
 const NEVER = ['merchant.headers.json', 'public/_headers', 'scripts/headers.core.txt', 'scripts/render-headers.mjs'];
 const allowed = (f) => !NEVER.includes(f) && designPaths.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
-const bad = changed.filter((f) => f.includes('..') || !allowed(f));
+// Only regular files may change inside the design paths: a symlink (120000) or a submodule / gitlink (160000) could point
+// outside the allowed set whatever its name. Checked in the work tree, the index and HEAD (a committed entry counts too).
+const irregular = (f) => {
+  try { const st = lstatSync(path.join(ROOT, f)); if (!st.isFile()) return true; } catch { /* deleted or absent in the work tree */ }
+  for (const out of [git('ls-files', '-s', '--', f), git('ls-tree', 'HEAD', '--', f)]) {
+    for (const line of out.split(String.fromCharCode(10))) { const m = line.match(/^([0-7]{6}) /); if (m && m[1] !== '100644' && m[1] !== '100755') return true; }
+  }
+  return false;
+};
+const bad = changed.filter((f) => f.includes('..') || !allowed(f) || irregular(f));
 if (bad.length) {
-  console.error(`SCOPE CHECK FAILED (${site}): only the ${site === 'bundle' ? 'bundle (both sites + shared)' : site} design paths (${designPaths.join(', ')}) may change:`);
+  console.error(`SCOPE CHECK FAILED (${site}): only the ${site === 'bundle' ? 'bundle (both sites + shared)' : site} design paths (${designPaths.join(', ')}) may change (and only as regular files, no symlink or submodule):`);
   for (const f of bad) console.error(`  x ${f}`);
   process.exit(1);
 }

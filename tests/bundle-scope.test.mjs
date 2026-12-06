@@ -1,7 +1,7 @@
 // check-scope.mjs "bundle" mode (dual-site design request, branch design/bundle-*), P-1b. Throwaway merchant repos only.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, cleanup, node, git, read, write, makeMerchant } from './helpers.mjs';
 
@@ -139,4 +139,31 @@ test('sync-core: DESIGN.md of a merchant is never overwritten, a locked path ove
   const r2 = sync(m2.dir, bad, '--yes');
   assert.notEqual(r2.status, 0);
   assert.match(r2.out, /overlaps the design-layer path "DESIGN\.md"/);
+});
+
+test('every mode refuses a symlink or a submodule (gitlink) entry at a design path, staged or committed', () => {
+  for (const [site, file] of [['bundle', 'DESIGN.md'], ['bundle', 'public/styles.css'], ['bundle', 'admin/design/theme.css'], ['storefront', 'public/assets/x.png'], ['admin', 'admin/design/theme.css']]) {
+    for (const kind of ['symlink', 'gitlink']) {
+      for (const commit of [false, true]) {
+        const m = makeMerchant(); const d = m.dir; const base = git(d, 'rev-parse', 'HEAD').out.trim();
+        write(d, '.target-blob', '../../etc/passwd');
+        const blob = git(d, 'hash-object', '-w', '.target-blob').out.trim();
+        require_ok(git(d, 'update-index', '--add', '--cacheinfo', kind === 'symlink' ? '120000' : '160000', kind === 'symlink' ? blob : base, file));
+        rmSync(path.join(d, '.target-blob'));
+        if (commit) require_ok(git(d, 'commit', '-q', '-m', kind));
+        const s = scope(d, site, base);
+        assert.equal(s.status, 1, `${site} ${kind} ${file} commit=${commit}: ${s.out}`);
+        assert.ok(s.out.includes('x ' + file), s.out);
+      }
+    }
+  }
+});
+const require_ok = (r) => assert.equal(r.status, 0, r.out);
+
+test('a missing template.json at the base ref is exit 2 (no fallback to the work-tree copy)', () => {
+  const m = makeMerchant(); const d = m.dir;
+  git(d, 'rm', '-q', 'template.json'); git(d, 'commit', '-q', '-m', 'no tpl');
+  const base = git(d, 'rev-parse', 'HEAD').out.trim();
+  write(d, 'template.json', read(TEMPLATE, 'template.json'));
+  assert.equal(scope(d, 'bundle', base).status, 2);
 });
