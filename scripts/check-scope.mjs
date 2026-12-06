@@ -23,7 +23,7 @@
    repo-root file. "Changed" = `git diff --name-only <ref>` plus untracked, non-ignored files.
    Exit: 0 ok, 1 violation, 2 usage/environment error. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -91,13 +91,22 @@ if (bad.length) {
   for (const f of bad) console.error(`  x ${f}`);
   process.exit(1);
 }
+// A shared brand file (e.g. DESIGN.md) that exists at the base ref may not be deleted by a bundle: deleting it would switch the brand base guard off.
+if (site === 'bundle') {
+  const gone = (tpl.sharedDesignPaths === undefined ? ['DESIGN.md'] : tpl.sharedDesignPaths).filter((p) => {
+    if (p.endsWith('/')) return false;
+    try { git('cat-file', '-e', `${base}:${p}`); } catch { return false; }
+    return !existsSync(path.join(ROOT, p));
+  });
+  if (gone.length) { console.error('SCOPE CHECK FAILED (bundle): a shared brand file that exists at the base ref was deleted:'); for (const f of gone) console.error(`  x ${f}`); process.exit(1); }
+}
 console.log(`ok  scope (${site}): ${changed.length} changed file(s), all in scope`);
 
 const run = (script, args, cwd) => spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' }).status ?? 2;
 const adminGuard = (a) => run('scripts/check-design.mjs', a, path.join(ROOT, 'admin'));
 // The brand base guard (DESIGN.md + fonts/packs.json vs both sites' tokens) runs in every mode, so a token change that is not mirrored in
 // DESIGN.md (or the reverse) can only pass as a bundle that changes both. No DESIGN.md in the repo: it does nothing.
-const brandGuard = () => run('scripts/check-design-md.mjs', [], ROOT);
+const brandGuard = () => run('scripts/check-design-md.mjs', ['--base', base], ROOT); // --base: the brand mirrors and the accent tokens may not change, the file may not be deleted
 // all guards of the mode always run (no short-circuit); a violation (1) beats an environment error (2) beats ok (0)
 const codes = site === 'admin' ? [adminGuard(['--base', base]), brandGuard()]
   : site === 'storefront' ? [run('scripts/check-layers.mjs', ['--check'], ROOT), brandGuard()]

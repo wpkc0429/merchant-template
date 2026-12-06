@@ -117,7 +117,7 @@ test('tokens: DESIGN.md must equal both sites (palette, radius, button, fonts)',
   one('admin/design/tokens.css', '--r-md: 12px', '--r-md: 13px', /--r-md is 13px but DESIGN\.md radius\.md is 12/);
   one('public/styles.css', '--r-lg: 16px', '--r-lg: 20px', /--r-lg/);
   one('public/styles.css', '--btn-r: 100px', '--btn-r: 0px', /--btn-r is 0px/);
-  one('admin/design/tokens.css', '--btn-r: 100px', '--btn-r: var(--r-md)', /--btn-r must be an integer/);
+  one('admin/design/tokens.css', '--btn-r: 100px', '--btn-r: var(--r-md)', /--btn-r must be 0, an integer/);
   one('public/styles.css', '--ink: #1c1c1e', '--ink: var(--ink-soft)', /--ink must be a #RRGGBB literal/);
   one('public/styles.css', '--f-sans: system-ui', '--f-sans: "Heading Serif", system-ui', /--f-sans must be the system font stack/);
   one('admin/design/tokens.css', '--f-display: system-ui', '--f-display: Georgia, system-ui', /--f-display/);
@@ -231,8 +231,8 @@ test('wiring: template.json, guards.yml, check-scope runs the guard in every mod
   assert.ok(tj.lockedPaths.includes('scripts/check-design-md.mjs') && tj.lockedPaths.includes('fonts/'));
   assert.ok(!tj.sharedDesignPaths.some((p) => tj.lockedPaths.includes(p)));
   const y = read(TEMPLATE, '.github/workflows/guards.yml');
-  assert.match(y, /run: node scripts\/check-design-md\.mjs/);
-  assert.ok(!/if:[^\n]*\n\s*run: node scripts\/check-design-md/.test(y), 'the CI step is unconditional');
+  assert.match(y, /node scripts\/check-design-md\.mjs\n/);
+  assert.ok(!/if:[^\n]*\n\s*run:[^\n]*check-design-md/.test(y), 'the CI step is unconditional');
   assert.match(read(TEMPLATE, 'scripts/check-scope.mjs'), /check-design-md\.mjs/);
   assert.match(read(TEMPLATE, 'scripts/new-merchant.mjs'), /check-design-md\.mjs/);
   const m = makeMerchant();

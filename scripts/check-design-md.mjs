@@ -22,14 +22,20 @@
    it checks that the mirror agrees with the storefront --accent, and
      --brand-accent / --brand-primary   (passed by the platform's trust validator) the mirror and the storefront --accent must equal it;
      --base <ref>                       the mirrors, the storefront --accent and the admin --accent / --brand-primary must not differ
-                                        from <ref>, and the version must not change (a session may not touch them).
+                                        from <ref>, the version must not change, and DESIGN.md must not be deleted when <ref> has one
+                                        (a session may not touch them). A <ref> without DESIGN.md = a new brand base, nothing to compare.
+                                        A <ref> whose DESIGN.md is itself invalid is reported (WARN) and the branch may replace it with a valid
+                                        file; its mirrors are then compared with the <ref> TOKENS. check-scope.mjs and guards.yml pass --base on
+                                        every design/* branch.
+   7. the governed custom properties (palette, --r-*, --btn-r, --f-*) are declared only in the one canonical :root block of each token
+      file (see checkEffectiveTokens); --btn-r is 0, N px or N rem.
    Exit: 0 ok, 1 violation, 2 usage or environment error. */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { readTokens, stripComments, decls } from './check-uiux.mjs';
+import { readTokens, stripComments, decls, parseRules } from './check-uiux.mjs';
 
 export const SYSTEM_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif';
 export const MAX_FILE = 16 * 1024, MAX_BLOCK = 4 * 1024, MAX_FONT_BYTES = 512 * 1024, MAX_PACKS = 8;
@@ -106,6 +112,8 @@ export function parseDesignMd(text, out) {
     [/(?:^|[\s("'`=[])\/\/[A-Za-z0-9]/, 'a protocol-relative URL'],
     [/\bwww\./i, 'a web address (www.)'],
     [/url\s*\(/i, 'url()'], [/@import\b/i, '@import'],
+    [/\]\(/, 'a markdown link or image'], [/&#|&[A-Za-z][A-Za-z0-9]{1,10};/, 'an HTML entity'],
+    [/(?:^|[^A-Za-z0-9-])[A-Za-z0-9-]{2,}\.(?:com|net|org|io|tw|dev|app|co|me|online|shop|store|xyz|info|cc|tv|ly|link)(?![A-Za-z0-9])/i, 'a bare domain name'],
     [/<!--/, 'an HTML comment'], [/<\/?[A-Za-z]/, 'an HTML tag'],
   ];
   for (const [re, what] of bad) if (re.test(text)) out.fail(`DESIGN.md must hold no external reference or markup: found ${what}`);
@@ -274,14 +282,53 @@ function compareTokens(root, brand, packs, out) {
       if (!m) out.fail(at(`r-${k}`, `must be an integer px value (found ${v === undefined ? 'nothing' : `"${v}"`})`));
       else if (Number(m[1]) !== r[k]) out.fail(at(`r-${k}`, `is ${m[1]}px but DESIGN.md radius.${k} is ${r[k]}`));
     }
-    const b = t['btn-r'], bm = /^(\d+)(?:px)?$/.exec(b || '');
-    if (!bm) out.fail(at('btn-r', `must be an integer px value (found ${b === undefined ? 'nothing' : `"${b}"`})`));
-    else if (shapePx === null ? Number(bm[1]) < 100 : Number(bm[1]) !== Number(shapePx)) out.fail(at('btn-r', `is ${b} but DESIGN.md button.shape "${brand.button.shape}" means ${shapePx === null ? '100px or more' : `${shapePx}px`}`));
+    // strict CSS length: a bare "0", or an integer with px, or a number with rem (1rem = 16px); anything else is not a valid radius
+    const b = t['btn-r'], bm = /^(?:(0)|(\d{1,4})px|(\d{1,3}(?:\.\d{1,3})?)rem)$/.exec(b || '');
+    const bpx = bm ? (bm[1] ? 0 : bm[2] ? Number(bm[2]) : Number(bm[3]) * 16) : null;
+    if (bpx === null) out.fail(at('btn-r', `must be 0, an integer px value or a rem value (found ${b === undefined ? 'nothing' : `"${b}"`})`));
+    else if (shapePx === null ? bpx < 100 : bpx !== Number(shapePx)) out.fail(at('btn-r', `is ${b} but DESIGN.md button.shape "${brand.button.shape}" means ${shapePx === null ? '100px or more' : `${shapePx}px`}`));
     if (norm(t['f-sans'] ?? '') !== norm(SYSTEM_STACK)) out.fail(at('f-sans', 'must be the system font stack (body text never uses a font file)'));
     if (norm(t['f-display'] ?? '') !== norm(display)) out.fail(at('f-display', `must be ${display} for fonts.heading "${brand.fonts.heading}"`));
     if (t['f-serif'] !== undefined && ![SYSTEM_STACK, display].map(norm).includes(norm(t['f-serif']))) out.fail(at('f-serif', 'must be the system font stack or the heading font stack'));
   }
   return toks;
+}
+
+/* ---- effective tokens: the governed custom properties are declared ONLY in the one canonical block ----
+   compareTokens reads the first-class :root block; a later `html:root { --btn-r: 0 }`, a declaration inside @media / @supports / @layer,
+   `body { --paper: red }` or a copy in theme.css would WIN in the browser while the guard still sees the canonical value. So every
+   other declaration of a governed name in the design CSS of either site is a failure. The one allowance: palette roles (not the brand
+   mirrors) inside `@media (prefers-color-scheme: dark) { :root { ... } }` of the token file. */
+export const GOVERNED = [...ROLES, 'r-sm', 'r-md', 'r-lg', 'btn-r', 'f-sans', 'f-display', 'f-serif'];
+const DARK_MEDIA = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i;
+function checkEffectiveTokens(root, out) {
+  const nameRe = new RegExp(`--(?:${[...GOVERNED].sort((a, b) => b.length - a.length).join('|')})\\s*:`, 'g');
+  for (const [site, def] of Object.entries(SITES)) {
+    for (const dir of def.cssDirs) for (const rel of cssFiles(root, dir)) {
+      const css = stripComments(readFileSync(path.join(root, rel), 'utf8'));
+      const isTok = rel === def.tokens, canonical = new Set(), seen = new Set();
+      let allowed = 0;
+      for (const r of parseRules(css)) {
+        const sel = r.sel.trim();
+        for (const [k] of decls(r.body)) {
+          if (!k.startsWith('--') || !GOVERNED.includes(k.slice(2))) continue;
+          const name = k.slice(2);
+          const canon = isTok && sel === ':root' && r.at.length === 0;
+          const dark = isTok && sel === ':root' && r.at.length === 1 && DARK_MEDIA.test(r.at[0].replace(/\s+/g, ' ')) && ROLES.includes(name) && !BRAND_ROLES.includes(name);
+          if (canon) {
+            canonical.add(r);
+            if (seen.has(name)) out.fail(`${rel}: --${name} is declared twice in the token block`);
+            seen.add(name);
+          } else if (!dark) { out.fail(`${rel}: --${name} is governed by DESIGN.md and may only be declared in the :root block of ${def.tokens}${r.at.length ? ` (found inside ${r.at.join(' ')})` : ''}, not in "${sel.slice(0, 60)}"`); }
+          allowed++;
+        }
+      }
+      if (canonical.size > 1) out.fail(`${rel}: the governed tokens must live in ONE :root block (found ${canonical.size})`);
+      const textual = (css.match(nameRe) || []).length;
+      if (textual > allowed) out.fail(`${rel}: ${textual - allowed} declaration(s) of DESIGN.md-governed custom properties the check cannot attribute to the token block (nested rule or unreadable block): not allowed`);
+      if (/--[A-Za-z0-9_-]*\\/.test(css)) out.fail(`${rel}: an escaped custom-property name is not allowed in the design CSS`);
+    }
+  }
 }
 
 /* ---- brand colours: read-only mirrors ---- */
@@ -297,23 +344,36 @@ function checkBrand(root, brand, toks, opts, out) {
   if (brandPrimary && hexLow(brand.palette['brand-primary']) !== brandPrimary) out.fail(`DESIGN.md palette.brand-primary is ${hexLow(brand.palette['brand-primary'])} but the shop's 品牌設定 primary is ${brandPrimary} (the mirror is read-only)`);
   if (!base) return;
   const old = gitShow(root, base, 'DESIGN.md');
-  if (old === null) { out.note(`no DESIGN.md at ${base}: nothing to compare the brand mirrors with`); return; }
+  if (old === null) { out.note(`no DESIGN.md at ${base}: a new brand base, nothing to compare the brand mirrors with`); return; }
   const quiet = { fails: [], fail(m) { this.fails.push(m); }, warn() {}, note() {} };
   const parsed = parseDesignMd(old, quiet), ob = parsed && validateBrand(parsed, quiet) ? parsed : null;
-  if (!ob) { out.note(`DESIGN.md at ${base} is not readable as a brand base: its mirrors are not compared`); return; }
-  if (ob.version !== brand.version) out.fail('DESIGN.md version must not change');
-  for (const k of BRAND_ROLES) if (hexLow(ob.palette[k]) !== hexLow(brand.palette[k])) out.fail(`DESIGN.md palette.${k} changed from ${hexLow(ob.palette[k])} to ${hexLow(brand.palette[k])}: brand colours are set only in 品牌設定`);
+  if (!ob) {
+    // the base DESIGN.md is unreadable, so its mirrors cannot be compared. The branch carries a valid one (we are past validation), i.e. it fixes the file:
+    // allowed, but loud (a reviewer must read the whole change), and the mirrors are still held to the base TOKENS below.
+    out.warn(`DESIGN.md at ${base} is not a valid brand base (${quiet.fails[0] || 'unreadable'}); this branch replaces it with a valid one, which cannot be compared with the old mirrors: review the whole file`);
+  } else {
+    if (ob.version !== brand.version) out.fail('DESIGN.md version must not change');
+    for (const k of BRAND_ROLES) if (hexLow(ob.palette[k]) !== hexLow(brand.palette[k])) out.fail(`DESIGN.md palette.${k} changed from ${hexLow(ob.palette[k])} to ${hexLow(brand.palette[k])}: brand colours are set only in 品牌設定`);
+  }
   const tokOld = (site) => { const t = gitShow(root, base, SITES[site].tokens); return t === null ? null : readTokens(t).light; };
   const so = tokOld('storefront'), ao = tokOld('admin');
   if (so && toks.storefront && so.accent !== undefined && so.accent !== toks.storefront.accent) out.fail(`public/styles.css --accent changed (${so.accent} to ${toks.storefront.accent}): the storefront accent is set only by 品牌設定`);
   for (const k of BRAND_ROLES) if (ao && toks.admin && ao[k] !== toks.admin[k]) out.fail(`admin/design/tokens.css --${k} changed (${ao[k]} to ${toks.admin[k]}): brand colours are set only in 品牌設定`);
+  if (!ob) { // the mirrors still have to agree with the base tokens
+    if (so && HEX.test(so.accent || '') && hexLow(so.accent) !== hexLow(brand.palette.accent)) out.fail(`DESIGN.md palette.accent (${hexLow(brand.palette.accent)}) differs from the storefront --accent at ${base} (${hexLow(so.accent)})`);
+    if (ao && HEX.test(ao['brand-primary'] || '') && hexLow(ao['brand-primary']) !== hexLow(brand.palette['brand-primary'])) out.fail(`DESIGN.md palette.brand-primary differs from the admin --brand-primary at ${base}`);
+  }
 }
 
 /* ---- driver ---- */
 export function check(root, opts = {}) {
   const out = { fails: [], warns: [], notes: [], fail(m) { this.fails.push(m); }, warn(m) { this.warns.push(m); }, note(m) { this.notes.push(m); } };
   const file = path.join(root, 'DESIGN.md');
-  if (!existsSync(file)) { out.note('no DESIGN.md: nothing to check'); out.skipped = true; return out; }
+  if (!existsSync(file)) {
+    // a base that has a brand base but a branch that has none = the brand base was deleted (also caught by check-scope for bundles)
+    if (opts.base && gitShow(root, opts.base, 'DESIGN.md') !== null) { out.fail(`DESIGN.md exists at ${opts.base} and is gone: the brand base cannot be deleted by a design branch`); return out; }
+    out.note('no DESIGN.md: nothing to check'); out.skipped = true; return out;
+  }
   let st; try { st = lstatSync(file); } catch { /* raced */ }
   if (!st || !st.isFile()) { out.fail('DESIGN.md must be a regular file'); return out; }
   const text = readFileSync(file, 'utf8');
@@ -332,6 +392,7 @@ export function check(root, opts = {}) {
     }
   }
   const toks = compareTokens(root, brand, packs, out);
+  checkEffectiveTokens(root, out);
   checkBrand(root, brand, toks, opts, out);
   return out;
 }

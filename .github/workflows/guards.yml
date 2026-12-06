@@ -81,7 +81,13 @@ jobs:
         run: node scripts/check-uiux.mjs
 
       - name: Brand base guard (DESIGN.md, fonts/packs.json vs both sites' tokens; does nothing without a DESIGN.md)
-        run: node scripts/check-design-md.mjs
+        run: |
+          if [ "${{ steps.ctx.outputs.kind }}" != "other" ]; then
+            # a design/* branch: the brand mirrors (accent, brand-primary), the accent tokens and the file itself may not change or vanish vs the base
+            node scripts/check-design-md.mjs --base "${{ steps.ctx.outputs.base }}"
+          else
+            node scripts/check-design-md.mjs
+          fi
 
       - name: Admin guard (design layer, ctx, core manifest)
         run: |
