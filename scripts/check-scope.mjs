@@ -4,12 +4,18 @@
 
      node scripts/check-scope.mjs storefront --base <git ref>
      node scripts/check-scope.mjs admin      --base <git ref>
+     node scripts/check-scope.mjs bundle     --base <git ref>
 
    storefront  may change only the storefront design layer (template.json sites.storefront.designPaths):
                  public/app.js, public/content.js, public/styles.css, public/index.html, public/assets/**
                and then runs `scripts/check-layers.mjs --check`.
    admin       may change only admin/design/** (template.json sites.admin.designPaths)
                and then runs `admin/scripts/check-design.mjs --base <ref>` (run from admin/).
+   bundle      (dual-site design request, branch `design/bundle-*`) may change the UNION of both sites' design paths
+               plus template.json `sharedDesignPaths` (the shop's brand base, default ["DESIGN.md"]), and then runs BOTH
+               site guards: `check-layers.mjs --check` and `admin/scripts/check-design.mjs` (without --base: that flag
+               rejects every non-admin file, the scope rule above is the bundle's scope check).
+               `sharedDesignPaths` are changeable ONLY in bundle mode: storefront and admin sessions still refuse them.
    (D20) merchant.headers.json and public/_headers (the storefront CSP origins and their rendering) are never in scope for either site.
    Neither site may touch the other's directory, the locked commerce/core layers, or any
    repo-root file. "Changed" = `git diff --name-only <ref>` plus untracked, non-ignored files.
@@ -24,8 +30,8 @@ const argv = process.argv.slice(2);
 const site = argv[0];
 const bi = argv.indexOf('--base');
 const base = bi >= 0 ? argv[bi + 1] : null;
-if (!['storefront', 'admin'].includes(site) || !base) {
-  console.error('usage: node scripts/check-scope.mjs <storefront|admin> --base <git ref>');
+if (!['storefront', 'admin', 'bundle'].includes(site) || !base) {
+  console.error('usage: node scripts/check-scope.mjs <storefront|admin|bundle> --base <git ref>');
   process.exit(2);
 }
 
@@ -46,21 +52,42 @@ try {
 let tpl;
 try { tpl = JSON.parse(git('show', `${base}:template.json`)); }
 catch { try { tpl = JSON.parse(readFileSync(path.join(ROOT, 'template.json'), 'utf8')); } catch (e) { console.error('cannot read template.json: ' + e.message); process.exit(2); } }
-const designPaths = tpl.sites?.[site]?.designPaths;
-if (!Array.isArray(designPaths) || !designPaths.length) { console.error(`template.json has no sites.${site}.designPaths`); process.exit(2); }
+const sitePaths = (name) => {
+  const p = tpl.sites?.[name]?.designPaths;
+  if (!Array.isArray(p) || !p.length) { console.error(`template.json has no sites.${name}.designPaths`); process.exit(2); }
+  return p;
+};
+let designPaths;
+if (site === 'bundle') {
+  // A list entry must be a clean repo-relative path (no "..", no absolute path, no backslash, no empty or "." segment).
+  const clean = (p) => typeof p === 'string' && p !== '' && !p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !/^[A-Za-z]:/.test(p) && !p.split('/').some((seg, i, arr) => seg === '..' || seg === '.' || (seg === '' && i !== arr.length - 1));
+  const shared = tpl.sharedDesignPaths === undefined ? ['DESIGN.md'] : tpl.sharedDesignPaths;
+  if (!Array.isArray(shared) || !shared.length || !shared.every(clean)) { console.error('template.json sharedDesignPaths must be a non-empty list of clean repo-relative paths'); process.exit(2); }
+  const locked = [...(tpl.lockedPaths || []), ...(tpl.merchantOwnedPaths || [])];
+  const overlap = (x, y) => (x.endsWith('/') ? y.startsWith(x) : x === y) || (y.endsWith('/') && x.startsWith(y));
+  for (const p of shared) if (locked.some((l) => overlap(l, p))) { console.error(`template.json sharedDesignPaths entry "${p}" overlaps a locked path`); process.exit(2); }
+  designPaths = [...new Set([...sitePaths('storefront'), ...sitePaths('admin'), ...shared])];
+} else designPaths = sitePaths(site);
 // D20: the storefront CSP origins are HUMAN-owned. Whatever template.json lists as design paths, an AI edit session may never change the
 // merchant's origin config, its rendering, the core template or the renderer (a hostile design layer could otherwise widen its own egress).
 const NEVER = ['merchant.headers.json', 'public/_headers', 'scripts/headers.core.txt', 'scripts/render-headers.mjs'];
 const allowed = (f) => !NEVER.includes(f) && designPaths.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
 const bad = changed.filter((f) => f.includes('..') || !allowed(f));
 if (bad.length) {
-  console.error(`SCOPE CHECK FAILED (${site}): only the ${site} design paths (${designPaths.join(', ')}) may change:`);
+  console.error(`SCOPE CHECK FAILED (${site}): only the ${site === 'bundle' ? 'bundle (both sites + shared)' : site} design paths (${designPaths.join(', ')}) may change:`);
   for (const f of bad) console.error(`  x ${f}`);
   process.exit(1);
 }
 console.log(`ok  scope (${site}): ${changed.length} changed file(s), all in scope`);
 
-const r = site === 'admin'
-  ? spawnSync(process.execPath, ['scripts/check-design.mjs', '--base', base], { cwd: path.join(ROOT, 'admin'), stdio: 'inherit' })
-  : spawnSync(process.execPath, ['scripts/check-layers.mjs', '--check'], { cwd: ROOT, stdio: 'inherit' });
-process.exit(r.status ?? 2);
+const run = (script, args, cwd) => spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' }).status ?? 2;
+const adminGuard = (a) => run('scripts/check-design.mjs', a, path.join(ROOT, 'admin'));
+let code;
+if (site === 'admin') code = adminGuard(['--base', base]);
+else if (site === 'storefront') code = run('scripts/check-layers.mjs', ['--check'], ROOT);
+else {
+  // bundle: both site guards always run (no short-circuit); a violation (1) beats an environment error (2) beats ok (0)
+  const codes = [run('scripts/check-layers.mjs', ['--check'], ROOT), adminGuard([])];
+  code = codes.includes(1) ? 1 : (codes.find((c) => c !== 0) ?? 0);
+}
+process.exit(code);

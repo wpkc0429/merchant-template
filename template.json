@@ -1,6 +1,6 @@
 {
   "name": "merchant-template",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "isTemplate": true,
   "description": "Default merchant template: storefront (repo root) + admin (admin/). See README.md and docs/TEMPLATE-NOTES.md.",
   "sites": {
@@ -22,6 +22,9 @@
       ]
     }
   },
+  "sharedDesignPaths": [
+    "DESIGN.md"
+  ],
   "lockedPaths": [
     "public/commerce/",
     "public/config.js",
@@ -85,7 +88,7 @@
   },
   "sync": {
     "copy": "every file under lockedPaths, except merchantOwnedPaths",
-    "never": "designPaths, merchantOwnedPaths, .gitignore, template.json (only its version and path lists are updated)",
+    "never": "designPaths, sharedDesignPaths, merchantOwnedPaths, .gitignore, template.json (only its version and path lists are updated)",
     "changelog": "docs/CORE-CHANGELOG.md",
     "versionFiles": [
       ".template-version",

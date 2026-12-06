@@ -6,8 +6,8 @@
    Used by .github/workflows/guards.yml on every `design/*` branch: design work (human or AI) may
    never modify the locked core, so any diff against the base that touches lockedPaths,
    merchantOwnedPaths, the hash manifests, template.json or .template-version is a failure.
-   (`design/storefront-*` and `design/admin-*` branches additionally get the stricter
-   scripts/check-scope.mjs, which allows ONLY that site's design paths.)
+   (`design/storefront-*`, `design/admin-*` and `design/bundle-*` branches additionally get the stricter
+   scripts/check-scope.mjs, which allows ONLY that site's design paths, or both sites' plus sharedDesignPaths for a bundle.)
 
    The path lists are read from template.json at the BASE ref (falling back to the work tree), so a
    branch cannot shrink the lock list by editing template.json in the same change.

@@ -40,6 +40,7 @@ Naming: the globals are `window.ShopCommerce`, `window.SHOP_CONFIG`, `window.SHO
    node scripts/check-layers.mjs --check
    node scripts/check-scope.mjs storefront --base "$BASE"
    ```
+   A **bundle** request (storefront + admin design layer together, branch `design/bundle-<id>`, sent by the platform's AI edit service) uses `node scripts/check-scope.mjs bundle --base "$BASE"` instead: it allows both sites' design paths plus `sharedDesignPaths` (`DESIGN.md`), runs both site guards, and still refuses every locked path. A plain storefront session must not touch `DESIGN.md` or `admin/**`.
    Exit 0 = ok, 1 = violation (read the listed file and rule, fix, re-run), 2 = usage error. Never run `--update`, `scripts/sync-core.mjs` or `scripts/new-merchant.mjs`.
 5. Preview: `python3 -m http.server 8080 --directory public`, with a backend the merchant's `public/config.local.js` points at (the platform's `make openapi-mock` on :4010, or a throwaway API). Check 390 px and 1280 px widths, no horizontal scroll, all three catalogue states (loading, error, ready), the cart, and the checkout steps.
 6. **Stop.** Report: files changed, what changed, guard output, how to preview, and anything you could not do. Wait for the merchant's approval. You never merge, push, deploy or open a PR on your own. A push to `main` deploys production.
