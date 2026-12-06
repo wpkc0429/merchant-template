@@ -54,12 +54,13 @@ jobs:
           elif [ "${HEAD_REF#design/}" != "$HEAD_REF" ]; then
             # a push to a design branch: everything the branch changed since it left the default branch
             git fetch --no-tags origin "$DEFAULT_BRANCH" || true
-            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD || true)"
+            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)" || { echo "::error::cannot compute the merge-base with origin/$DEFAULT_BRANCH"; exit 1; }
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then
             base="$BEFORE"
           else
             base="$(git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)"
           fi
+          if [ -z "$base" ]; then echo "::error::the base commit is empty"; exit 1; fi
           kind=other
           case "$HEAD_REF" in
             design/storefront-*) kind=storefront ;;

@@ -27,7 +27,8 @@
                                         A <ref> whose DESIGN.md is itself invalid is reported (WARN) and the branch may replace it with a valid
                                         file; its mirrors are then compared with the <ref> TOKENS. check-scope.mjs and guards.yml pass --base on
                                         every design/* branch.
-   7. the governed custom properties (palette, --r-*, --btn-r, --f-*) are declared only in the one canonical :root block of each token
+   7. --base is verified first (`git rev-parse --verify <ref>^{commit}`): an empty or unresolvable ref is exit 2, never "no base".
+   8. the governed custom properties (palette, --r-*, --btn-r, --f-*) are declared only in the one canonical :root block of each token
       file (see checkEffectiveTokens); --btn-r is 0, N px or N rem.
    Exit: 0 ok, 1 violation, 2 usage or environment error. */
 import { execFileSync } from 'node:child_process';
@@ -113,7 +114,7 @@ export function parseDesignMd(text, out) {
     [/\bwww\./i, 'a web address (www.)'],
     [/url\s*\(/i, 'url()'], [/@import\b/i, '@import'],
     [/\]\(/, 'a markdown link or image'], [/&#|&[A-Za-z][A-Za-z0-9]{1,10};/, 'an HTML entity'],
-    [/(?:^|[^A-Za-z0-9-])[A-Za-z0-9-]{2,}\.(?:com|net|org|io|tw|dev|app|co|me|online|shop|store|xyz|info|cc|tv|ly|link)(?![A-Za-z0-9])/i, 'a bare domain name'],
+    [/(?:^|[^A-Za-z0-9-])[A-Za-z0-9-]{2,}\.(?:com|net|org|io|tw|dev|app|co|me|online|shop|store|xyz|info|cc|tv|ly|link|ru|site|top|cn)(?![A-Za-z0-9])/i, 'a bare domain name'],
     [/<!--/, 'an HTML comment'], [/<\/?[A-Za-z]/, 'an HTML tag'],
   ];
   for (const [re, what] of bad) if (re.test(text)) out.fail(`DESIGN.md must hold no external reference or markup: found ${what}`);
@@ -299,6 +300,10 @@ function compareTokens(root, brand, packs, out) {
    `body { --paper: red }` or a copy in theme.css would WIN in the browser while the guard still sees the canonical value. So every
    other declaration of a governed name in the design CSS of either site is a failure. The one allowance: palette roles (not the brand
    mirrors) inside `@media (prefers-color-scheme: dark) { :root { ... } }` of the token file. */
+export function baseResolves(root, ref) {
+  if (typeof ref !== 'string' || !ref.trim() || ref.startsWith('-')) return false;
+  try { execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }); return true; } catch { return false; }
+}
 export const GOVERNED = [...ROLES, 'r-sm', 'r-md', 'r-lg', 'btn-r', 'f-sans', 'f-display', 'f-serif'];
 const DARK_MEDIA = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i;
 function checkEffectiveTokens(root, out) {
@@ -319,7 +324,7 @@ function checkEffectiveTokens(root, out) {
             canonical.add(r);
             if (seen.has(name)) out.fail(`${rel}: --${name} is declared twice in the token block`);
             seen.add(name);
-          } else if (!dark) { out.fail(`${rel}: --${name} is governed by DESIGN.md and may only be declared in the :root block of ${def.tokens}${r.at.length ? ` (found inside ${r.at.join(' ')})` : ''}, not in "${sel.slice(0, 60)}"`); }
+          } else if (!dark) { out.fail(`${rel}: --${name} is governed by DESIGN.md and may only be declared in the :root block of ${def.tokens}${r.at.length ? ` (found inside ${r.at.join(' ')})` : ''}, not in "${sel.slice(0, 60)}". For a local, scoped value use a DIFFERENT custom property name (for example --hero-ink) and read it with var(--hero-ink)`); }
           allowed++;
         }
       }
@@ -368,6 +373,8 @@ function checkBrand(root, brand, toks, opts, out) {
 /* ---- driver ---- */
 export function check(root, opts = {}) {
   const out = { fails: [], warns: [], notes: [], fail(m) { this.fails.push(m); }, warn(m) { this.warns.push(m); }, note(m) { this.notes.push(m); } };
+  // fail closed: a --base that does not resolve to a commit is an environment error, never "a new brand base" (absent only counts when the ref resolves)
+  if (opts.base !== undefined && !baseResolves(root, opts.base)) { out.badBase = true; out.fail(`--base ${JSON.stringify(opts.base)} does not resolve to a commit in this repository (an empty or unknown ref is refused, not treated as "no base")`); return out; }
   const file = path.join(root, 'DESIGN.md');
   if (!existsSync(file)) {
     // a base that has a brand base but a branch that has none = the brand base was deleted (also caught by check-scope for bundles)
@@ -402,13 +409,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const val = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
   const known = ['--root', '--base', '--brand-accent', '--brand-primary'];
   const usage = () => { console.error('usage: node scripts/check-design-md.mjs [--root DIR] [--base <git ref>] [--brand-accent #RRGGBB] [--brand-primary #RRGGBB]'); process.exit(2); };
-  for (let i = 0; i < a.length; i++) { if (!known.includes(a[i])) usage(); i++; if (a[i] === undefined || a[i].startsWith('--')) usage(); }
+  for (let i = 0; i < a.length; i++) { if (!known.includes(a[i])) usage(); i++; if (a[i] === undefined || (a[i].startsWith('--') && a[i - 1] !== '--base')) usage(); }
   const root = path.resolve(val('--root') ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const colour = (f) => { const v = val(f); if (v === undefined) return undefined; if (!HEX.test(v)) { console.error(`${f} must be #RRGGBB`); process.exit(2); } return hexLow(v); };
+  if (a.includes('--base') && !baseResolves(root, val('--base'))) { console.error(`--base ${JSON.stringify(val('--base') ?? '')} does not resolve to a commit in ${root}: refusing to guess (exit 2)`); process.exit(2); }
   const out = check(root, { base: val('--base'), brandAccent: colour('--brand-accent'), brandPrimary: colour('--brand-primary') });
   for (const m of out.notes) console.log(`note  ${m}`);
   for (const m of out.warns) console.log(`WARN  ${m}`);
   for (const m of out.fails) console.log(`FAIL  ${m}`);
   console.log(out.fails.length ? `design-md guard: ${out.fails.length} failure(s)` : out.skipped ? 'design-md guard ok (no DESIGN.md)' : 'design-md guard ok');
-  process.exit(out.fails.length ? 1 : 0);
+  process.exit(out.badBase ? 2 : out.fails.length ? 1 : 0);
 }

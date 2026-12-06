@@ -146,3 +146,37 @@ test('the button shape token reaches the rules that draw buttons (cascade proof,
   const literal = sf.filter((r) => radius(r).includes('100px')).map((r) => r.sel.trim());
   assert.deepEqual(literal.sort(), ['.chip', '.m-chip', '.m-size', '.m-stepper'].sort());
 });
+
+test('--base fails closed: an empty or unresolvable ref is exit 2 and never "a new brand base"; guards.yml stops on an empty merge-base', () => {
+  const m = makeMerchant(); const d = m.dir;
+  for (const bad of ['', 'no-such-ref', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', '--x']) {
+    const o = check(d, { base: bad });
+    assert.ok(o.badBase && has(o.fails, /does not resolve to a commit/), JSON.stringify(bad));
+    assert.ok(!o.notes.some((n) => /new brand base/.test(n)));
+  }
+  assert.equal(node(['scripts/check-design-md.mjs', '--base', ''], d).status, 2);
+  assert.equal(node(['scripts/check-design-md.mjs', '--base', 'no-such-ref'], d).status, 2);
+  assert.equal(node(['scripts/check-design-md.mjs', '--base'], d).status, 2);
+  assert.equal(node(['scripts/check-design-md.mjs', '--base', 'HEAD'], d).status, 0);
+  // a resolvable ref where DESIGN.md is absent is the only "new brand base"
+  git(d, 'rm', '-q', 'DESIGN.md'); git(d, 'commit', '-q', '-m', 'none');
+  write(d, 'DESIGN.md', readFileSync(path.join(TEMPLATE, 'DESIGN.md'), 'utf8'));
+  const o = check(d, { base: 'HEAD' }); assert.deepEqual(o.fails, []); assert.ok(o.notes.some((n) => /new brand base/.test(n)));
+  // a bad ref in check-scope never reaches the guard as "no base" (the scope check itself cannot read template.json there)
+  assert.equal(node(['scripts/check-scope.mjs', 'bundle', '--base', 'no-such-ref'], d).status, 2);
+  assert.equal(node(['scripts/check-scope.mjs', 'bundle', '--base', ''], d).status, 2);
+  const y = read(TEMPLATE, '.github/workflows/guards.yml');
+  assert.ok(!/merge-base[^\n]*\|\| true/.test(y), 'the merge-base is not swallowed into an empty value');
+  assert.match(y, /cannot compute the merge-base/);
+  assert.match(y, /if \[ -z "\$base" \]; then echo "::error::the base commit is empty"; exit 1; fi/);
+});
+
+test('scoped overrides of a governed token get an actionable message; more TLDs are refused; the documented limits are written down', () => {
+  const o = fails(tree({ 'public/styles.css': add('.hero { --ink: #ffffff; }') }));
+  assert.ok(has(o, /--ink is governed.*use a DIFFERENT custom property name/), o.join('|'));
+  const inject = (s) => fails(tree({ 'DESIGN.md': (t) => t.replace('## 三、風格原型\n', `## 三、風格原型\n${s}\n`) }));
+  for (const s of ['看 my-shop.ru', 'my-shop.site', 'x-y.top', 'abc.cn']) assert.ok(inject(s).length > 0, s);
+  assert.deepEqual(inject('版面的 top 與 site 設定，見 DESIGN.md 與 styles.css。'), []);
+  const log = read(TEMPLATE, 'docs/CORE-CHANGELOG.md').split('## v0.13.0')[0];
+  for (const w of ['public/index.html', 'inline `style=', 'style.setProperty', 'writing `--accent` from `content.js`', '!important', 'NOT compared with DESIGN.md', 'FIRST, as its own small reviewed commit']) assert.ok(log.includes(w), w);
+});
