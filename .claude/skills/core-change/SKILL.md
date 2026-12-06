@@ -17,6 +17,10 @@ Any change to a path in `template.json` `lockedPaths` (storefront `public/commer
 
 If the change is only to files in `sites.*.designPaths`, it is NOT a core change: use storefront-design / admin-design.
 
+### Scope modes (check-scope.mjs)
+
+`check-scope.mjs` has three modes: `storefront`, `admin` and `bundle` (union of both sites' `designPaths` plus `template.json` `sharedDesignPaths`; runs both site guards). The platform's AI edit service (`ecommerce/ai-edit`, `GuardArgs("bundle")`, `BundleDesignPathsFromRepo`) calls exactly `check-scope.mjs bundle --base <ref>` and reads `sites.*.designPaths` and `sharedDesignPaths` (default `["DESIGN.md"]`) from `template.json`; change either side only together with the other. `guards.yml` maps `design/bundle-*` to this mode.
+
 ## Proposing (what an AI session or a developer hands to the maintainer)
 
 State: what the request needs; why the design layer cannot do it; the locked files involved; the smallest design (new `ctx` name and signature, permission node, state rule, validation, error cases, copy keys and default wording, whether it is irreversible); the effect on existing merchants (will their design layer need an action?). Do not edit anything. Template: `.claude/skills/admin-design/references/workflow.md` (escalation) or the storefront-design "Escalate" section.

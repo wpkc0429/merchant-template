@@ -178,6 +178,11 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
   const owned = [...new Set([...(mine.merchantOwnedPaths || []), ...(theirs.merchantOwnedPaths || [])])];
   const myDesign = Object.values(mine.sites || {}).flatMap((s) => s.designPaths || []);
   const theirDesign = Object.values(theirs.sites || {}).flatMap((s) => s.designPaths || []);
+  // sharedDesignPaths (bundle mode, e.g. DESIGN.md) are design files too: never overwritten, never allowed to overlap a locked path
+  myDesign.push(...(mine.sharedDesignPaths || [])); theirDesign.push(...(theirs.sharedDesignPaths || []));
+  for (const p of theirs.sharedDesignPaths || []) {
+    if (!isSafeListedPath(p)) throw new Refuse(`the template lists an unsafe shared design path: ${JSON.stringify(p)}`);
+  }
   for (const p of [...(theirs.lockedPaths || []), ...(theirs.merchantOwnedPaths || [])]) {
     if (!isSafeListedPath(p)) throw new Refuse(`the template lists an unsafe path: ${JSON.stringify(p)}`);
   }
@@ -310,7 +315,7 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
 
     // version records and the path lists (merchant-specific fields stay)
     remember('template.json'); remember('.template-version');
-    const next = { ...mine, version: theirs.version, description: theirs.description ?? mine.description, sites: theirs.sites, lockedPaths: theirs.lockedPaths, merchantOwnedPaths: theirs.merchantOwnedPaths, templateOnlyPaths: theirs.templateOnlyPaths, keepExtraPaths: theirs.keepExtraPaths, manifests: theirs.manifests, sync: theirs.sync };
+    const next = { ...mine, version: theirs.version, description: theirs.description ?? mine.description, sites: theirs.sites, ...(theirs.sharedDesignPaths ? { sharedDesignPaths: theirs.sharedDesignPaths } : {}), lockedPaths: theirs.lockedPaths, merchantOwnedPaths: theirs.merchantOwnedPaths, templateOnlyPaths: theirs.templateOnlyPaths, keepExtraPaths: theirs.keepExtraPaths, manifests: theirs.manifests, sync: theirs.sync };
     writeFileSync(path.join(root, 'template.json'), JSON.stringify(next, null, 2) + '\n');
     const prevVersionFile = existsSync(path.join(root, '.template-version')) ? readFileSync(path.join(root, '.template-version'), 'utf8') : '';
     writeFileSync(path.join(root, '.template-version'), withHistory(prevVersionFile, theirs.version, `${new Date().toISOString().slice(0, 10)} sync ${mine.version} -> ${theirs.version} from ${sourceNote}`));

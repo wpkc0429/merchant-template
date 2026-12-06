@@ -5,6 +5,8 @@
 #   * NEVER:   registering the content schema on the platform (human only: no credentials in CI, no call to the registration endpoint).
 #   * On `design/storefront-*` branches: scripts/check-scope.mjs storefront (only the storefront design paths may change).
 #   * On `design/admin-*` branches:      scripts/check-scope.mjs admin (only admin/design/** may change).
+#   * On `design/bundle-*` branches:     scripts/check-scope.mjs bundle (a dual-site request: the union of both sites' design paths
+#                                        plus template.json sharedDesignPaths, e.g. DESIGN.md; runs both site guards).
 #   * On ANY `design/*` branch:          scripts/check-locked.mjs fails the run if a locked path, config.js, a hash
 #                                        manifest or template.json is modified.
 #
@@ -60,6 +62,7 @@ jobs:
           case "$HEAD_REF" in
             design/storefront-*) kind=storefront ;;
             design/admin-*) kind=admin ;;
+            design/bundle-*) kind=bundle ;;
             design/*) kind=design ;;
           esac
           echo "base=$base" >> "$GITHUB_OUTPUT"
@@ -87,8 +90,8 @@ jobs:
       - name: Admin guard self-test
         run: node admin/scripts/test-guard.mjs
 
-      - name: Scope check (design/storefront-* or design/admin-* branches)
-        if: steps.ctx.outputs.kind == 'storefront' || steps.ctx.outputs.kind == 'admin'
+      - name: Scope check (design/storefront-*, design/admin-* or design/bundle-* branches)
+        if: steps.ctx.outputs.kind == 'storefront' || steps.ctx.outputs.kind == 'admin' || steps.ctx.outputs.kind == 'bundle'
         run: node scripts/check-scope.mjs "${{ steps.ctx.outputs.kind }}" --base "${{ steps.ctx.outputs.base }}"
 
       - name: A design/* branch must not modify locked paths

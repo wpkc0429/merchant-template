@@ -9,8 +9,8 @@
 1. **只能改設計層**：
    - 店面：`public/app.js`、`public/content.js`、`public/content.schema.json`、`public/styles.css`、`public/index.html`、`public/assets/**`
    - 後台：`admin/design/**`（只有 `tokens.css`、`theme.css` 等設計層檔案；`admin/styles.css` 是**鎖定**的，要改外觀請用 tokens／theme，做不到就升級給人類）
-   一個工作階段只動**一個站**，不得碰另一個站、鎖定的商務層／核心層、`public/config.js`、`wrangler.jsonc`、`template.json`、`.template-version`、雜湊清單（`scripts/commerce.manifest.json`、`admin/scripts/core.manifest.json`）、`scripts/**`、`.github/**`、`.claude/**`、repo 根的檔案。要改這些＝**升級（escalate）**：說明需求、列出涉及的鎖定檔案、提出給人類審查的最小方案，然後停下，不要繞過。
-2. **分支**：從目前的 `HEAD` 開 `design/storefront-<名稱>` 或 `design/admin-<名稱>`（分支前綴決定 CI 跑哪一種範圍檢查）。不要在 `main` 上工作。
+   一個工作階段只動**一個站**（唯一例外：雙站台合併請求 bundle，分支 `design/bundle-<id>`，由平台的 AI 編輯服務送出，範圍是兩站設計路徑加上 `template.json` 的 `sharedDesignPaths`（如 `DESIGN.md`），守門員 `node scripts/check-scope.mjs bundle --base "$BASE"`；單站請求不得改 `sharedDesignPaths`），不得碰另一個站、鎖定的商務層／核心層、`public/config.js`、`wrangler.jsonc`、`template.json`、`.template-version`、雜湊清單（`scripts/commerce.manifest.json`、`admin/scripts/core.manifest.json`）、`scripts/**`、`.github/**`、`.claude/**`、repo 根的檔案。要改這些＝**升級（escalate）**：說明需求、列出涉及的鎖定檔案、提出給人類審查的最小方案，然後停下，不要繞過。
+2. **分支**：從目前的 `HEAD` 開 `design/storefront-<名稱>` 或 `design/admin-<名稱>`（分支前綴決定 CI 跑哪一種範圍檢查；bundle 用 `design/bundle-<名稱>`）。不要在 `main` 上工作。
 3. **跑守門員**（每次有意義的修改後、交付前一定要跑）：
    ```bash
    BASE=$(git rev-parse HEAD)     # 開分支之前記下
@@ -47,7 +47,7 @@ cd admin && node scripts/serve.mjs --proxy <API>          # 後台預覽 → htt
 node scripts/check-layers.mjs [--check]                   # 店面分層守門員（--check 另比對雜湊清單）
 node admin/scripts/check-design.mjs [--base <ref>]        # 後台設計層守門員
 node admin/scripts/test-guard.mjs                         # 後台守門員自測
-node scripts/check-scope.mjs <storefront|admin> --base <ref>
+node scripts/check-scope.mjs <storefront|admin|bundle> --base <ref>
 node scripts/check-locked.mjs --base <ref> [--head <ref>] # design/* 分支不得動鎖定路徑
 node scripts/import-catalog.mjs catalog/catalog.json --dry-run   # 通用冪等目錄匯入（憑證只從環境變數）
 node scripts/check-content-schema.mjs --lint              # 內容 schema 離線檢查（AI 可跑）；不加 --lint 會對平台做 dry run，需要人類的 CONTENT_* 環境變數，且永遠不註冊

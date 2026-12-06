@@ -202,7 +202,7 @@ catalog/  catalogue data for scripts/import-catalog.mjs
 
 - Storefront: \`python3 -m http.server 8080 --directory public\` (local API override: \`public/config.local.js\`, copy \`public/config.local.js.example\`).
 - Admin: \`cd admin && node scripts/serve.mjs --proxy <API>\` (local override: \`admin/config.local.js\`).
-- Guards: \`node scripts/check-layers.mjs --check\`, \`node admin/scripts/check-design.mjs --base <ref>\`, \`node scripts/check-scope.mjs <storefront|admin> --base <ref>\`.
+- Guards: \`node scripts/check-layers.mjs --check\`, \`node admin/scripts/check-design.mjs --base <ref>\`, \`node scripts/check-scope.mjs <storefront|admin|bundle> --base <ref>\`.
 - \`public/config.js\` holds this shop's real \`apiBase\` and \`publishableKey\` (locked and hash-protected; a human edits it, then runs \`node scripts/check-layers.mjs --update\`).
 - \`merchant.headers.json\` holds this shop's own API and image origins for the storefront CSP (a human edit; \`node scripts/render-headers.mjs\` re-renders \`public/_headers\`, which is DERIVED: never edit it by hand). \`sync-core\` preserves the file and re-renders.
 - Strict CSP is a deployment requirement: \`public/_headers\` (storefront) and \`admin/deploy/nginx.conf.template\` (admin) carry it; AI-edit previews must serve it too (\`docs/DECISIONS.md\`).

@@ -13,6 +13,21 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.13.0 (2026-12-06)
+
+Bundle mode for the scope guard (P-1b of the dual-site design request; human-reviewed core change). A "bundle" is ONE design request that changes the storefront design layer and the admin design layer together, on one branch `design/bundle-<id>`. No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change.
+
+* `scripts/check-scope.mjs` accepts `bundle`: the allowed set is the union of `sites.storefront.designPaths`, `sites.admin.designPaths` and the new `sharedDesignPaths`. Locked paths, `public/config.js`, the CSP files (D20), the manifests, `template.json` and every other repo-root file stay forbidden. It then runs BOTH site guards (`check-layers.mjs --check` and `admin/scripts/check-design.mjs`, the latter without `--base` because that flag rejects any non-admin file); both always run, the worst exit code wins. The paths are read from the BASE ref, so a branch cannot widen its own scope.
+* `template.json` gets `sharedDesignPaths` (`["DESIGN.md"]`): files only a bundle may change. `storefront` and `admin` sessions still refuse them. If the base `template.json` has no such key (a merchant repo not yet synced) the guard defaults to `["DESIGN.md"]`, the same default the AI edit service uses. A malformed list, or one that overlaps a locked path, is exit 2.
+* `.github/workflows/guards.yml`: `design/bundle-*` branches run `check-scope.mjs bundle` (and `check-locked`).
+* `scripts/sync-core.mjs`: `sharedDesignPaths` are design files (never overwritten; a template whose locked paths overlap one is refused) and the list is carried into the merchant's `template.json`. `DESIGN.md` itself is not shipped by this version.
+* Skills and docs: `storefront-design`, `admin-design`, `core-change` and `CLAUDE.md` mention the bundle guard.
+* Tests: `tests/bundle-scope.test.mjs`.
+
+Design-layer action: none
+
+A sync of this version changes no design file. Until a merchant repo has synced this version, its CI has no rule for `design/bundle-*` branches (they get only `check-locked`) and its `check-scope.mjs` rejects `bundle`, so do not send a bundle request to a shop before it has synced.
+
 ## v0.12.4 (2026-12-05)
 
 Default storefront phone views: exactly one `<h1>` per route. No core, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or guard change; `public/app.js` and `public/styles.css` are design-layer files, so neither hash manifest moves and no new decision is needed (D38 only reported the gap). The phone bag, favourites and account views use `<h1>` instead of `<h2>` for their existing visible title (`.m-cart h1` carries the rules `.m-cart h2` had), and the phone shop and search views get a visually hidden `<h1 class="sr-only">` (the category name, and the word for search; the phone layout shows no title there). The rendered pixels are unchanged (before/after screenshots at 390 and 1280 px are byte-identical). The five `h1-missing` warnings of the UIUX guard on the default template are gone. `tests/e2e/search-storefront.mjs` section 8 asserts at 390 and 1280 px that nine routes each render one non-empty `<h1>` and only one of the phone and desktop layouts.
