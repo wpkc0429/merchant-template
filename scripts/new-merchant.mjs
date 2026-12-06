@@ -175,6 +175,7 @@ export function createMerchant({ target, name, slug, apiBase, publishableKey, si
   run(path.join(dest, 'admin'), ['scripts/check-design.mjs', '--update']);
   run(dest, ['scripts/check-layers.mjs', '--check', '--allow-placeholders']);
   run(path.join(dest, 'admin'), ['scripts/check-design.mjs']);
+  run(dest, ['scripts/check-design-md.mjs']);
 
   // ---- git
   if (git) {

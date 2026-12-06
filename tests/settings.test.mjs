@@ -13,7 +13,7 @@ const f = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '
 test('D31 is recorded (newest first) with the owner approval, the secret handling, the one ctx name, the guard rule and what the design layer gets', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[0], 'D38'); assert.equal(ids[1], 'D37'); assert.equal(ids[2], 'D36'); assert.equal(ids[3], 'D35'); assert.equal(ids[4], 'D34'); assert.equal(ids[5], 'D33'); assert.equal(ids[6], 'D32'); assert.equal(ids[7], 'D31'); assert.equal(ids[8], 'D30'); assert.equal(ids[9], 'D29');
+  assert.equal(ids[0], 'D39'); assert.equal(ids[1], 'D38'); assert.equal(ids[2], 'D37'); assert.equal(ids[3], 'D36'); assert.equal(ids[4], 'D35'); assert.equal(ids[5], 'D34'); assert.equal(ids[6], 'D33'); assert.equal(ids[7], 'D32'); assert.equal(ids[8], 'D31'); assert.equal(ids[9], 'D30'); assert.equal(ids[10], 'D29');
   const start = lines.findIndex((l) => l.startsWith('### D31.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -24,7 +24,7 @@ test('D31 is recorded (newest first) with the owner approval, the secret handlin
   for (const l of body.split('\n')) assert.ok(l === '' || /^[A-Z0-9*\-|`#>(\[]/.test(l), 'a line starts mid-sentence: ' + l.slice(0, 50));
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /The settings screens \(decision D31/);
   assert.match(f('README.md'), /D31/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.13.0', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.0', 'template.json carries the release version');
 });
 
 test('the v0.6.0 changelog section carries the four Design-layer actions of the OpenSpec change (D31) among the six of the release', async () => {

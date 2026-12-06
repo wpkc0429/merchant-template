@@ -34,6 +34,7 @@
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
+  --btn-r: 100px;                  /* button shape: DESIGN.md button.shape (pill = 100px or more) */
   --shell: 1120px;
   --gutter: 16px;
   --sidebar-w: 240px;
@@ -42,3 +43,5 @@
   --savebar-h: 68px;
 }
 @media (min-width: 900px) { :root { --gutter: 32px; } }
+/* Button shape from the brand base (DESIGN.md button.shape): the one rule that consumes --btn-r. It lives here, not in theme.css, because theme.css is a byte copy of design-defaults/. */
+.btn { border-radius: var(--btn-r); }

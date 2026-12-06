@@ -13,6 +13,21 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.14.0 (2026-12-07)
+
+The per-shop brand base `DESIGN.md`, its guard and the curated heading-font mechanism (P-8 of the dual-site design request; human-reviewed core change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; neither hash manifest (`scripts/commerce.manifest.json`, `admin/scripts/core.manifest.json`) changes, because no file they lock changes.
+
+* `DESIGN.md` (repo root, a `sharedDesignPaths` file: only a bundle may change it, `sync-core` never overwrites it, and it is NOT shipped to existing shops by a sync; `new-merchant` copies it into new shops). One brand base for both sites: a strict-JSON block (palette roles, heading font id, three radii, button shape and style, knobs) plus eleven fixed sections.
+* `scripts/check-design-md.mjs` (locked, new): without a `DESIGN.md` it does nothing. With one it checks the format (size limits, sections, exactly one JSON block, no unknown or duplicate key, no external URL, HTML or hidden character), that the JSON equals both sites' `:root` tokens (palette, `--r-sm/md/lg`, `--btn-r`, `--f-sans`, `--f-display`; the admin skips `accent` and `brand-primary`, which 品牌設定 owns at run time), and the font rules below. Brand colours are READ-ONLY mirrors of 品牌設定: `--brand-accent` / `--brand-primary` (given by the platform's trust validator) and `--base <ref>` make a change of the mirrors or of the accent tokens a failure. It runs in `guards.yml` (always) and inside every `check-scope.mjs` mode (storefront, admin, bundle), so a token change without the matching `DESIGN.md` change can only pass as a bundle.
+* `fonts/packs.json` + `fonts/README.md` (locked, new): the allow-list of heading font packs, EMPTY in this release (system fonts only). A pack is a heading-only woff2 subset with a recorded licence, size and sha256, installed by a human under `public/assets/fonts/` and `admin/design/assets/fonts/`. The guard rejects any `@font-face` outside the list, `local()`, remote URLs, a changed file, and any body font other than the system stack. No font file is shipped.
+* New tokens, same pixels: `public/styles.css` gets `--r-sm/md/lg` (8/12/16 px, equal to the admin) and `--btn-r` (100px; the pill buttons `.btn-add`, `.btn-pill` and the phone buy bar use it); `admin/design/tokens.css` gets `--btn-r` and applies it to `.btn` (a rule after `:root`, because theme.css is a byte copy of design-defaults/). Existing radii in the storefront rules are unchanged.
+* `.github/workflows/guards.yml`, `scripts/check-scope.mjs`, `scripts/new-merchant.mjs` (verifies the guard on a new shop), `template.json` (`lockedPaths` gains `scripts/check-design-md.mjs` and `fonts/`), skills and docs (`uiux-design` now allows heading fonts from the allow-list only), decision D39.
+* Tests: `tests/design-md.test.mjs`.
+
+Design-layer action: none
+
+A sync of this version changes no design file and adds no `DESIGN.md` to an existing shop (the guard is then a no-op). A shop adopts the brand base by adding a `DESIGN.md` that equals its tokens (copy the template's, set the palette to the shop's values) and, for the guard to pass, having `--r-*`, `--btn-r` and system `--f-sans` / `--f-display` tokens on both sites; the platform's design service does this as a bundle.
+
 ## v0.13.0 (2026-12-06)
 
 Bundle mode for the scope guard (P-1b of the dual-site design request; human-reviewed core change). A "bundle" is ONE design request that changes the storefront design layer and the admin design layer together, on one branch `design/bundle-<id>`. No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change.

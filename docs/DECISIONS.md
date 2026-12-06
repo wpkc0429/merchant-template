@@ -4,6 +4,16 @@ Standing decisions about the merchant template and every merchant repo made from
 (the template's owner) and is enforced by the tooling named next to it; changing one is a human decision, recorded here
 first. Newest first. This file is part of the locked core (it is synced to merchant repos so design sessions can read it).
 
+## 2026-12-06, decided by the owner
+
+### D39. One brand base per shop (`DESIGN.md`), brand colours only from 品牌設定, heading fonts only from a human-curated allow-list (template core v0.14.0)
+
+Owner-approved spec (P-0 design-md-spec, 2026-12-06), implemented as a locked-core change under D4.
+
+* **One file, two sites.** `DESIGN.md` (repo root, `sharedDesignPaths`) is the brand base both sites follow; the `:root` tokens are what takes effect and `scripts/check-design-md.mjs` keeps the two equal. It changes only through a bundle (the scope guard refuses it for a single-site session) after the owner or operator approves.
+* **Brand colours have one source.** `accent` and `brand-primary` in `DESIGN.md` and the storefront `--accent` mirror 品牌設定 and are read-only for the AI edit service; the repository guard enforces that the mirror matches the tokens, and the platform's validator passes the real values (`--brand-accent`, `--brand-primary`, `--base`).
+* **Fonts.** Body text is always the system font. Only headings may use a font file, only from `fonts/packs.json` (human-maintained, licence text and sha256 recorded, heading subset only, at most 512 KiB), never generated, fetched or renamed by an AI. The list ships empty.
+
 ## 2026-12-04, decided by the owner
 
 ### D38. Design-layer lint in the UIUX guard: `!important`, letter-spacing on non-label text, and an h1 per storefront route (template core v0.12.3, released 2026-12-05)

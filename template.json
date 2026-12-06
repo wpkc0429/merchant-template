@@ -1,6 +1,6 @@
 {
   "name": "merchant-template",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "isTemplate": true,
   "description": "Default merchant template: storefront (repo root) + admin (admin/). See README.md and docs/TEMPLATE-NOTES.md.",
   "sites": {
@@ -37,9 +37,11 @@
     "scripts/import-catalog.mjs",
     "scripts/design-capture.mjs",
     "scripts/check-content-schema.mjs",
+    "scripts/check-design-md.mjs",
     "scripts/check-uiux.mjs",
     "scripts/uiux.config.json",
     "scripts/lib/",
+    "fonts/",
     "admin/app.js",
     "admin/index.html",
     "admin/config.js",

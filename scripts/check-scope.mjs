@@ -16,6 +16,8 @@
                site guards: `check-layers.mjs --check` and `admin/scripts/check-design.mjs` (without --base: that flag
                rejects every non-admin file, the scope rule above is the bundle's scope check).
                `sharedDesignPaths` are changeable ONLY in bundle mode: storefront and admin sessions still refuse them.
+   All modes then also run `scripts/check-design-md.mjs` (the brand base DESIGN.md and the heading-font allow-list fonts/packs.json against both
+   sites' tokens; a no-op without a DESIGN.md).
    (D20) merchant.headers.json and public/_headers (the storefront CSP origins and their rendering) are never in scope for either site.
    Neither site may touch the other's directory, the locked commerce/core layers, or any
    repo-root file. "Changed" = `git diff --name-only <ref>` plus untracked, non-ignored files.
@@ -93,12 +95,12 @@ console.log(`ok  scope (${site}): ${changed.length} changed file(s), all in scop
 
 const run = (script, args, cwd) => spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' }).status ?? 2;
 const adminGuard = (a) => run('scripts/check-design.mjs', a, path.join(ROOT, 'admin'));
-let code;
-if (site === 'admin') code = adminGuard(['--base', base]);
-else if (site === 'storefront') code = run('scripts/check-layers.mjs', ['--check'], ROOT);
-else {
-  // bundle: both site guards always run (no short-circuit); a violation (1) beats an environment error (2) beats ok (0)
-  const codes = [run('scripts/check-layers.mjs', ['--check'], ROOT), adminGuard([])];
-  code = codes.includes(1) ? 1 : (codes.find((c) => c !== 0) ?? 0);
-}
+// The brand base guard (DESIGN.md + fonts/packs.json vs both sites' tokens) runs in every mode, so a token change that is not mirrored in
+// DESIGN.md (or the reverse) can only pass as a bundle that changes both. No DESIGN.md in the repo: it does nothing.
+const brandGuard = () => run('scripts/check-design-md.mjs', [], ROOT);
+// all guards of the mode always run (no short-circuit); a violation (1) beats an environment error (2) beats ok (0)
+const codes = site === 'admin' ? [adminGuard(['--base', base]), brandGuard()]
+  : site === 'storefront' ? [run('scripts/check-layers.mjs', ['--check'], ROOT), brandGuard()]
+  : [run('scripts/check-layers.mjs', ['--check'], ROOT), adminGuard([]), brandGuard()];
+const code = codes.includes(1) ? 1 : (codes.find((c) => c !== 0) ?? 0);
 process.exit(code);

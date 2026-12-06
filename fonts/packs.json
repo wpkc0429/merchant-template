@@ -1,0 +1,5 @@
+{
+  "_doc": "Allow-list of the heading font packs (locked, maintained by a human; see fonts/README.md). The AI edit service and design sessions may only choose an id listed here for DESIGN.md fonts.heading; they never add, generate, fetch or rename a font file. Body text is always the system font. The woff2 files are placed by a human under public/assets/fonts/ and admin/design/assets/fonts/ (identical copies) and each pack records the sha256 and size of that file.",
+  "version": 1,
+  "packs": []
+}

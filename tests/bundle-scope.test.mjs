@@ -30,7 +30,7 @@ test('bundle: storefront + admin + DESIGN.md together pass, both site guards run
   write(d, 'public/styles.css', read(d, 'public/styles.css') + '\n/* bundle */\n');
   write(d, 'public/assets/b.png', 'x');
   write(d, 'admin/design/theme.css', '/* bundle */\n');
-  write(d, 'DESIGN.md', '# brand\n');
+  write(d, 'DESIGN.md', read(d, 'DESIGN.md') + '- 2026-12-07 test entry\n');
   const r = scope(d, 'bundle', base);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /scope \(bundle\)/);
@@ -60,7 +60,7 @@ test('bundle: a path traversal and a branch editing its own template.json cannot
 
 test('single-site modes refuse DESIGN.md and the other site (only a bundle may touch the shared brand base)', () => {
   const m = makeMerchant(); const d = m.dir; const base = git(d, 'rev-parse', 'HEAD').out.trim();
-  write(d, 'DESIGN.md', '# brand\n');
+  write(d, 'DESIGN.md', read(d, 'DESIGN.md') + '- 2026-12-07 test entry\n');
   for (const site of ['storefront', 'admin']) {
     const s = scope(d, site, base);
     assert.equal(s.status, 1, `${site}: ${s.out}`);
@@ -102,7 +102,7 @@ test('bundle: a template.json without sharedDesignPaths (older merchant) default
   write(d, 'template.json', JSON.stringify(tj, null, 2) + '\n');
   git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'old');
   const base = git(d, 'rev-parse', 'HEAD').out.trim();
-  write(d, 'DESIGN.md', '# b\n');
+  write(d, 'DESIGN.md', read(d, 'DESIGN.md') + '- 2026-12-07 test entry\n');
   assert.equal(scope(d, 'bundle', base).status, 0);
 });
 

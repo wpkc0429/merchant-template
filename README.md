@@ -96,7 +96,8 @@ public/            storefront (the only directory Cloudflare publishes)
                    fails when it is not byte-identical to that rendering
   app.js content.js content.schema.json styles.css index.html assets/    DESIGN LAYER (storefront)
 merchant.headers.json   the shop's own API / image origins for the storefront CSP (human-owned: origins + optional Cache-Control extraRules; sync-core preserves it; D20)
-scripts/           check-layers (storefront guard), check-scope, check-locked, import-catalog, sync-core, render-headers, headers.core.txt,
+DESIGN.md          the shop's brand base for both sites (bundle-only; D39); fonts/ = the heading-font allow-list (locked, ships empty)
+scripts/           check-layers (storefront guard), check-design-md (DESIGN.md + fonts guard), check-scope, check-locked, import-catalog, sync-core, render-headers, headers.core.txt,
                    lib/, new-merchant + gen-placeholders (template only), commerce.manifest.json
 admin/             merchant back office (build-less ES modules)
   lib/ core/ ui/ vendor/ design-defaults/ scripts/ ...    LOCKED core (hash manifest: scripts/core.manifest.json)
