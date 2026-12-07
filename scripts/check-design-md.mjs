@@ -27,6 +27,8 @@
                                         A <ref> whose DESIGN.md is itself invalid is reported (WARN) and the branch may replace it with a valid
                                         file; its mirrors are then compared with the <ref> TOKENS. check-scope.mjs and guards.yml pass --base on
                                         every design/* branch.
+   (v0.14.1) The platform's own mechanical brand sync commit cannot pass --base by design; it is verified by `check-scope.mjs brand-sync`, which
+   runs THIS guard WITHOUT --base and WITH --brand-accent / --brand-primary after confining the diff to same-line brand value edits.
    7. --base is verified first (`git rev-parse --verify <ref>^{commit}`): an empty or unresolvable ref is exit 2, never "no base".
    8. the governed custom properties (palette, --r-*, --btn-r, --f-*) are declared only in the one canonical :root block of each token
       file (see checkEffectiveTokens); --btn-r is 0, N px or N rem.

@@ -12,6 +12,7 @@ Owner-approved spec (P-0 design-md-spec, 2026-12-06), implemented as a locked-co
 
 * **One file, two sites.** `DESIGN.md` (repo root, `sharedDesignPaths`) is the brand base both sites follow; the `:root` tokens are what takes effect and `scripts/check-design-md.mjs` keeps the two equal. It changes only through a bundle (the scope guard refuses it for a single-site session) after the owner or operator approves.
 * **Brand colours have one source.** `accent` and `brand-primary` in `DESIGN.md` and the storefront `--accent` mirror 品牌設定 and are read-only for the AI edit service; the repository guard enforces that the mirror matches the tokens, and the platform's validator passes the real values (`--brand-accent`, `--brand-primary`, `--base`).
+* **Brand sync mode (v0.14.1).** The coordinator's mechanical sync commit is verified by `check-scope.mjs brand-sync` with the platform's values passed explicitly (see CORE-CHANGELOG v0.14.1); no flag exists in the strict modes, and `guards.yml` never uses it.
 * **Fonts.** Body text is always the system font. Only headings may use a font file, only from `fonts/packs.json` (human-maintained, licence text and sha256 recorded, heading subset only, at most 512 KiB), never generated, fetched or renamed by an AI. The list ships empty.
 
 ## 2026-12-04, decided by the owner
