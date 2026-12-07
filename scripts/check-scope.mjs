@@ -5,6 +5,7 @@
      node scripts/check-scope.mjs storefront --base <git ref>
      node scripts/check-scope.mjs admin      --base <git ref>
      node scripts/check-scope.mjs bundle     --base <git ref>
+     node scripts/check-scope.mjs brand-sync --base <git ref> --brand-accent #RRGGBB --brand-primary #RRGGBB   (TRUSTED COORDINATOR ONLY)
 
    storefront  may change only the storefront design layer (template.json sites.storefront.designPaths):
                  public/app.js, public/content.js, public/styles.css, public/index.html, public/assets/**
@@ -16,24 +17,49 @@
                site guards: `check-layers.mjs --check` and `admin/scripts/check-design.mjs` (without --base: that flag
                rejects every non-admin file, the scope rule above is the bundle's scope check).
                `sharedDesignPaths` are changeable ONLY in bundle mode: storefront and admin sessions still refuse them.
-   All modes then also run `scripts/check-design-md.mjs` (the brand base DESIGN.md and the heading-font allow-list fonts/packs.json against both
+   brand-sync  (v0.14.1; ONLY the platform's trusted coordinator, for its mechanical brand mirror sync commit; never a design session, never
+               guards.yml) accepts exactly: DESIGN.md, public/styles.css, admin/design/tokens.css as the only changed files, and in them ONLY
+               same-line #RRGGBB value edits of DESIGN.md palette.accent / palette.brand-primary (inside the json block), the top-level storefront
+               --accent and the admin --accent / --brand-primary (no added, removed or otherwise changed line, no line-ending change). It then runs
+               both site guards and `check-design-md.mjs` WITHOUT --base but with --brand-accent / --brand-primary, which must be passed explicitly
+               (the platform's values; never read from the patch): the DESIGN.md mirrors and the storefront --accent must equal them, and so must the
+               admin --accent / --brand-primary when declared. The brand flags are refused in every other mode, and brand-sync refuses everything else.
+   All other modes then also run `scripts/check-design-md.mjs` (the brand base DESIGN.md and the heading-font allow-list fonts/packs.json against both
    sites' tokens; a no-op without a DESIGN.md).
    (D20) merchant.headers.json and public/_headers (the storefront CSP origins and their rendering) are never in scope for either site.
    Neither site may touch the other's directory, the locked commerce/core layers, or any
    repo-root file. "Changed" = `git diff --name-only <ref>` plus untracked, non-ignored files.
    Exit: 0 ok, 1 violation, 2 usage/environment error. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { readTokens } from './check-uiux.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const site = argv[0];
-const bi = argv.indexOf('--base');
-const base = bi >= 0 ? argv[bi + 1] : null;
-if (!['storefront', 'admin', 'bundle'].includes(site) || !base) {
-  console.error('usage: node scripts/check-scope.mjs <storefront|admin|bundle> --base <git ref>');
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+const brandSync = site === 'brand-sync';
+// exact argument grammar: <mode> --base <ref> [--brand-accent #hex --brand-primary #hex (brand-sync only, both required)]; no repeats, no extras
+const usage = () => {
+  console.error('usage: node scripts/check-scope.mjs <storefront|admin|bundle> --base <git ref>\n       node scripts/check-scope.mjs brand-sync --base <git ref> --brand-accent #RRGGBB --brand-primary #RRGGBB (trusted coordinator only)');
+  process.exit(2);
+};
+const flags = {};
+{
+  const allowed = brandSync ? ['--base', '--brand-accent', '--brand-primary'] : ['--base'];
+  const rest = argv.slice(1);
+  if (rest.length % 2) usage();
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!allowed.includes(rest[i]) || flags[rest[i]] !== undefined || rest[i + 1] === undefined || (rest[i + 1].startsWith('--') && rest[i] !== '--base')) usage();
+    flags[rest[i]] = rest[i + 1];
+  }
+}
+const base = flags['--base'] ?? null;
+if (!['storefront', 'admin', 'bundle', 'brand-sync'].includes(site) || !base || base.startsWith('-')) usage();
+if (brandSync && !(HEX6.test(flags['--brand-accent'] || '') && HEX6.test(flags['--brand-primary'] || ''))) {
+  console.error('brand-sync needs --brand-accent and --brand-primary, both #RRGGBB (the platform\'s values)');
   process.exit(2);
 }
 
@@ -53,8 +79,8 @@ try {
 
 // The design paths come from template.json: a path ending in "/" is a directory prefix, anything else is one file.
 // Read from the BASE ref when possible, so a branch cannot widen its own scope by editing template.json.
-let tpl;
-try { tpl = JSON.parse(git('show', `${base}:template.json`)); }
+let tpl = {};
+if (!brandSync) try { tpl = JSON.parse(git('show', `${base}:template.json`)); }
 catch (e) { console.error(`cannot read template.json at the base ref "${base}": ${(e.stderr || e.message).toString().trim()}`); process.exit(2); }
 const sitePaths = (name) => {
   const p = tpl.sites?.[name]?.designPaths;
@@ -71,21 +97,81 @@ if (site === 'bundle') {
   const overlap = (x, y) => (x.endsWith('/') ? y.startsWith(x) : x === y) || (y.endsWith('/') && x.startsWith(y));
   for (const p of shared) if (locked.some((l) => overlap(l, p))) { console.error(`template.json sharedDesignPaths entry "${p}" overlaps a locked path`); process.exit(2); }
   designPaths = [...new Set([...sitePaths('storefront'), ...sitePaths('admin'), ...shared])];
-} else designPaths = sitePaths(site);
+} else if (!brandSync) designPaths = sitePaths(site);
 // D20: the storefront CSP origins are HUMAN-owned. Whatever template.json lists as design paths, an AI edit session may never change the
 // merchant's origin config, its rendering, the core template or the renderer (a hostile design layer could otherwise widen its own egress).
 const NEVER = ['merchant.headers.json', 'public/_headers', 'scripts/headers.core.txt', 'scripts/render-headers.mjs'];
 const allowed = (f) => !NEVER.includes(f) && designPaths.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
 // Only regular files may change inside the design paths: a symlink (120000) or a submodule / gitlink (160000) could point
 // outside the allowed set whatever its name. Checked in the work tree, the index and HEAD (a committed entry counts too).
-const irregular = (f) => {
+const irregularFile = (f) => {
   try { const st = lstatSync(path.join(ROOT, f)); if (!st.isFile()) return true; } catch { /* deleted or absent in the work tree */ }
   for (const out of [git('ls-files', '-s', '--', f), git('ls-tree', 'HEAD', '--', f)]) {
     for (const line of out.split(String.fromCharCode(10))) { const m = line.match(/^([0-7]{6}) /); if (m && m[1] !== '100644' && m[1] !== '100755') return true; }
   }
   return false;
 };
-const bad = changed.filter((f) => f.includes('..') || !allowed(f) || irregular(f));
+const run = (script, args, cwd) => spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' }).status ?? 2;
+
+/* ---- brand-sync: the platform coordinator's mechanical brand mirror sync (v0.14.1). The template.json design paths are NOT used: the file set is fixed here. ---- */
+if (brandSync) {
+  const accent = flags['--brand-accent'].toLowerCase(), primary = flags['--brand-primary'].toLowerCase();
+  const FILES = ['DESIGN.md', 'public/styles.css', 'admin/design/tokens.css'];
+  const keyRe = {
+    'DESIGN.md': /^(\s*"(accent|brand-primary)"\s*:\s*")(#[0-9a-fA-F]{6})("\s*,?\s*)$/,
+    'public/styles.css': /^(\s*(--accent)\s*:\s*)(#[0-9a-fA-F]{6})(\s*;.*)$/,
+    'admin/design/tokens.css': /^(\s*(--accent|--brand-primary)\s*:\s*)(#[0-9a-fA-F]{6})(\s*;.*)$/,
+  };
+  const fail = [];
+  for (const f of changed) if (!FILES.includes(f)) fail.push(`${f}: not a brand mirror file`);
+  for (const f of changed) if (FILES.includes(f) && irregularFile(f)) fail.push(`${f}: not a regular file`);
+  for (const f of FILES) {
+    let now = null, old = null;
+    try { now = readFileSync(path.join(ROOT, f), 'utf8'); } catch { /* absent */ }
+    try { old = git('show', `${base}:${f}`); } catch { /* absent at base */ }
+    if (old === null && now === null) { if (f === 'DESIGN.md') fail.push('DESIGN.md: absent (a brand sync needs the brand base)'); continue; }
+    if (old === null || now === null) { fail.push(`${f}: may not be added or deleted by a brand sync`); continue; }
+    if (old === now) continue;
+    const a = old.split('\n'), b = now.split('\n');
+    if (a.length !== b.length) { fail.push(`${f}: lines were added or removed`); continue; }
+    // DESIGN.md: edits only inside the (one) ```json block
+    let lo = 0, hi = a.length - 1;
+    if (f === 'DESIGN.md') {
+      const open = a.findIndex((l) => l.trim() === '```json');
+      const close = open < 0 ? -1 : a.findIndex((l, i) => i > open && l.trim().startsWith('```'));
+      if (open < 0 || close < 0) { fail.push('DESIGN.md: no json block at the base'); continue; }
+      lo = open + 1; hi = close - 1;
+    }
+    const seen = new Set();
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === b[i]) continue;
+      const m = a[i].match(keyRe[f]), n = b[i].match(keyRe[f]);
+      if (i < lo || i > hi || !m || !n || m[1] !== n[1] || m[4] !== n[4] || m[2] !== n[2] || seen.has(m[2])) { fail.push(`${f}:${i + 1}: not a same-line brand token value edit`); continue; }
+      seen.add(m[2]);
+      const want = /primary/.test(m[2]) ? primary : accent;
+      if (n[3].toLowerCase() !== want) fail.push(`${f}:${i + 1}: ${m[2]} is ${n[3].toLowerCase()}, the platform brand value is ${want}`);
+    }
+  }
+  if (fail.length) {
+    console.error('SCOPE CHECK FAILED (brand-sync): only same-line #RRGGBB edits of the brand tokens in DESIGN.md, public/styles.css and admin/design/tokens.css are allowed:');
+    for (const m of fail) console.error(`  x ${m}`);
+    process.exit(1);
+  }
+  console.log(`ok  scope (brand-sync): ${changed.length} changed file(s), brand token values only`);
+  // admin tokens: --accent / --brand-primary equal the platform values when declared (check-design-md does not compare them with the platform)
+  let adminBad = 0;
+  try {
+    const light = readTokens(readFileSync(path.join(ROOT, 'admin/design/tokens.css'), 'utf8')).light || {};
+    for (const [k, want] of [['accent', accent], ['brand-primary', primary]]) {
+      if (light[k] !== undefined && String(light[k]).trim().toLowerCase() !== want) { console.error(`  x admin/design/tokens.css --${k} is ${light[k]}, the platform brand value is ${want}`); adminBad = 1; }
+    }
+  } catch { /* no admin tokens file: nothing declared */ }
+  const codes = [adminBad, run('scripts/check-layers.mjs', ['--check'], ROOT), run('scripts/check-design.mjs', [], path.join(ROOT, 'admin')),
+    run('scripts/check-design-md.mjs', ['--brand-accent', accent, '--brand-primary', primary], ROOT)];
+  process.exit(codes.includes(1) ? 1 : (codes.find((c) => c !== 0) ?? 0));
+}
+
+const bad = changed.filter((f) => f.includes('..') || !allowed(f) || irregularFile(f));
 if (bad.length) {
   console.error(`SCOPE CHECK FAILED (${site}): only the ${site === 'bundle' ? 'bundle (both sites + shared)' : site} design paths (${designPaths.join(', ')}) may change (and only as regular files, no symlink or submodule):`);
   for (const f of bad) console.error(`  x ${f}`);
@@ -102,7 +188,6 @@ if (site === 'bundle') {
 }
 console.log(`ok  scope (${site}): ${changed.length} changed file(s), all in scope`);
 
-const run = (script, args, cwd) => spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' }).status ?? 2;
 const adminGuard = (a) => run('scripts/check-design.mjs', a, path.join(ROOT, 'admin'));
 // The brand base guard (DESIGN.md + fonts/packs.json vs both sites' tokens) runs in every mode, so a token change that is not mirrored in
 // DESIGN.md (or the reverse) can only pass as a bundle that changes both. No DESIGN.md in the repo: it does nothing.

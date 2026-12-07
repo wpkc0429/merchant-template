@@ -413,7 +413,7 @@ test('D38 config and wiring: the real tree runs the h1 check on public/app.js, t
   assert.ok(sec.length > 100 && cl.indexOf('## v0.12.3') < cl.indexOf('## v0.12.2'));
   assert.equal((sec.match(/^Design-layer action:/gm) || []).length, 1);
   assert.match(rd('.claude/skills/uiux-design/SKILL.md'), /D38/);
-  assert.match(rd('template.json'), /"version": "0.14.0"/, 'the release bumps the version');
+  assert.match(rd('template.json'), /"version": "0.14.1"/, 'the release bumps the version');
 });
 
 test('D38 review fixes: a CSS escape in the !important token cannot hide it', () => {
