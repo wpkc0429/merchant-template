@@ -14,7 +14,7 @@ const MAP_RE = /<script type="importmap">([^<]*)<\/script>/;
 test('D19 is recorded (newest first) with the owner approval, the guard rule change, the limits and the unverified browsers', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[18], 'D21'); assert.equal(ids[19], 'D20'); assert.equal(ids[20], 'D19'); assert.equal(ids[21], 'D18');
+  assert.equal(ids[19], 'D21'); assert.equal(ids[20], 'D20'); assert.equal(ids[21], 'D19'); assert.equal(ids[22], 'D18');
   const start = lines.findIndex((l) => l.startsWith('### D19.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -26,7 +26,7 @@ test('D19 is recorded (newest first) with the owner approval, the guard rule cha
   assert.match(cl, /decision D19/);
   assert.doesNotMatch(cl.replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release); v0.6.0 is released
   assert.match(cl, /Design-layer action: none; no design file in this template imports outside/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.14.1', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.2', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Import-map isolation \(decision D19/);
   assert.match(f('admin/docs/AI-EDIT-SERVICE-NOTES.md'), /decision D19/);
   assert.match(f('admin/README.md'), /Firefox 與 Safari \*\*未驗證/);

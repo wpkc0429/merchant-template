@@ -13,7 +13,7 @@ const js = (dir) => readdirSync(path.join(TEMPLATE, 'admin', dir)).filter((x) =>
 test('D18 is recorded (newest first) with the owner approval, the five items, the residual risks and what is postponed', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[18], 'D21'); assert.equal(ids[19], 'D20'); assert.equal(ids[20], 'D19'); assert.equal(ids[21], 'D18'); assert.equal(ids[22], 'D17');
+  assert.equal(ids[19], 'D21'); assert.equal(ids[20], 'D20'); assert.equal(ids[21], 'D19'); assert.equal(ids[22], 'D18'); assert.equal(ids[23], 'D17');
   const start = lines.findIndex((l) => l.startsWith('### D18.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -24,7 +24,7 @@ test('D18 is recorded (newest first) with the owner approval, the five items, th
   const cl = f('docs/CORE-CHANGELOG.md');
   assert.match(cl, /decision D18/);
   assert.doesNotMatch(cl.replace(/^## v\d+\.\d+\.\d+ \(UNRELEASED[^\n]*\n/gm, ''), /UNRELEASED/); // only an open section may say so (none at the release)
-  assert.equal(JSON.parse(f('template.json')).version, '0.14.1', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.2', 'template.json carries the release version');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Runtime hardening \(decision D18/);
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /Preview hosts: what the operator sets/);
   assert.match(f('admin/README.md'), /ADMIN_PREVIEW_ORIGINS/);

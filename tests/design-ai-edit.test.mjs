@@ -110,7 +110,7 @@ describe('D36 and the surface', () => {
   test('D36 is recorded first, with the owner approval, the two ctx names, the proxy, the no-warning rule and the core-owned page', () => {
     const lines = f('docs/DECISIONS.md').split('\n');
     const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-    assert.equal(ids[0], 'D39'); assert.equal(ids[1], 'D38'); assert.equal(ids[2], 'D37'); assert.equal(ids[3], 'D36'); assert.equal(ids[4], 'D35');
+    assert.equal(ids[0], 'D40'); assert.equal(ids[1], 'D39'); assert.equal(ids[2], 'D38'); assert.equal(ids[3], 'D37'); assert.equal(ids[4], 'D36'); assert.equal(ids[5], 'D35');
     const start = lines.findIndex((l) => l.startsWith('### D36.'));
     let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
     const body = lines.slice(start + 1, end).join('\n');
@@ -206,7 +206,7 @@ describe('D36 and the surface', () => {
     const actions = section.split('\n').filter((l) => /^Design-layer action:/.test(l));
     assert.ok(actions.length >= 3, 'ctx names, copy keys, nginx / deploy');
     for (const n of ['openEscalationConfirm', 'watchDesignRequest', 'dh.escalated.confirm.act', 'ADMIN_AI_EDIT_ORIGIN', '#/design/new']) assert.ok(section.includes(n), n);
-    assert.equal(JSON.parse(f('template.json')).version, '0.14.1');
+    assert.equal(JSON.parse(f('template.json')).version, '0.14.2');
   });
   test('the real-browser suite covers the intake, the confirm dialog and the polling (design-history.mjs, run by CI)', () => {
     const e = f('admin/e2e/design-history.mjs');

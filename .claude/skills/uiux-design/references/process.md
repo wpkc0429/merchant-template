@@ -46,7 +46,7 @@ Treat each item as a prompt to look again, not as a ban on a plain design:
 - Purple or blue glow gradients, neon shadows and glass blur used as decoration with no job.
 - The same equal card repeated everywhere (equal size, equal weight, equal radius). Vary scale where the content differs in importance.
 - Everything centred. Left-aligned text with a clear edge reads faster in zh-TW and in price lists.
-- The default-font look: the system stack with no hierarchy. We only have system fonts (CSP), so make hierarchy from size, weight (400 and up), spacing and colour roles instead. Do not ask for a named web font.
+- The default-font look: the system stack with no hierarchy. Body is always the system font; build hierarchy from size, weight (400 and up), spacing and colour roles. Headings may use a heading pack only if one is listed in `fonts/packs.json` and chosen in `DESIGN.md` `fonts.heading`; do not ask for any other named web font.
 - Decoration that does not carry meaning: icons beside every line, emoji as bullets, stacked badges.
 - A brand colour used everywhere, so nothing is the one important thing.
 
@@ -56,11 +56,23 @@ For every screen or control you touch, confirm each of these exists and looks in
 
 Capability is not authorization. That a browser, a script or an API CAN do something (upload a photo, call a service, generate an image, send a message, spend money) is never a reason to do it. Anything that uploads data, calls a paid or external service, or costs money needs an explicit owner decision; the design layer does not add one.
 
-## 6. What we deliberately do NOT adopt, and why
+## 6. Polish pass (after the slice is correct, before you report)
+
+Run this once the slice passes sections 2 and 3, and fix what it finds. It checks craft, not function: it never loosens a MUST and never widens what you may edit (design paths only; a finding in a locked file is reported, not fixed). Report findings in `file:line` form, one per line, grouped by the headings below, for example `public/styles.css:412 .hero h1 wraps to a one-word last line: add text-wrap: balance`. A group with no finding says "none found"; a check you could not run says "not verified" (no invented passes). Make only the fixes that stay inside the smallest change you were asked for; list the rest as suggestions.
+
+1. **Headings and text wrapping.** No one-word last line (orphan) in any heading or short paragraph at 375 px and 1280 px: `text-wrap: balance` on headings, `text-wrap: pretty` on short paragraphs (progressive enhancement: ignored where unsupported, so check the render); never fix it with a hard `<br>` or non-breaking spaces in zh-TW. A number and its unit stay together (`white-space: nowrap` on a price or "30 ml"); prices and counts use tabular numerals; truncated text uses the real ellipsis character, not three dots, and its full text stays reachable.
+2. **Radius and border language.** One radius system: every radius is `--r-sm`, `--r-md`, `--r-lg`, `--btn-r` or `--r-full`; a nested shape has a smaller radius than its parent; one border treatment (hairline token or none) per surface type; shadows only from the depth tokens; no component mixes pill and square corners with its siblings. Search the design CSS for `border-radius:` values that are not a token and for raw colours outside `:root`.
+3. **Spacing rhythm.** Spacing values come from the scale; space inside a group is clearly tighter than space between groups (about 1 : 2 or more); section gaps are not all equal; the same kind of element has the same gap everywhere; nothing is off by a pixel against its neighbour at the grid edge.
+4. **Forms and interaction details.** Do not disable the submit button before the user tries: lock it only while the request is pending, and say what is missing when it is pressed. Do not block or rewrite keystrokes; give feedback as the user types or on leaving the field. Every error names the cause and the fix and sits under its field. Visible hover, focus-visible, pressed and disabled states on every control, with the focus ring never clipped by `overflow: hidden`. Shareable state (filter, sort, search, selected variant) is reflected in the URL hash where the storefront already does so; links are real links and buttons are real buttons. A sticky bar does not cover the focused field.
+5. **Copy, de-AI.** Cut empty filler ("Welcome to our store", "Discover the magic of", "elevate your", "seamless", "curated just for you"), decorative pill labels that say nothing, exclamation marks, emoji bullets, and sentences that could sit on any shop. Prefer the shop's real facts: material, size, origin, lead time, price, shipping. A heading says what the thing is; a button says what happens (verb plus object). Check zh-TW punctuation (full-width inside Chinese sentences) and one term per thing across screens.
+6. **Imagery fit.** A product photo has no hard white box on a tinted surface (use a surface that matches the photo background, or a thin border), a fixed aspect ratio with `object-fit`, a placeholder colour, and `width` and `height` set. Text over a photo has a scrim or plate that passes 4.5:1.
+7. **Close out.** Re-run `node scripts/check-uiux.mjs` (the warning count must not rise) and the normal guards, then list: findings fixed, findings left (with `file:line`), and anything not verified.
+
+## 7. What we deliberately do NOT adopt, and why
 
 | Not adopted | Why |
 | --- | --- |
-| External CDN animation libraries, web fonts or any asset from another origin | The content security policy is strict and human-owned: no external hosts, CDNs or fonts. Everything is local and system fonts. |
+| External CDN animation libraries, web fonts or any asset from another origin | The content security policy is strict and human-owned: no external hosts, CDNs or fonts. Everything is local; body is the system font and headings use only a self-hosted pack from `fonts/packs.json`. |
 | WebGL or canvas 3D scenes | Heavy, hard to make accessible, bad on low-end phones, and it competes with the checkout path. |
 | Smooth-scroll hijacking (replacing native scrolling) | Breaks native scroll, keyboard, find-in-page and reduced motion; adds a script to a locked core page. |
 | Heavy multi-trigger or scroll-scrubbed animation | Motion is at most 400 ms, never blocks input, and never runs on frequent actions (MUST 7). |

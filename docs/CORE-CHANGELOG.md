@@ -13,6 +13,18 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.14.2 (2026-12-08)
+
+Design-guidance documentation only (human-reviewed core change because `.claude/` is a locked path). No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed).
+
+* `uiux-design` gains two ecommerce-pack references: `references/patterns-and-recipes.md` (nine pure HTML/CSS blocks that use only `:root` tokens, meet WCAG AA and 44 px targets, plus five page recipes) and `references/archetypes-and-palettes.md` (five style archetypes with neutral palettes, radius, button shape and VARIANCE/MOTION/DENSITY dials that map onto `DESIGN.md`). Reference material only; nothing is applied to a shop.
+* `references/process.md` gains section 6, the Polish pass (heading wrapping, radius and border consistency, spacing rhythm, form and interaction details, de-AI copy, imagery fit), reported as `file:line` findings; the "what we do not adopt" table is now section 7.
+* Font rule unified across `uiux-design`, `storefront-design` and `admin-design`: body is the system font; headings may use a self-hosted subsetted woff2 pack only from `fonts/packs.json` chosen via `DESIGN.md` `fonts.heading`.
+* The stale "No guard enforces them yet" sentences in `storefront-design` and `admin-design` now point at `scripts/check-uiux.mjs` (D34/D38).
+* Files: the three skills above, the two new references, `docs/DECISIONS.md` D40, `template.json` version. Tests that pin the release version now expect 0.14.2.
+
+Design-layer action: none
+
 ## v0.14.1 (2026-12-07)
 
 `check-scope.mjs brand-sync`: a distinct, trusted-caller-only mode for the platform's mechanical brand mirror sync (human-reviewed core change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed).
