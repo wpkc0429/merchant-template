@@ -212,3 +212,61 @@ test('CI cannot enable brand-sync: guards.yml never mentions it and design/bundl
   assert.ok(y.includes('design/bundle-*) kind=bundle ;;'));
   for (const f of ['check-scope.mjs']) assert.ok(readFileSync(path.join(TEMPLATE, 'scripts', f), 'utf8').includes("brandSync ? ['--base', '--brand-accent', '--brand-primary'] : ['--base']"));
 });
+
+test('brand-sync: every copy (commit, index, work tree) must be a pure sync, not just the work tree', () => {
+  const extra = (t) => t + '\n.x { color: red; }\n';
+  // content only in a commit, work tree clean
+  let { d, base } = setup(); applySync(d);
+  write(d, 'public/styles.css', extra(read(d, 'public/styles.css')));
+  git(d, 'commit', '-qam', 'c');
+  assert.equal(sync(d, base).status, 1);
+  // content only in a commit, work tree restored to a valid sync afterwards
+  ({ d, base } = setup()); applySync(d);
+  const good = read(d, 'public/styles.css');
+  write(d, 'public/styles.css', extra(good)); git(d, 'commit', '-qam', 'c'); write(d, 'public/styles.css', good);
+  assert.equal(sync(d, base).status, 1);
+  // content only in the index
+  ({ d, base } = setup()); applySync(d);
+  const good2 = read(d, 'public/styles.css');
+  write(d, 'public/styles.css', extra(good2)); git(d, 'add', 'public/styles.css'); write(d, 'public/styles.css', good2);
+  assert.equal(sync(d, base).status, 1);
+  // sanity: the same flow with a pure sync in the index and the commit passes
+  ({ d, base } = setup()); applySync(d); git(d, 'add', '-A');
+  assert.equal(sync(d, base).status, 0);
+});
+
+test('brand-sync: a file mode change is refused (index, commit)', () => {
+  let { d, base } = setup(); applySync(d);
+  git(d, 'update-index', '--add', '--chmod=+x', 'public/styles.css');
+  assert.equal(sync(d, base).status, 1);
+  git(d, 'commit', '-qm', 'mode');
+  assert.equal(sync(d, base).status, 1);
+  ({ d, base } = setup()); applySync(d);
+  assert.equal(sync(d, base).status, 0);
+});
+
+test('brand-sync: only the single canonical declaration may be edited (comment, other rule, duplicate)', () => {
+  const variants = [
+    (t) => t.replace('  --accent: #2f5d8a;', '  /* old value:\n  --accent: #2f5d8a;\n  */\n  --accent: #2f5d8a;'),
+    (t) => t + '\n.other { --accent: #2f5d8a; }\n',
+    (t) => t.replace('  --accent: #2f5d8a;', '  --accent: #2f5d8a;\n  --accent: #2f5d8a;'),
+  ];
+  for (const [vi, f] of variants.entries()) {
+    for (const edit of ['comment', 'real']) {
+      const { d } = setup();
+      write(d, 'public/styles.css', f(read(d, 'public/styles.css'))); git(d, 'commit', '-qam', 'base variant');
+      const base = git(d, 'rev-parse', 'HEAD').out.trim();
+      let t = read(d, 'public/styles.css').split('\n');
+      const idx = edit === 'comment' ? t.findIndex((l) => /^\s*--accent: #2f5d8a;/.test(l)) : t.findIndex((l) => /^\s*--accent: #2f5d8a;/.test(l));
+      // edit the first matching line (a comment line or the first of several), or the last one
+      const target = edit === 'comment' ? idx : (vi === 0 ? t.length - 1 - [...t].reverse().findIndex((l) => /--accent: #2f5d8a;/.test(l)) : t.length - 1 - [...t].reverse().findIndex((l) => /--accent: #2f5d8a;/.test(l)));
+      t[target] = t[target].replace('#2f5d8a', A); write(d, 'public/styles.css', t.join('\n'));
+      sub(d, 'DESIGN.md', '"accent": "#2f5d8a"', `"accent": "${A}"`);
+      sub(d, 'DESIGN.md', '"brand-primary": "#1c1c1e"', `"brand-primary": "${P}"`);
+      sub(d, 'admin/design/tokens.css', '--accent: #2f5d8a;', `--accent: ${A};`);
+      sub(d, 'admin/design/tokens.css', '--brand-primary: #1c1c1e;', `--brand-primary: ${P};`);
+      // editing the real declaration next to a commented copy is the legitimate case; every other combination is refused
+      assert.equal(sync(d, base).status, vi === 0 && edit === 'real' ? 0 : 1, `${edit} ${vi}`);
+    }
+  }
+});

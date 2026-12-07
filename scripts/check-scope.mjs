@@ -125,31 +125,70 @@ if (brandSync) {
   const fail = [];
   for (const f of changed) if (!FILES.includes(f)) fail.push(`${f}: not a brand mirror file`);
   for (const f of changed) if (FILES.includes(f) && irregularFile(f)) fail.push(`${f}: not a regular file`);
-  for (const f of FILES) {
-    let now = null, old = null;
-    try { now = readFileSync(path.join(ROOT, f), 'utf8'); } catch { /* absent */ }
-    try { old = git('show', `${base}:${f}`); } catch { /* absent at base */ }
-    if (old === null && now === null) { if (f === 'DESIGN.md') fail.push('DESIGN.md: absent (a brand sync needs the brand base)'); continue; }
-    if (old === null || now === null) { fail.push(`${f}: may not be added or deleted by a brand sync`); continue; }
-    if (old === now) continue;
+  // Blank every CSS comment (same length, newlines kept) so a token-looking line inside a comment is never taken for a declaration.
+  const blankComments = (t) => t.replace(/\/\*[\s\S]*?(\*\/|$)/g, (c) => c.replace(/[^\n]/g, ' '));
+  // Selector context at the start of each line (outermost first): a declaration line must sit directly inside a top-level `:root` block.
+  const contexts = (t) => {
+    const stack = [], out = [];
+    let sel = '';
+    for (const line of blankComments(t).split('\n')) {
+      out.push(stack.join(' | '));
+      for (const ch of line) {
+        if (ch === '{') { stack.push(sel.trim()); sel = ''; } else if (ch === '}') { stack.pop(); sel = ''; } else if (ch === ';') sel = ''; else sel += ch;
+      }
+      sel += ' ';
+    }
+    return out;
+  };
+  const modeOf = (out) => { const m = out.match(/^([0-7]{6}) /); return m ? m[1] : null; };
+  // Judge one version of one file against the base text. `label` says which copy this is (HEAD, index or work tree).
+  const judge = (f, label, old, now) => {
+    const bad = [];
+    if (old === now) return bad;
     const a = old.split('\n'), b = now.split('\n');
-    if (a.length !== b.length) { fail.push(`${f}: lines were added or removed`); continue; }
+    if (a.length !== b.length) return [`${f} (${label}): lines were added or removed`];
+    const css = f !== 'DESIGN.md';
     // DESIGN.md: edits only inside the (one) ```json block
     let lo = 0, hi = a.length - 1;
-    if (f === 'DESIGN.md') {
+    if (!css) {
       const open = a.findIndex((l) => l.trim() === '```json');
       const close = open < 0 ? -1 : a.findIndex((l, i) => i > open && l.trim().startsWith('```'));
-      if (open < 0 || close < 0) { fail.push('DESIGN.md: no json block at the base'); continue; }
+      if (open < 0 || close < 0) return ['DESIGN.md: no json block at the base'];
       lo = open + 1; hi = close - 1;
     }
+    const ca = css ? blankComments(old).split('\n') : a, cb = css ? blankComments(now).split('\n') : b;
+    const ctxA = css ? contexts(old) : null;
+    // exactly one canonical declaration per key, in both versions
+    const count = (lines, key) => lines.filter((l, i) => i >= lo && i <= hi && (l.match(keyRe[f]) || [])[2] === key).length;
     const seen = new Set();
     for (let i = 0; i < a.length; i++) {
       if (a[i] === b[i]) continue;
-      const m = a[i].match(keyRe[f]), n = b[i].match(keyRe[f]);
-      if (i < lo || i > hi || !m || !n || m[1] !== n[1] || m[4] !== n[4] || m[2] !== n[2] || seen.has(m[2])) { fail.push(`${f}:${i + 1}: not a same-line brand token value edit`); continue; }
+      const m = ca[i].match(keyRe[f]), n = cb[i].match(keyRe[f]);
+      if (i < lo || i > hi || !m || !n || a[i].replace(m[3], '#') !== b[i].replace(n[3], '#') || m[1] !== n[1] || m[4] !== n[4] || m[2] !== n[2] || seen.has(m[2])
+        || count(ca, m[2]) !== 1 || count(cb, m[2]) !== 1 || (css && ctxA[i] !== ':root')) { bad.push(`${f}:${i + 1} (${label}): not a same-line value edit of the single canonical brand token`); continue; }
       seen.add(m[2]);
       const want = /primary/.test(m[2]) ? primary : accent;
-      if (n[3].toLowerCase() !== want) fail.push(`${f}:${i + 1}: ${m[2]} is ${n[3].toLowerCase()}, the platform brand value is ${want}`);
+      if (n[3].toLowerCase() !== want) bad.push(`${f}:${i + 1} (${label}): ${m[2]} is ${n[3].toLowerCase()}, the platform brand value is ${want}`);
+    }
+    return bad;
+  };
+  for (const f of FILES) {
+    const tryGit = (...x) => { try { return git(...x); } catch { return null; } };
+    const old = tryGit('show', `${base}:${f}`);
+    const copies = [['HEAD', tryGit('show', `HEAD:${f}`)], ['index', tryGit('show', `:${f}`)]];
+    let wt = null; try { wt = readFileSync(path.join(ROOT, f), 'utf8'); } catch { /* absent */ }
+    copies.push(['work tree', wt]);
+    if (old === null) { if (f === 'DESIGN.md') fail.push('DESIGN.md: absent at the base (a brand sync needs the brand base)'); if (copies.some(([, t]) => t !== null)) fail.push(`${f}: may not be added by a brand sync`); continue; }
+    if (copies.some(([, t]) => t === null)) { fail.push(`${f}: may not be deleted by a brand sync`); continue; }
+    // every copy (the commit, the index and the work tree) must be a pure brand sync of the base, so the checked content is the content that lands
+    for (const [label, t] of copies) fail.push(...judge(f, label, old, t));
+    // file mode: unchanged against the base in the commit and the index; the work tree exec bit too where the file system has one
+    const bm = modeOf(tryGit('ls-tree', base, '--', f) || '');
+    for (const [label, out] of [['HEAD', tryGit('ls-tree', 'HEAD', '--', f)], ['index', tryGit('ls-files', '-s', '--', f)]]) {
+      if (modeOf(out || '') !== bm) fail.push(`${f} (${label}): file mode differs from the base`);
+    }
+    if (process.platform !== 'win32') {
+      try { if (((lstatSync(path.join(ROOT, f)).mode & 0o111) !== 0) !== (bm === '100755')) fail.push(`${f} (work tree): file mode differs from the base`); } catch { /* checked above */ }
     }
   }
   if (fail.length) {
