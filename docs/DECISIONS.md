@@ -4,7 +4,7 @@ Standing decisions about the merchant template and every merchant repo made from
 (the template's owner) and is enforced by the tooling named next to it; changing one is a human decision, recorded here
 first. Newest first. This file is part of the locked core (it is synced to merchant repos so design sessions can read it).
 
-## 2026-12-08, decided by the leader on the owner's behalf (ecommerce first, other site types later)
+## 2026-12-08, decided by the owner (ecommerce first, other site types later)
 
 ### D40. Design blocks, style archetypes and a polish pass as skill references; one font rule (template core v0.14.2)
 

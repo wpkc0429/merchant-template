@@ -7,7 +7,8 @@ Why blocks: the same block under two different `DESIGN.md` token sets looks like
 ## Rules every block follows (check these again when you adapt one)
 
 - Colours come from `:root` tokens only. The blocks use `--paper`, `--ink`, `--ink-soft`, `--muted`, `--accent`, `--band`, `--line-4`, `--placeholder`, `--error`. Text pairs used: ink, ink-soft and muted on paper (5.7:1 or more with the default palette); ink-soft (not muted) on `--band`; paper on ink and paper on accent for buttons (6.5:1 or more). Never put text on a photo without a plate; these blocks put text beside or under the image, never over it.
-- Sizes from the scale. The blocks assume the small token set below (taken from `tokens-proposal.md`); add it to `:root` once, with the same names, and do not repeat values inside components.
+- Sizes from the scale. The blocks assume the small token set below (taken from `tokens-proposal.md`); add it to `:root` once, with the same names, and do not repeat values inside components. Tokens such as `--sp-*`, `--fs-*`, `--r-full`, `--outline`, `--tap-*` and the `--elev-*` depth levels exist only in this prerequisite block or in `tokens-proposal.md`, NOT in the default stylesheet: add each one before you use it.
+- Class names: never name a BEM modifier after a palette role (`paper`, `card`, `ink`, `ink-soft`, `muted`, `accent`, `brand-primary`, `error`, `ok`, `warn`) followed by a pseudo-class or a colon-like pattern (for example `.b-btn--accent:hover`): the brand-base guard `check-design-md.mjs` text-scans for `--<role>:` and reads that selector as a declaration of a governed token. Name modifiers by purpose (`--cta`, `--quiet`).
 - Targets: every link, button, summary and field is at least 44 px high (`--tap-min`); the one primary action per block is 48 px (`--tap-primary`); neighbours are at least 8 px apart (`--sp-2`).
 - Focus ring: 3:1 against its neighbour; `--outline` is a solid 3:1 border colour for input borders.
 - No `!important`, no `letter-spacing`, no blur, no external asset, no inline script, no `<style>` element. Motion is limited to colour and opacity changes of 200 ms or less and is switched off by the reduced-motion rule below.
@@ -26,7 +27,7 @@ Why blocks: the same block under two different `DESIGN.md` token sets looks like
   --lh-body: 1.7; --lh-head: 1.4; --measure: 38em;
   --tap-min: 44px; --tap-primary: 48px;
   --r-full: 9999px;
-  --outline: #8a8a8e; /* solid border colour, 3:1 on the default paper; re-derive along lightness for another paper */
+  --outline: #7c7c81; /* solid border colour: at least 3:1 on the default paper, card and band (3.6 to 4.0) and on the five archetype papers (3.6 to 4.2); re-derive along lightness for another paper or band */
   --dur-fast: 150ms;
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; } }
@@ -46,8 +47,8 @@ Why blocks: the same block under two different `DESIGN.md` token sets looks like
 .b-btn:hover { background: var(--ink-soft); }
 .b-btn:active { background: var(--ink); }
 .b-btn:disabled { background: var(--band); color: var(--muted); border-color: var(--line-4); }
-.b-btn--accent { background: var(--accent); border-color: var(--accent); }
-.b-btn--accent:hover { background: var(--ink); border-color: var(--ink); }
+.b-btn--cta { background: var(--accent); border-color: var(--accent); }
+.b-btn--cta:hover { background: var(--ink); border-color: var(--ink); }
 .b-link { display: inline-flex; align-items: center; min-height: var(--tap-min); color: var(--ink); text-underline-offset: .2em; }
 .b-btn:focus-visible, .b-link:focus-visible, .b-card:focus-visible, .b-wall__tile:focus-visible, .b-faq summary:focus-visible, .b-field input:focus-visible {
   outline: 3px solid var(--accent); outline-offset: 2px;
@@ -192,7 +193,7 @@ Use when: the shop has a real story (maker, origin, method). Large quiet text on
 .b-story__cap { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-soft); }
 @media (min-width: 720px) { .b-story { grid-template-columns: 6fr 5fr; gap: var(--sp-8); } .b-story__fig { order: -1; } }
 ```
-Text on the band uses ink and ink-soft only (muted is about 5.1:1 on the default band: allowed but keep it for small notes).
+Text on the band uses ink and ink-soft only (muted is about 5.2:1 on the default band and 4.97 on the warm-living one: allowed, but keep it for small notes).
 
 ## Block 6. FAQ (shipping, returns, care)
 
@@ -210,6 +211,7 @@ Use when: the shop has recurring questions. Native `<details>`: no script, keybo
 ```css
 .b-faq { max-width: 46rem; }
 .b-faq details { border-top: 1px solid var(--line-4); }
+.b-faq details + details { margin-top: var(--sp-2); } /* closed summaries are neighbouring targets: keep them 8 px apart */
 .b-faq details:last-of-type { border-bottom: 1px solid var(--line-4); }
 .b-faq summary {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
@@ -230,7 +232,7 @@ Use when: the shopper decides. Baymard-style: price, the choice, shipping and ar
   <p class="b-buy__price">{{money(price)}}</p>
   <p class="b-buy__note">{{Ships in 2 working days. Free shipping over {{threshold}}.}}</p>
   <!-- option chips and quantity from the existing view go here -->
-  <button class="b-btn b-btn--accent b-buy__cta" type="button" data-act="add">{{Add to bag}}</button>
+  <button class="b-btn b-btn--cta b-buy__cta" type="button" data-act="addCurrent">{{Add to bag}}</button>
   <p class="b-buy__stock">{{In stock | Only 3 left | Sold out}}</p>
 </div>
 ```
@@ -261,14 +263,14 @@ Use when: reassurance is real and short. Text only, no decorative icons; not a r
 
 ## Block 9. Email sign-up (footer or home)
 
-Use when: the shop sends something real. Visible label, 44 px field with a 3:1 border, error under the field with cause and fix, submit locked only while pending. The wiring (`data-k`, action) is the existing newsletter form; this is its shape.
+Use when: the shop sends something real. Visible label, 44 px field with a 3:1 border, error under the field with cause and fix, submit locked only while pending. Wiring as the template already does it (`public/app.js`, newsletter): the field carries `data-k` and `data-act="input:email"` (the input handler falls through for it, the value lives in `state.email`), the form carries `data-submit="subscribe"` (the delegated submit handler calls `actions.subscribe`, and the core cancels the native submit), and the message is the existing `role="status"` line fed by `state.emailMsg`. A new form needs its own action added to `actions` and its own `state` keys: that is a design-layer change in `app.js`, not something this block does.
 
 ```html
-<form class="b-signup" novalidate>
+<form class="b-signup" data-submit="subscribe" novalidate>
   <div class="b-field">
     <label for="b-email">{{Email}}</label>
-    <input id="b-email" name="email" type="email" inputmode="email" autocomplete="email" data-k="email">
-    <p class="b-field__err" role="alert">{{cause and fix, only when invalid}}</p>
+    <input id="b-email" name="email" type="email" inputmode="email" autocomplete="email" data-k="email" data-act="input:email" value="{{esc(state.email)}}">
+    <p class="b-field__err" role="status">{{esc(state.emailMsg): cause and fix, empty when fine}}</p>
   </div>
   <button class="b-btn" type="submit">{{Subscribe to monthly notes}}</button>
 </form>
