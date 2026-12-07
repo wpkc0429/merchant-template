@@ -3,6 +3,8 @@
 #   * Always:  storefront layer guard (+ hash manifest, strict CSP in public/_headers), content schema lint (offline),
 #              admin design guard (+ strict CSP in admin/deploy/) + its self-test.
 #   * NEVER:   registering the content schema on the platform (human only: no credentials in CI, no call to the registration endpoint).
+#   * Always:  brand base guard (scripts/check-design-md.mjs): DESIGN.md format, the curated heading-font allow-list fonts/packs.json,
+#              and DESIGN.md == both sites' :root tokens. Also run by every check-scope mode below.
 #   * On `design/storefront-*` branches: scripts/check-scope.mjs storefront (only the storefront design paths may change).
 #   * On `design/admin-*` branches:      scripts/check-scope.mjs admin (only admin/design/** may change).
 #   * On `design/bundle-*` branches:     scripts/check-scope.mjs bundle (a dual-site request: the union of both sites' design paths
@@ -52,12 +54,13 @@ jobs:
           elif [ "${HEAD_REF#design/}" != "$HEAD_REF" ]; then
             # a push to a design branch: everything the branch changed since it left the default branch
             git fetch --no-tags origin "$DEFAULT_BRANCH" || true
-            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD || true)"
+            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)" || { echo "::error::cannot compute the merge-base with origin/$DEFAULT_BRANCH"; exit 1; }
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then
             base="$BEFORE"
           else
             base="$(git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)"
           fi
+          if [ -z "$base" ]; then echo "::error::the base commit is empty"; exit 1; fi
           kind=other
           case "$HEAD_REF" in
             design/storefront-*) kind=storefront ;;
@@ -77,6 +80,15 @@ jobs:
 
       - name: UIUX guard (token contrast fails below AA; CSS scan warns)
         run: node scripts/check-uiux.mjs
+
+      - name: Brand base guard (DESIGN.md, fonts/packs.json vs both sites' tokens; does nothing without a DESIGN.md)
+        run: |
+          if [ "${{ steps.ctx.outputs.kind }}" != "other" ]; then
+            # a design/* branch: the brand mirrors (accent, brand-primary), the accent tokens and the file itself may not change or vanish vs the base
+            node scripts/check-design-md.mjs --base "${{ steps.ctx.outputs.base }}"
+          else
+            node scripts/check-design-md.mjs
+          fi
 
       - name: Admin guard (design layer, ctx, core manifest)
         run: |

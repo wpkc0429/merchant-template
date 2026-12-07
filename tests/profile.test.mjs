@@ -12,7 +12,7 @@ const f = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '
 test('D21 is recorded (newest first) with the owner approval, the validation, the sealed API, the light-DOM decision, the entry points and what the design layer gets', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[14], 'D24'); assert.equal(ids[15], 'D23'); assert.equal(ids[16], 'D22'); assert.equal(ids[17], 'D21'); assert.equal(ids[18], 'D20');
+  assert.equal(ids[15], 'D24'); assert.equal(ids[16], 'D23'); assert.equal(ids[17], 'D22'); assert.equal(ids[18], 'D21'); assert.equal(ids[19], 'D20');
   const start = lines.findIndex((l) => l.startsWith('### D21.'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -25,7 +25,7 @@ test('D21 is recorded (newest first) with the owner approval, the validation, th
   assert.ok(cl.indexOf('Personal profile (decision D21') < cl.indexOf('\n## v0.4.2\n'), 'the entry belongs to the v0.5.0 section');
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /personal profile page \(decision D21/);
   assert.match(f('README.md'), /D21/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.13.0', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.0', 'template.json carries the release version');
 });
 
 test('the design layer gained nothing: public-api.json, the route ids and the copy files carry no profile function or key', async () => {

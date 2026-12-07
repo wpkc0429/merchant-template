@@ -44,6 +44,7 @@ Behaviour of the locked code is unchanged except for the items marked **(behavio
 2. `scripts/check-layers.mjs` **(behaviour)**: reads `template.json`; the `REPLACE_WITH_*` placeholder rule now applies
    only when `isTemplate` is not `false`; in a merchant repo leftover placeholders are a warning and the hash manifest
    is the only protection. Fails when `template.json` is missing or invalid.
+3. `scripts/check-design-md.mjs` (v0.14.0, D39; the brand sync lands on the default branch BEFORE a `design/bundle-*` branch is cut, `--base` is verified and fails closed): guard for `DESIGN.md` and `fonts/packs.json` (no-op without a `DESIGN.md`); also run by every `check-scope.mjs` mode and by `guards.yml`.
 3. `scripts/check-scope.mjs` **(behaviour)**: the allowed paths come from `template.json` (`sites.<site>.designPaths`,
    read from the base ref so a branch cannot widen its own scope) instead of a hard-coded list. The same paths as before.
 4. `admin/index.html`: Google Fonts `<link>`s (preconnect and stylesheet) removed; title `商店後台`; neutral favicon and

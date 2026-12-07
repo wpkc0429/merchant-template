@@ -35,7 +35,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- 3. Buttons ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 44px; padding: 0 22px; border-radius: 100px; border: 1px solid var(--line-3);
+  min-height: 44px; padding: 0 22px; border-radius: var(--btn-r, 100px); border: 1px solid var(--line-3);
   background: transparent; color: var(--ink); font-size: 14px; letter-spacing: .04em; white-space: nowrap;
   transition: background .15s, color .15s, border-color .15s;
 }
