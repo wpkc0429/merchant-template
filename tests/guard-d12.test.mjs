@@ -70,7 +70,7 @@ test('docs/DECISIONS.md is structurally intact: one title, unique headings, no r
   assert.equal(heads.filter((l) => l === '# Decisions').length, 1, 'exactly one title');
   assert.equal(new Set(heads).size, heads.length, 'every heading is unique: ' + heads.filter((h, i) => heads.indexOf(h) !== i).join(' | '));
   const ids = heads.map((h) => /^### (D\d+)\./.exec(h)).filter(Boolean).map((m) => m[1]);
-  assert.deepEqual(ids.slice(0, 23), ['D39', 'D38', 'D37', 'D36', 'D35', 'D34', 'D33', 'D32', 'D31', 'D30', 'D29', 'D28', 'D27', 'D26', 'D25', 'D24', 'D23', 'D22', 'D21', 'D20', 'D19', 'D18', 'D17'], 'newest first');
+  assert.deepEqual(ids.slice(0, 24), ['D40', 'D39', 'D38', 'D37', 'D36', 'D35', 'D34', 'D33', 'D32', 'D31', 'D30', 'D29', 'D28', 'D27', 'D26', 'D25', 'D24', 'D23', 'D22', 'D21', 'D20', 'D19', 'D18', 'D17'], 'newest first');
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.includes('D12') && ids.includes('D11') && ids.includes('D10'));
   const paras = dec.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length > 80);
@@ -100,7 +100,7 @@ test('D12 is recorded in docs/DECISIONS.md and the v0.4.2 changelog section exis
   const log = readFileSync(path.join(TEMPLATE, 'docs/CORE-CHANGELOG.md'), 'utf8');
   assert.match(log, /^## v0\.4\.2$/m);
   assert.match(log, /^Design-layer action: the stricter scan newly flags/m);
-  assert.equal(JSON.parse(readFileSync(path.join(TEMPLATE, 'template.json'), 'utf8')).version, '0.14.1');
+  assert.equal(JSON.parse(readFileSync(path.join(TEMPLATE, 'template.json'), 'utf8')).version, '0.14.2');
 });
 
 test('D12 runtime restrictions exist in the core: untrusted events ignored, h() throws, ctx.ui.$ scoped, showDialog hands back only close', () => {

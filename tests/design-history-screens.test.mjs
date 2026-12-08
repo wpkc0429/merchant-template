@@ -15,7 +15,7 @@ const VIEWS = ['views/design-history.js', 'views/design-request.js', 'parts/desi
 test('D15 is recorded in docs/DECISIONS.md (newest first) and names what is and is not in PR3', () => {
   const lines = f('docs/DECISIONS.md').split('\n');
   const ids = lines.map((l) => /^### (D\d+)\./.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.equal(ids[24], 'D15'); assert.equal(ids[23], 'D16'); assert.equal(ids[22], 'D17'); assert.equal(ids[21], 'D18'); assert.equal(ids[20], 'D19'); assert.equal(ids[19], 'D20'); assert.equal(ids[18], 'D21');
+  assert.equal(ids[25], 'D15'); assert.equal(ids[24], 'D16'); assert.equal(ids[23], 'D17'); assert.equal(ids[22], 'D18'); assert.equal(ids[21], 'D19'); assert.equal(ids[20], 'D20'); assert.equal(ids[19], 'D21');
   const start = lines.findIndex((l) => l.startsWith('### D15. T1-T4 PR3'));
   let end = lines.findIndex((l, i) => i > start && /^##/.test(l)); if (end < 0) end = lines.length;
   const body = lines.slice(start + 1, end).join('\n');
@@ -73,7 +73,7 @@ test('core additions are data only: route state readOnly and the single preview 
   const api = JSON.parse(f('admin/lib/public-api.json'));
   assert.equal(api['ctx.data'].filter((n) => /Design/.test(n)).length, 4); // getDesignState, getDesignRequest, listDesignRequests and (v0.12.0) watchDesignRequest
   assert.equal(api['ctx.actions'].filter((n) => /Design/.test(n)).length, 3);
-  assert.equal(JSON.parse(f('template.json')).version, '0.14.1');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.2');
   const log = f('docs/CORE-CHANGELOG.md');
   assert.match(log, /^## v0\.5\.0 \(2026-11-28\)$/m);
   assert.match(log, /^Design-layer action: adopt the new default history views/m);
@@ -116,5 +116,5 @@ test('D16 is recorded (newest first) with the four owner approvals, and the desi
   // still no new ctx function, no release
   const api = JSON.parse(f('admin/lib/public-api.json'));
   assert.equal(api['ctx.data'].filter((n) => /Design/.test(n)).length, 4); // getDesignState, getDesignRequest, listDesignRequests and (v0.12.0) watchDesignRequest
-  assert.equal(JSON.parse(f('template.json')).version, '0.14.1');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.2');
 });

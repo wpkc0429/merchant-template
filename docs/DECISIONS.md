@@ -4,6 +4,15 @@ Standing decisions about the merchant template and every merchant repo made from
 (the template's owner) and is enforced by the tooling named next to it; changing one is a human decision, recorded here
 first. Newest first. This file is part of the locked core (it is synced to merchant repos so design sessions can read it).
 
+## 2026-12-08, decided by the owner (ecommerce first, other site types later)
+
+### D40. Design blocks, style archetypes and a polish pass as skill references; one font rule (template core v0.14.2)
+
+* **Blocks and archetypes are reference material.** `uiux-design/references/patterns-and-recipes.md` and `archetypes-and-palettes.md` give the AI a library of token-only HTML/CSS blocks and five style archetypes to choose from; they apply nothing by themselves and add no dependency, font, image or script (strict CSP and zero-build hold). Ecommerce only; packs for other site types are deferred.
+* **Polish pass.** `process.md` section 6 is a craft review after the slice is correct, reported as `file:line`; it adds no guard and loosens no MUST.
+* **One font rule.** Body is always the system font; headings may use a self-hosted subsetted woff2 pack only from `fonts/packs.json` chosen through `DESIGN.md` `fonts.heading` (D39). The "no guard enforces them yet" wording is removed: `scripts/check-uiux.mjs` is the guard (D34/D38).
+* Documentation only, no version bump of any guard; the version moves to 0.14.2 because `.claude/` is locked and syncs to merchants.
+
 ## 2026-12-06, decided by the owner
 
 ### D39. One brand base per shop (`DESIGN.md`), brand colours only from 品牌設定, heading fonts only from a human-curated allow-list (template core v0.14.0)
