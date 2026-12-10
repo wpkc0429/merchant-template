@@ -9,7 +9,7 @@ import { check } from '../scripts/check-design-md.mjs';
 import { parseRules, decls } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
-const FILES = ['DESIGN.md', 'fonts/packs.json', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
+const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 function tree(mut = {}) {
   const d = tmp('mt-dmd2-');
   for (const f of FILES) write(d, f, readFileSync(path.join(TEMPLATE, f), 'utf8'));

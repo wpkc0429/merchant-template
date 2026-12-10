@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Repeatable subsetting of the two curated heading font packs (human maintainer tool).
+
+Usage (the sources are untrusted downloads: keep them in their own directories, run with -I):
+  python -I fonts/tools/subset-fonts.py --noto <NotoSerifTC[wght].ttf> --huninn <jf-openhuninn-2.1.ttf> --out <empty dir>
+Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
+
+Character set: hanzi from heading-chars.txt (see build-charlist.py for how it is derived), plus ASCII, Latin-1,
+general and CJK punctuation, full-width forms and Bopomofo.
+Subsets are modified versions under OFL 1.1: the internal font names are replaced (Reserved Font Names, see README)
+while the copyright / licence / designer name records are kept.
+"""
+import argparse, hashlib, io, os, sys
+from fontTools.ttLib import TTFont
+from fontTools.varLib import instancer
+from fontTools import subset
+
+def charset():
+    here = os.path.dirname(os.path.abspath(__file__))
+    hanzi = open(os.path.join(here, "heading-chars.txt"), encoding="utf-8").read().strip()
+    cs = set(map(ord, hanzi))
+    cs |= set(range(0x20, 0x7F)) | set(range(0xA0, 0x100))
+    cs |= {0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x20AC, 0x2103}
+    cs |= set(range(0x3000, 0x3040))   # CJK symbols and punctuation (includes the zh-TW corner brackets)
+    cs |= set(range(0xFF01, 0xFF5F))   # full-width forms
+    cs |= set(range(0x3105, 0x312A)) | {0x02C7, 0x02C9, 0x02CA, 0x02CB, 0x02D9}   # Bopomofo and tone marks
+    return sorted(cs)
+
+def rename(font, family, style, ps):
+    name = font["name"]
+    keep = {0, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15}  # copyright, version, trademark, designer, licence records stay
+    name.names = [r for r in name.names if r.nameID in keep]
+    full = f"{family} {style}".strip()
+    for pid, eid, lid in ((3, 1, 0x409), (1, 0, 0)):
+        name.setName(family, 1, pid, eid, lid); name.setName(style, 2, pid, eid, lid)
+        name.setName(f"{ps};subset", 3, pid, eid, lid); name.setName(full, 4, pid, eid, lid); name.setName(ps, 6, pid, eid, lid)
+
+def make(src, out, family, style, ps, weight=None):
+    f = TTFont(src)
+    if "fvar" in f:
+        f = instancer.instantiateVariableFont(f, {"wght": weight}, inplace=False)
+        f["OS/2"].usWeightClass = weight
+    opt = subset.Options()
+    opt.layout_features = ["*"]; opt.flavor = "woff2"; opt.hinting = False
+    opt.notdef_outline = True; opt.name_IDs = ["*"]; opt.name_legacy = True; opt.name_languages = ["*"]
+    opt.drop_tables += ["DSIG"]
+    s = subset.Subsetter(opt); s.populate(unicodes=charset()); s.subset(f)
+    rename(f, family, style, ps)
+    f.flavor = "woff2"; f.save(out)
+    b = open(out, "rb").read()
+    print(f"{out}\t{len(b)}\t{hashlib.sha256(b).hexdigest()}")
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--noto", required=True); ap.add_argument("--huninn", required=True); ap.add_argument("--out", required=True)
+    a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500)
+    make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700)
+    make(a.huninn, os.path.join(a.out, "heading-round-400.woff2"), "Heading Round", "Regular", "HeadingRound-Regular")
