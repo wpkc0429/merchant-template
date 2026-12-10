@@ -24,7 +24,7 @@ test('D31 is recorded (newest first) with the owner approval, the secret handlin
   for (const l of body.split('\n')) assert.ok(l === '' || /^[A-Z0-9*\-|`#>(\[]/.test(l), 'a line starts mid-sentence: ' + l.slice(0, 50));
   assert.match(f('admin/docs/DESIGN-LAYER.md'), /The settings screens \(decision D31/);
   assert.match(f('README.md'), /D31/);
-  assert.equal(JSON.parse(f('template.json')).version, '0.14.2', 'template.json carries the release version');
+  assert.equal(JSON.parse(f('template.json')).version, '0.14.3', 'template.json carries the release version');
 });
 
 test('the v0.6.0 changelog section carries the four Design-layer actions of the OpenSpec change (D31) among the six of the release', async () => {

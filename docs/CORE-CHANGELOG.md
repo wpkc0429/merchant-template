@@ -13,6 +13,19 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.14.3 (2026-12-10)
+
+Heading font packs (human-reviewed core change: `fonts/` and the two woff2 asset directories are shipped by the template). Catches up the changelog for PR #67 (which added the packs without a version) and extends the character set. No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). No behaviour change: no pack is selected (`DESIGN.md` still `fonts.heading: "system"`) and no `@font-face` is added, so a shop renders exactly as before until a human chooses a pack.
+
+* Three self-hosted woff2 heading subsets are available through `fonts/packs.json`: `serif-tc-500` (alias `Heading Serif`) and `serif-tc-700` (`Heading Serif Bold`) from Noto Serif TC 2.003, `round-tc` (`Heading Round`) from jf open-huninn 2.1; all SIL OFL 1.1, licence texts under `fonts/licenses/`. Each woff2 is stored under `public/assets/fonts/` and `admin/design/assets/fonts/` (a sync never overwrites design paths, so a human copies the files to an existing shop that chooses a pack).
+* Subsets (`subsetVersion` h2) gain the Taiwan shop and address characters missing from h1 (12 hanzi and U+2027), and the serif packs no longer carry a dangling `STAT` table (its name ids pointed at name records the subset removes). Sizes and sha256 are in `fonts/README.md`; each file stays under the 512 KiB guard.
+* A merchant that already selected a font pack must also copy the h2 woff2 files by hand: `packs.json` now records the new sha256 and a sync never overwrites design paths, so `check-design-md` fails in that shop's guards until the files are copied. No tag has shipped font packs yet, so this only affects untagged `main`.
+* `fonts/licenses/Apache-2.0.txt` is added (the Kosugi Maru-derived glyphs of jf open-huninn).
+* `fonts/tools/` (the maintainer's rebuild scripts and character list) is now a template-only path: it is no longer in `lockedPaths`, so `sync-core` no longer copies or updates it in merchant repos and `new-merchant` skips it. `sync-core` does not delete an existing copy (it only removes files the template no longer ships): a merchant repo that already has `fonts/tools/` keeps it, unsynced, and a human may delete it. `fonts/README.md`, `fonts/packs.json` and `fonts/licenses/` stay locked and synced.
+* Files: `fonts/**`, the six woff2 copies, `template.json` (version, `lockedPaths`, `templateOnlyPaths`), tests that pin the release version (now 0.14.3).
+
+Design-layer action: none
+
 ## v0.14.2 (2026-12-08)
 
 Design-guidance documentation only (human-reviewed core change because `.claude/` is a locked path). No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed).
