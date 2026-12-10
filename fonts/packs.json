@@ -1,5 +1,54 @@
 {
   "_doc": "Allow-list of the heading font packs (locked, maintained by a human; see fonts/README.md). The AI edit service and design sessions may only choose an id listed here for DESIGN.md fonts.heading; they never add, generate, fetch or rename a font file. Body text is always the system font. The woff2 files are placed by a human under public/assets/fonts/ and admin/design/assets/fonts/ (identical copies) and each pack records the sha256 and size of that file.",
   "version": 1,
-  "packs": []
+  "packs": [
+    {
+      "id": "serif-tc-500",
+      "family": "Heading Serif",
+      "role": "heading",
+      "subsetVersion": "h1",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-NotoSerifTC.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-serif-500.woff2",
+        "admin": "admin/design/assets/fonts/heading-serif-500.woff2"
+      },
+      "bytes": 506348,
+      "sha256": "3e048d79d1c7f30e07df2db57d246bc2f805bd3454a333ff6d22ca7ec5b8189d"
+    },
+    {
+      "id": "serif-tc-700",
+      "family": "Heading Serif Bold",
+      "role": "heading",
+      "subsetVersion": "h1",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-NotoSerifTC.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-serif-700.woff2",
+        "admin": "admin/design/assets/fonts/heading-serif-700.woff2"
+      },
+      "bytes": 515600,
+      "sha256": "981da029394478619d5ebc1a6ba6b7e80b84129f904aa0bbe081332e92c30944"
+    },
+    {
+      "id": "round-tc",
+      "family": "Heading Round",
+      "role": "heading",
+      "subsetVersion": "h1",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-jf-open-huninn.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-round-400.woff2",
+        "admin": "admin/design/assets/fonts/heading-round-400.woff2"
+      },
+      "bytes": 465376,
+      "sha256": "09f184bebb3928870591840fedd4ad7769e45add0eca70d416d01c17a3fc7ea1"
+    }
+  ]
 }

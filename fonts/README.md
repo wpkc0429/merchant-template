@@ -4,7 +4,7 @@ Locked core (a human maintains it; an AI session or the AI edit service never ed
 
 `fonts/packs.json` is the ONLY list of font files a shop may use. The brand base `DESIGN.md` (`fonts.heading`) can only name an `id` from this list, or `"system"`. Body text is always the system font. Nothing here is fetched, generated or referenced from another origin: the CSP allows only the shop's own `assets/` files, and a patch cannot carry a binary file, so only a human can put a woff2 in place.
 
-The template ships the list EMPTY: every shop uses system fonts until a human adds a pack.
+The template ships three subset packs (below) but selects none: every shop uses system fonts (`fonts.heading: "system"`) until a human chooses a pack id in `DESIGN.md` and writes its `@font-face` (steps in "Adding a pack").
 
 ## Schema (`fonts/packs.json`, checked by `node scripts/check-design-md.mjs`)
 
@@ -49,3 +49,48 @@ The template ships the list EMPTY: every shop uses system fonts until a human ad
 4. A shop chooses it by setting `fonts.heading` to the id in `DESIGN.md` and `--f-display` to `"<family>", <system stack>` in BOTH `public/styles.css` and `admin/design/tokens.css` (the guard checks both; the exact stack is in the error message). Characters outside the subset fall back to the system font.
 
 `sync-core` copies this directory to every shop, but the woff2 files live under the design paths (`public/assets/`, `admin/design/assets/`), which a sync never overwrites: a pack added after a shop was created needs the files copied by a human.
+
+## Shipped packs (v h1, all woff2 subsets, all SIL OFL 1.1)
+
+| id | family alias (CSS) | upstream | weight | bytes (each copy) | sha256 |
+| --- | --- | --- | --- | --- | --- |
+| `serif-tc-500` | `Heading Serif` | Noto Serif TC 2.003 (variable font instanced at wght 500) | 500 | 506,348 | `3e048d79d1c7f30e07df2db57d246bc2f805bd3454a333ff6d22ca7ec5b8189d` |
+| `serif-tc-700` | `Heading Serif Bold` | Noto Serif TC 2.003 (instanced at wght 700) | 700 | 515,600 | `981da029394478619d5ebc1a6ba6b7e80b84129f904aa0bbe081332e92c30944` |
+| `round-tc` | `Heading Round` | jf open-huninn 2.1 | 400 (single weight) | 465,376 | `09f184bebb3928870591840fedd4ad7769e45add0eca70d416d01c17a3fc7ea1` |
+
+Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 1,487,324 = 2,974,648 bytes of fonts. Headings only; body text is the system font.
+
+Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-openhuninn-2.1.ttf` 4,911,464 bytes.
+
+### Provenance (originals downloaded 2026-12-10, owner-approved, kept outside the repo)
+
+- Noto Serif TC: `https://github.com/google/fonts/tree/main/ofl/notoseriftc` (Google Fonts, commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5 for that directory; Google Fonts records the upstream as `notofonts/noto-cjk` commit 985fa52c81c1d6692ccdd82bc3656e8fb932fd89). File `NotoSerifTC[wght].ttf`, name-table version 2.003, sha256 `0077e18f57c6908f4a000969880940bdb0dad057c0e8d98b49dc364c3d1b09c6`. Licence text file `OFL.txt` (sha256 `5e0da210fb04058a8c0087985d2d456b931c2579811a49655721d3cf0c36b6d6`) is committed as `fonts/licenses/OFL-NotoSerifTC.txt`.
+- jf open-huninn: `https://github.com/justfont/open-huninn-font/releases/download/v2.1/jf-openhuninn-2.1.ttf` (release v2.1, 2024-09-19), sha256 `9d5bf4932d31fe94c18cd8cfddc98bc1b14ce10f4e354c682179db290a99c825`. Licence file `LICENSE` of the same repo (sha256 `5df6de36ba2fe26119ac161edbed97c62a9da3c1493f6930b9d9af7f5c93004b`) is committed as `fonts/licenses/OFL-jf-open-huninn.txt`.
+- Which repo is canonical for "jf open-huninn": `justfont/open-huninn-font` is the repo that publishes the font under that name (the name the owner approved); its newest release is v2.1. Fontsource and Google-style packaging use the separate, later `justfont/Huninn` repo (releases v1.001, v1.003), a rebuild named "Huninn" with its own OFL.txt. They are different sources and glyph sets; this template uses `open-huninn-font` v2.1 only.
+
+### Licence and naming (OFL 1.1 obligations)
+
+- The fonts are not sold on their own: a pack is bundled inside a website template and only as a subset. Each pack's full OFL text is under `fonts/licenses/` and must stay with any redistribution; the copyright and licence records are kept in the woff2 name table (name ids 0, 7, 8, 9, 13, 14).
+- Noto Serif TC: copyright "(c) 2017-2024 Adobe (http://www.adobe.com/)", "Noto is a trademark of Google Inc."; the OFL header declares NO Reserved Font Name ("no RFN"). The subset is nevertheless renamed (below) to avoid any confusion with the original.
+- jf open-huninn: the licence file combines three notices. Kosugi Maru (c) 2010 MOTOYA CO.,LTD. (the Hanzi part is derived from it and the licence file says under Apache-2.0); Varela Round (c) 2011-2016 The Varela Round Project Authors with Reserved Font Names "Varela" and "Varela Round" (Latin part); jf open huninn (c) 2020-2024 redistributed by justfont Co., LTD., with Reserved Font Names "open huninn" and "huninn", under the SIL OFL. A subset is a Modified Version, so none of the reserved names may be used as a font name. The subset therefore uses the internal names `Heading Round` / `HeadingRound-Regular` (name ids 1, 3, 4, 6; ids 16, 17 and others dropped) and the file name `heading-round-400.woff2`; the original copyright/trademark/licence/designer records stay. `packs.json` records the licence id as `OFL-1.1` (the allowed ids are fixed by the guard); the shipped text file also carries the Apache-2.0 reference for the Kosugi Maru derivation, so keep it complete. Humans: do not describe the subset as "jf open-huninn" or "huninn" in product names or CSS; the family alias is `Heading Round`.
+- Noto subset names: `Heading Serif` / `HeadingSerif-Medium` / `HeadingSerif-Bold`; the second pack uses the CSS alias `Heading Serif Bold` because each pack needs its own family alias.
+
+### Character set (a deliberate subset, NOT the MOE 4,808)
+
+2,100 hanzi + Latin/punctuation. The 512 KiB per-file limit of the guard cannot hold the 4,808 MOE characters (a test subset of the 5,401 Big5 level-1 hanzi was 1.2 MB per weight), and the MOE list was not available from an official source in this session. The list `fonts/tools/heading-chars.txt` is derived by `fonts/tools/build-charlist.py` from Unicode `Unihan.zip` (candidates: Big5 level-1 hanzi that are in level I of the 3,500 common characters of the 2013 General Standard Chinese Characters table; ranked by Unihan kHanyuPinlu usage count; plus the fixed extras 灣臺惠贈線咖啡糕). Frequency data is mainland-corpus based, so some common Taiwan characters can be missing (for example 冊). Also in each file: ASCII, Latin-1, general punctuation (dashes, curly quotes, ellipsis), CJK symbols and punctuation U+3000-303F (including corner brackets), full-width forms U+FF01-FF5E, Bopomofo U+3105-3129 and tone marks. OpenType layout features are kept (`*`), hinting is dropped. Characters outside the set fall back to the system font; check a heading's text with the check below before choosing a pack. 4,808 characters would need a split into two unicode-range files, which the guard (one file per pack, 512 KiB) does not allow today: a core change.
+
+### Using a pack
+
+1. `@font-face` exactly as in "Adding a pack" (`font-display: swap`; the guard accepts only `swap` or `optional`). Because the file is self-hosted and first paint uses the fallback, `swap` avoids invisible headings. Also set `font-weight` in the face (500, 700 or 400) to match the pack.
+2. Fallback stack (the guard prints the exact string): `"<family alias>", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`; characters outside the subset use PingFang TC (macOS/iOS) or Microsoft JhengHei (Windows).
+3. Weight: use the matching weight only (500/700 for the serif packs, 400 for the round pack); the browser must not synthesise bold.
+
+### Rebuilding (human maintainer)
+
+Download the two originals into their own new directories outside the repo (never inside it), then, with `pip install fonttools brotli` (maintainer machine only):
+
+```
+python -I fonts/tools/subset-fonts.py --noto <dir1>/NotoSerifTC[wght].ttf --huninn <dir2>/jf-openhuninn-2.1.ttf --out <new empty dir>
+```
+
+then copy the three woff2 files to both asset paths and update `bytes` and `sha256` in `packs.json` (the script prints them). Keep each file at 512 KiB (524,288 bytes) or less.
