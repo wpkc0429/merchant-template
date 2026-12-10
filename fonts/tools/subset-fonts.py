@@ -20,7 +20,7 @@ def charset():
     hanzi = open(os.path.join(here, "heading-chars.txt"), encoding="utf-8").read().strip()
     cs = set(map(ord, hanzi))
     cs |= set(range(0x20, 0x7F)) | set(range(0xA0, 0x100))
-    cs |= {0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x20AC, 0x2103}
+    cs |= {0x2013, 0x2014, 0x2027, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x20AC, 0x2103}
     cs |= set(range(0x3000, 0x3040))   # CJK symbols and punctuation (includes the zh-TW corner brackets)
     cs |= set(range(0xFF01, 0xFF5F))   # full-width forms
     cs |= set(range(0x3105, 0x312A)) | {0x02C7, 0x02C9, 0x02CA, 0x02CB, 0x02D9}   # Bopomofo and tone marks
@@ -43,7 +43,7 @@ def make(src, out, family, style, ps, weight=None):
     opt = subset.Options()
     opt.layout_features = ["*"]; opt.flavor = "woff2"; opt.hinting = False
     opt.notdef_outline = True; opt.name_IDs = ["*"]; opt.name_legacy = True; opt.name_languages = ["*"]
-    opt.drop_tables += ["DSIG"]
+    opt.drop_tables += ["DSIG", "STAT"]  # STAT: the static instance needs none, and its name ids (257/272/276) are not in the kept name table
     s = subset.Subsetter(opt); s.populate(unicodes=charset()); s.subset(f)
     rename(f, family, style, ps)
     f.flavor = "woff2"; f.save(out)

@@ -6,7 +6,7 @@
       "id": "serif-tc-500",
       "family": "Heading Serif",
       "role": "heading",
-      "subsetVersion": "h1",
+      "subsetVersion": "h2",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSerifTC.txt"
@@ -15,14 +15,14 @@
         "storefront": "public/assets/fonts/heading-serif-500.woff2",
         "admin": "admin/design/assets/fonts/heading-serif-500.woff2"
       },
-      "bytes": 506348,
-      "sha256": "3e048d79d1c7f30e07df2db57d246bc2f805bd3454a333ff6d22ca7ec5b8189d"
+      "bytes": 508404,
+      "sha256": "65b28595e00ab060ad5a458ffd1db89566661a0fc5f2eef473968ef10870ef1d"
     },
     {
       "id": "serif-tc-700",
       "family": "Heading Serif Bold",
       "role": "heading",
-      "subsetVersion": "h1",
+      "subsetVersion": "h2",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSerifTC.txt"
@@ -31,14 +31,14 @@
         "storefront": "public/assets/fonts/heading-serif-700.woff2",
         "admin": "admin/design/assets/fonts/heading-serif-700.woff2"
       },
-      "bytes": 515600,
-      "sha256": "981da029394478619d5ebc1a6ba6b7e80b84129f904aa0bbe081332e92c30944"
+      "bytes": 517920,
+      "sha256": "df80ee7d2039c5a4be9436cfc5681b9ceef705e6ade8df5381785c421f0b8357"
     },
     {
       "id": "round-tc",
       "family": "Heading Round",
       "role": "heading",
-      "subsetVersion": "h1",
+      "subsetVersion": "h2",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-jf-open-huninn.txt"
@@ -47,8 +47,8 @@
         "storefront": "public/assets/fonts/heading-round-400.woff2",
         "admin": "admin/design/assets/fonts/heading-round-400.woff2"
       },
-      "bytes": 465376,
-      "sha256": "09f184bebb3928870591840fedd4ad7769e45add0eca70d416d01c17a3fc7ea1"
+      "bytes": 467800,
+      "sha256": "8972e830ba1dee4972231b7ccd8364a211128fe05192d50d8756e806a4373bbc"
     }
   ]
 }

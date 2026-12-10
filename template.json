@@ -1,6 +1,6 @@
 {
   "name": "merchant-template",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "isTemplate": true,
   "description": "Default merchant template: storefront (repo root) + admin (admin/). See README.md and docs/TEMPLATE-NOTES.md.",
   "sites": {
@@ -41,7 +41,9 @@
     "scripts/check-uiux.mjs",
     "scripts/uiux.config.json",
     "scripts/lib/",
-    "fonts/",
+    "fonts/README.md",
+    "fonts/packs.json",
+    "fonts/licenses/",
     "admin/app.js",
     "admin/index.html",
     "admin/config.js",
@@ -80,6 +82,7 @@
   "templateOnlyPaths": [
     "scripts/new-merchant.mjs",
     "scripts/gen-placeholders.mjs",
+    "fonts/tools/",
     "tests/",
     "docs/TEMPLATE-NOTES.md",
     "README.md"
