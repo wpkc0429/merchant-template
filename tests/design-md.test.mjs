@@ -233,7 +233,7 @@ test('wiring: template.json, guards.yml, check-scope runs the guard in every mod
   for (const p of ['fonts/README.md', 'fonts/packs.json', 'fonts/licenses/']) assert.ok(tj.lockedPaths.includes(p), p);
   assert.ok(!tj.lockedPaths.includes('fonts/') && !tj.lockedPaths.some((p) => p.startsWith('fonts/tools')), 'fonts/tools is not synced');
   assert.ok(tj.templateOnlyPaths.includes('fonts/tools/'));
-  assert.ok(existsSync(path.join(TEMPLATE, 'fonts/licenses/Apache-2.0.txt')) && /Apache License\s+Version 2\.0/.test(readFileSync(path.join(TEMPLATE, 'fonts/licenses/Apache-2.0.txt'), 'utf8')));;
+  assert.ok(existsSync(path.join(TEMPLATE, 'fonts/licenses/Apache-2.0.txt')) && /Apache License\s+Version 2\.0/.test(readFileSync(path.join(TEMPLATE, 'fonts/licenses/Apache-2.0.txt'), 'utf8')));
   assert.ok(!tj.sharedDesignPaths.some((p) => tj.lockedPaths.includes(p)));
   const y = read(TEMPLATE, '.github/workflows/guards.yml');
   assert.match(y, /node scripts\/check-design-md\.mjs\n/);
