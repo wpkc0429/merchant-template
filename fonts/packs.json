@@ -49,6 +49,38 @@
       },
       "bytes": 467800,
       "sha256": "8972e830ba1dee4972231b7ccd8364a211128fe05192d50d8756e806a4373bbc"
+    },
+    {
+      "id": "sans-tc-900",
+      "family": "Heading Sans Black",
+      "role": "heading",
+      "subsetVersion": "h2",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-NotoSansTC.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-sans-900.woff2",
+        "admin": "admin/design/assets/fonts/heading-sans-900.woff2"
+      },
+      "bytes": 376776,
+      "sha256": "ad06b345335f0ead980d8acf12802b7a8ef8caccf1dbeaf0124d8b6fc290f865"
+    },
+    {
+      "id": "mono-500",
+      "family": "Heading Mono",
+      "role": "heading",
+      "subsetVersion": "h2",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-JetBrainsMono.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-mono-500.woff2",
+        "admin": "admin/design/assets/fonts/heading-mono-500.woff2"
+      },
+      "bytes": 20736,
+      "sha256": "a8ab061e9b4c5e414c8ca534a3350ab830a2515cb14b3bc07cf8f3074f9a3988"
     }
   ]
 }

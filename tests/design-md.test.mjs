@@ -8,7 +8,7 @@ import { TEMPLATE, tmp, cleanup, node, git, read, write, makeMerchant } from './
 import { check, parseStrictJson, SYSTEM_STACK, MAX_FILE, MAX_BLOCK } from '../scripts/check-design-md.mjs';
 
 after(cleanup);
-const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
+const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 /** A scratch tree with the files the guard reads, copied from the real template. */
 function tree(mut = {}) {
   const d = tmp('mt-dmd-');
@@ -53,9 +53,9 @@ test('no DESIGN.md: nothing to check (an older repo or a shop that has not adopt
   const o = check(d); assert.deepEqual(o.fails, []); assert.ok(o.skipped);
 });
 
-test('the template ships a valid allow-list (three subset packs, none selected) and system-only fonts', () => {
+test('the template ships a valid allow-list (five subset packs, none selected) and system-only fonts', () => {
   const m = JSON.parse(read(TEMPLATE, 'fonts/packs.json'));
-  assert.deepEqual(m.packs.map((p) => p.id), ["serif-tc-500", "serif-tc-700", "round-tc"]);
+  assert.deepEqual(m.packs.map((p) => p.id), ["serif-tc-500", "serif-tc-700", "round-tc", "sans-tc-900", "mono-500"]);
   assert.deepEqual(json(TEMPLATE).fonts, { heading: 'system', body: 'system' });
 });
 
