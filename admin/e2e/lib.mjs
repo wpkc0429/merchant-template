@@ -55,10 +55,10 @@ export async function apiLogin({ email, password }) {
 export async function ensureEditor(ownerToken, tag) {
   const email = `content-editor-${tag}@example.com`;
   const password = "e2e-editor-pass-12";
-  const roles = (await req("GET", "/admin/shops/1/roles", { token: ownerToken })).json.roles;
+  const roles = (await req("GET", "/admin/sites/1/roles", { token: ownerToken })).json.roles;
   const role = roles.find((r) => r.name === "editor");
   if (!role) throw new Error("no editor role in the demo shop");
-  const inv = await req("POST", "/admin/shops/1/invitations", { token: ownerToken, body: { email, role_id: role.id } });
+  const inv = await req("POST", "/admin/sites/1/invitations", { token: ownerToken, body: { email, role_id: role.id } });
   const token = /accept-invite\/([^/?#]+)/.exec(inv.json?.invite_url || "")?.[1];
   if (inv.status !== 201 || !token) throw new Error(`editor invitation failed: ${inv.status}`);
   const acc = await req("POST", "/admin/auth/invitations/accept", { body: { token, password } });

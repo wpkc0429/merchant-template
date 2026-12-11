@@ -12,9 +12,9 @@ const BASE_ROUTES = [
   // The personal profile (D21): reachable for EVERY signed-in person, drawn by the CORE (ui/profile.js), not a design view: it has no
   // ROUTE_IDS entry, so design/routes.js cannot replace it (an entry for "profile" is ignored with a warning).
   { id: "profile", pattern: "/profile", perm: [], nav: "profile", core: true },
-  // The settings (D31): drawn by the CORE (ui/settings*.js), like the profile: no ROUTE_IDS entry, no design view. The home needs shop.view (owner and editor; the editor sees it read-only);
+  // The settings (D31): drawn by the CORE (ui/settings*.js), like the profile: no ROUTE_IDS entry, no design view. The home needs site.view (owner and editor; the editor sees it read-only);
   // each of the other two needs the platform node of its own area, so a person without it gets "noPermission" even when they type the address.
-  { id: "settings", pattern: "/settings", perm: ["shop.view"], nav: "settings", core: true },
+  { id: "settings", pattern: "/settings", perm: ["site.view"], nav: "settings", core: true },
   { id: "settingsPayments", pattern: "/settings/payments", perm: ["payment_credential.manage"], nav: "settings", core: true },
   { id: "settingsPublishHook", pattern: "/settings/publish-hook", perm: ["content.manage"], nav: "settings", core: true },
   { id: "orders", pattern: "/orders", perm: ["order.view"], nav: "orders" },
@@ -70,7 +70,7 @@ export const NAV = [
   { key: "content", icon: "content", href: "#/content", perm: ["content.view"] },
   { key: "design", icon: "image", href: "#/design", perm: ["design.view"] },
   { key: "team", icon: "team", href: "#/team", perm: ["user.manage_members"] },
-  { key: "settings", icon: "settings", href: "#/settings", perm: ["shop.view"] },
+  { key: "settings", icon: "settings", href: "#/settings", perm: ["site.view"] },
   // Last on purpose (D21): the default shell shows it in the account area, a shell that lists every item shows it after the others.
   { key: "profile", icon: "profile", href: "#/profile", perm: [] },
 ];

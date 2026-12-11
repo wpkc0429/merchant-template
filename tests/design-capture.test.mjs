@@ -154,7 +154,7 @@ test('upload: slot path, bearer, manifest with origin, sha and diff headers; the
       const r = await up(dir, fp.api, { log: (...a) => lines.push(a.join(' ')) });
       assert.equal(r.uploaded, 3); assert.equal(fp.seen.length, 3);
       const first = fp.seen[0];
-      assert.equal(first.url, `/api/v1/design-service/shops/7/requests/${REQ}/screenshots/after/owner/390/view-0`);
+      assert.equal(first.url, `/api/v1/design-service/sites/7/requests/${REQ}/screenshots/after/owner/390/view-0`);
       assert.equal(first.headers.authorization, `Bearer ${KEY}`);
       assert.equal(first.headers['content-type'], 'image/png');
       assert.equal(first.headers['x-diff-ppm'], '1234');

@@ -5,7 +5,7 @@ import { takeApi } from "./api.js";
 const { api } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
 import { taipeiDate } from "./dates.js";
 
-const base = (shopID) => `/admin/shops/${shopID}`;
+const base = (shopID) => `/admin/sites/${shopID}`;
 
 // Enumerations (the API owns them; see the Order schema in the OpenAPI document).
 export const ORDER_STATUS = { PROCESSING: 0, CANCELLED: 1 };

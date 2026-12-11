@@ -4,7 +4,7 @@ import { takeApi } from "./api.js";
 
 const { api } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
 
-const base = (shopID) => `/admin/shops/${shopID}`;
+const base = (shopID) => `/admin/sites/${shopID}`;
 
 export const listTeam = async (shopID) => (await api("GET", `${base(shopID)}/users`)).users || [];
 export const listRoles = async (shopID) => (await api("GET", `${base(shopID)}/roles`)).roles || [];

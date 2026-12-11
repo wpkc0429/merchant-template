@@ -6,7 +6,7 @@ const shopID = 1;
 // The API resolves a same-origin GET (no Origin header) as https://{Host}, so on a plain-http
 // localhost test site the https twin must be registered too. Production is https only.
 for (const origin of [SITE, SITE.replace(/^http:/, "https:")]) {
-  const r = await req("POST", `/admin/shops/${shopID}/allowed-origins`, { token, body: { origin, purpose: "admin" } });
+  const r = await req("POST", `/admin/sites/${shopID}/allowed-origins`, { token, body: { origin, purpose: "admin" } });
   check(`admin origin ${origin} registered`, r.status === 200 || r.status === 201 || /already registered/.test(JSON.stringify(r.json)), `(status ${r.status} ${JSON.stringify(r.json)})`);
 }
 const b = await fetch(`${SITE}/api/v1/admin/branding`).then(async (r) => ({ status: r.status }));

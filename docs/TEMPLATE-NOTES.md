@@ -158,7 +158,7 @@ Items 1 to 3 were decided on 2026-11-25 (docs/DECISIONS.md D5): merchants are cr
    `scripts/headers.core.txt`; `check-layers` requires the committed file to be byte-identical to that rendering; `sync-core` preserves the config and
    re-renders; `new-merchant --api-base --image-origin` fills it. Merchants created before v0.5.0 migrate once (see docs/CORE-CHANGELOG.md v0.5.0).
 10. **Content store: BUILT in v0.3.0 (the roadmap below is kept for history; remaining: publish hook, build-time `fetch-content` snapshot, `content_schema_registered` onboarding check).** Original roadmap text: The platform has per-shop content schema registration
-    (built, human only). Still to come on the platform: content documents by key, revisions, the public `GET /shop/content*` read and
+    (built, human only). Still to come on the platform: content documents by key, revisions, the public `GET /site/content*` read and
     preview endpoints, the publish hook. Then, in the template: a locked `ShopCommerce.content` loader (read with the publishable
     key, cache, fall back to `content.js` defaults), the design layer reading it instead of `content.js`, the admin core's content
     form functions (edit, preview, publish against the registered schema; new `ctx` functions, so a human-reviewed core change per

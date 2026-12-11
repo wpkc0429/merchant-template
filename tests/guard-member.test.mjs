@@ -52,8 +52,8 @@ test('check-layers: a design layer cannot touch the session key, storage or the 
     "var k = 'shopcommerce:member:abc';",
     "localStorage.getItem('shopcommerce:member:abc');",
     "sessionStorage.setItem('x', '1');",
-    "fetch('/api/v1/shop/auth/login', { method: 'POST' });",
-    "var u = '/api/v1/shop/auth/refresh';"
+    "fetch('/api/v1/site/auth/login', { method: 'POST' });",
+    "var u = '/api/v1/site/auth/refresh';"
   ]) { write(d, 'public/app.js', orig); withApp(d, bad); assert.equal(layers(d).status, 1, bad); }
 });
 

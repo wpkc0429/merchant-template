@@ -5,7 +5,7 @@ import { takeApi } from "./api.js";
 const { api } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
 import { taipeiDate, addDays, monthStart, daysBetween } from "./dates.js";
 
-const base = (shopID) => `/admin/shops/${shopID}`;
+const base = (shopID) => `/admin/sites/${shopID}`;
 
 export const getSalesReport = (shopID, { from, to, groupBy = "day" }) =>
   api("GET", `${base(shopID)}/reports/sales?${new URLSearchParams({ from, to, group_by: groupBy })}`);

@@ -1,5 +1,5 @@
 // The shop's publish hook (CORE, docs/DECISIONS.md D31): the deploy-hook URL the platform calls after content is published.
-//   GET    /admin/shops/{id}/content/publish-hook                 (content.manage = the owner) -> status only; the URL is NEVER returned (a masked tail and the host)
+//   GET    /admin/sites/{id}/content/publish-hook                 (content.manage = the owner) -> status only; the URL is NEVER returned (a masked tail and the host)
 //   PUT    same path {url} | {enabled}   (?dry_run=true validates only)       DELETE same path
 //   POST   .../test | .../fire | .../signing-secret   (the secret is returned ONCE)
 // The calls are behind a boot-phase capability (takeHookApi). The URL is a credential: it goes from the input field into one request body here and is never
@@ -21,7 +21,7 @@ export function validateHookUrl(raw) {
   return { ok: true, value: v };
 }
 
-const base = (shopID) => `/admin/shops/${encodeURIComponent(shopID)}/content/publish-hook`;
+const base = (shopID) => `/admin/sites/${encodeURIComponent(shopID)}/content/publish-hook`;
 const str = (v) => (typeof v === "string" ? v : "");
 const int = (v) => (Number.isFinite(v) ? v : 0);
 function pick(d) {

@@ -111,7 +111,7 @@
     if (!tok.value) return Promise.resolve('none');
     myKind = tok.kind;
     if (held && tok.value !== held) switched = true;   // another tab replaced this tab's session: do not carry the old email over
-    return apiFetch('/api/v1/shop/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
+    return apiFetch('/api/v1/site/auth/refresh', { method: 'POST', body: { refresh_token: tok.value } }).then(function (r) {
       if (ep !== epoch) return 'auth';   // the customer signed out (or in again) while this was in flight: drop the answer
       if (r.status === 200 && r.data && typeof r.data.access_token === 'string' && r.data.access_token) {
         // Compare-and-set (we hold the lock): only write the rotated token back if storage still holds the one we used. If another tab
@@ -125,7 +125,7 @@
         var a = r.data.access_token, ex = r.data.expires_in;
         // The email always comes from the platform (tokens do not carry it and it is not kept in storage), so a session restored after another
         // tab switched user never keeps the previous user's email. A failure leaves it empty; loadProfile fills it later.
-        return apiFetch('/api/v1/shop/me', { auth: a }).then(function (m) {
+        return apiFetch('/api/v1/site/me', { auth: a }).then(function (m) {
           if (ep !== epoch) return 'auth';
           // if /me fails the same lineage keeps the email it had (the checkout lock must not vanish on a hiccup)
           setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : (switched ? '' : email), true);
@@ -204,7 +204,7 @@
     writeStored(r.data.refresh_token, remember ? 'localStorage' : 'sessionStorage');
     // The token response carries no email: ask the platform (falls back to what was typed).
     setSession(r.data.access_token, r.data.expires_in, mail);
-    return apiFetch('/api/v1/shop/me', { auth: access }).then(function (m) {
+    return apiFetch('/api/v1/site/me', { auth: access }).then(function (m) {
       var e = m.status === 200 && m.data && typeof m.data.email === 'string' && m.data.email ? m.data.email : mail;
       email = e;
       notify();
@@ -222,7 +222,7 @@
     o = o || {};
     var mail = str(o.email).trim(), pw = str(o.password);
     if (!mail || !pw) return Promise.resolve({ ok: false, reason: 'bad_credentials' });
-    return apiFetch('/api/v1/shop/auth/login', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
+    return apiFetch('/api/v1/site/auth/login', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
       if (validTokenResponse(r)) return adopt(r, mail, o.remember === true);
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status === 0) return { ok: false, reason: 'offline' };
@@ -235,7 +235,7 @@
   function register(o) {
     o = o || {};
     var mail = str(o.email).trim(), pw = str(o.password);
-    return apiFetch('/api/v1/shop/auth/register', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
+    return apiFetch('/api/v1/site/auth/register', { method: 'POST', body: { email: mail, password: pw } }).then(function (r) {
       if (validTokenResponse(r)) return adopt(r, mail, o.remember === true);
       if (r.status === 429) return { ok: false, reason: 'rate_limited', details: [] };
       if (r.status === 0) return { ok: false, reason: 'offline', details: [] };
@@ -254,7 +254,7 @@
     var tok = readStored().value;
     clearStored(); clearMemory(); tell('logout');   // always: local state goes first, whatever the network does
     if (!tok) return Promise.resolve({ ok: true });
-    return apiFetch('/api/v1/shop/auth/logout', { method: 'POST', body: { refresh_token: tok }, timeoutMs: 5000 })
+    return apiFetch('/api/v1/site/auth/logout', { method: 'POST', body: { refresh_token: tok }, timeoutMs: 5000 })
       .then(function () { return { ok: true }; }, function () { return { ok: true }; });
   }
 
@@ -265,7 +265,7 @@
   function requestPasswordReset(mail) {
     mail = str(mail).trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return Promise.resolve({ ok: false, reason: 'invalid' });
-    return apiFetch('/api/v1/shop/auth/password-reset/request', { method: 'POST', body: { email: mail } }).then(function (r) {
+    return apiFetch('/api/v1/site/auth/password-reset/request', { method: 'POST', body: { email: mail } }).then(function (r) {
       if (r.status === 202 || r.status === 200 || r.status === 204) return { ok: true };
       if (r.status === 0) return { ok: false, reason: 'offline' };
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
@@ -286,7 +286,7 @@
     var token = str(o.token), pw = str(o.password);
     if (!token) return Promise.resolve({ ok: false, reason: 'invalid_token' });
     if (pw.length < 8) return Promise.resolve({ ok: false, reason: 'weak_password' });
-    return apiFetch('/api/v1/shop/auth/password-reset/confirm', { method: 'POST', body: { token: token, password: pw } }).then(function (r) {
+    return apiFetch('/api/v1/site/auth/password-reset/confirm', { method: 'POST', body: { token: token, password: pw } }).then(function (r) {
       if (r.status === 204 || r.status === 200) {
         var mail = r.data && typeof r.data.email === 'string' ? r.data.email.trim() : '';
         if (!mail || mail.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return { ok: true, signedIn: false };
@@ -313,7 +313,7 @@
   }
 
   function loadProfile() {
-    return Promise.all([authed('/api/v1/shop/me'), authed('/api/v1/shop/points')]).then(function (res) {
+    return Promise.all([authed('/api/v1/site/me'), authed('/api/v1/site/points')]).then(function (res) {
       for (var i = 0; i < 2; i++) {
         if (res[i].reason || res[i].r.status !== 200 || !res[i].r.data) return fail(res[i]);
       }
@@ -334,7 +334,7 @@
 
   function loadPointHistory(o) {
     var q = pageQuery(o);
-    return authed('/api/v1/shop/points/transactions' + q.qs).then(function (x) {
+    return authed('/api/v1/site/points/transactions' + q.qs).then(function (x) {
       if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.transactions)) return fail(x);
       return { ok: true, transactions: x.r.data.transactions, page: x.r.data.page || q.page, pageSize: x.r.data.page_size || q.size, total: x.r.data.total || 0 };
     });
@@ -342,7 +342,7 @@
 
   function listOrders(o) {
     var q = pageQuery(o);
-    return authed('/api/v1/shop/orders' + q.qs).then(function (x) {
+    return authed('/api/v1/site/orders' + q.qs).then(function (x) {
       if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.orders)) return fail(x);
       return { ok: true, orders: x.r.data.orders, page: x.r.data.page || q.page, pageSize: x.r.data.page_size || q.size, total: x.r.data.total || 0 };
     });
@@ -356,7 +356,7 @@
   function loadOrder(id) {
     var n = orderId(id);
     if (!n) return Promise.resolve({ ok: false, reason: 'not_found', error: '' });
-    return authed('/api/v1/shop/orders/' + n).then(function (x) {
+    return authed('/api/v1/site/orders/' + n).then(function (x) {
       if (!x.reason && x.r.status === 404) return { ok: false, reason: 'not_found', error: '' };
       if (x.reason || x.r.status !== 200 || !x.r.data) return fail(x);
       return { ok: true, order: x.r.data };
@@ -379,13 +379,13 @@
     return { kind: 'error', status: r.status, code: err.code || '', reason: typeof d.code === 'string' ? d.code : '', message: err.message || '' };
   }
 
-  // POST /shop/orders/{id}/cancel (customer-order-cancel). Optional {reasonCode, reason}. A repeat cancel of the caller's own order is a
+  // POST /site/orders/{id}/cancel (customer-order-cancel). Optional {reasonCode, reason}. A repeat cancel of the caller's own order is a
   // 200 replay, so retrying after a dropped connection is safe. The platform decides eligibility (order.can_cancel).
   // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; reason = error.details.code of a 409)
   function cancelOrder(id, o) {
     var n = orderId(id);
     if (!n) return Promise.resolve({ kind: 'error', status: 404, code: 'not_found', reason: '', message: '' });
-    return authed('/api/v1/shop/orders/' + n + '/cancel', { method: 'POST', body: cancelBody(o) }).then(function (x) {
+    return authed('/api/v1/site/orders/' + n + '/cancel', { method: 'POST', body: cancelBody(o) }).then(function (x) {
       if (x.reason) return { kind: 'error', status: x.reason === 'offline' ? 0 : 401, code: x.reason === 'offline' ? '' : 'unauthorized', reason: '', message: '' };
       return cancelResult(x.r);
     });
@@ -394,7 +394,7 @@
   function loadOrderShipments(id) {
     var n = orderId(id);
     if (!n) return Promise.resolve({ ok: false, reason: 'not_found', error: '' });
-    return authed('/api/v1/shop/orders/' + n + '/shipments').then(function (x) {
+    return authed('/api/v1/site/orders/' + n + '/shipments').then(function (x) {
       if (!x.reason && x.r.status === 404) return { ok: false, reason: 'not_found', error: '' };
       if (x.reason || x.r.status !== 200 || !x.r.data || !Array.isArray(x.r.data.shipments)) return fail(x);
       return { ok: true, shipments: x.r.data.shipments };
@@ -405,7 +405,7 @@
   function startPayment(id) {
     var n = orderId(id);
     if (!n) return Promise.resolve({ kind: 'failed' });
-    return authed('/api/v1/shop/orders/' + n + '/payments', { method: 'POST' }).then(function (x) {
+    return authed('/api/v1/site/orders/' + n + '/payments', { method: 'POST' }).then(function (x) {
       var d = !x.reason && x.r.status === 201 && x.r.data;
       if (d && d.redirect_form) return { kind: 'form', form: d.redirect_form };
       if (d && typeof d.redirect_url === 'string' && /^https?:\/\//i.test(d.redirect_url)) return { kind: 'url', url: d.redirect_url };

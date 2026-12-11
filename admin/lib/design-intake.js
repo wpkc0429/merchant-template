@@ -1,5 +1,5 @@
 // The AI edit INTAKE (v0.12.0, docs/DECISIONS.md D36): the one call that sends the owner's own words to the AI edit orchestrator.
-//   POST {intake}/v1/shops/{shop}/design-requests   Authorization: Bearer <admin token>, Idempotency-Key, {site: "admin", text}
+//   POST {intake}/v1/sites/{shop}/design-requests   Authorization: Bearer <admin token>, Idempotency-Key, {site: "admin", text}
 //   201 {request_id, status, prompt_flags[], queued} | 200 the same (an idempotent replay)
 // The intake is reached same-origin through the nginx proxy `/ai-edit/` (lib/api.js aiEdit; the CSP connect-src stays 'self'). It checks the person with the
 // PLATFORM (the owner holds design.request and design.approve); this file checks nothing about permissions (core/design-compose.js does, first).
@@ -74,7 +74,7 @@ async function submit(shopID, text) {
   const headers = key ? { "Idempotency-Key": key } : undefined; // no secure random source: no header (a plain, non-deduplicated send), never a guessable key
   let res;
   try {
-    res = await aiEdit("POST", `/shops/${shopID}/design-requests`, { site: SITE, text }, headers);
+    res = await aiEdit("POST", `/sites/${shopID}/design-requests`, { site: SITE, text }, headers);
   } catch (e) {
     const f = failure(e);
     if (f.status !== 0 && f.status < 500) keeper.settle(k); // a definite refusal: the next press is a new decision

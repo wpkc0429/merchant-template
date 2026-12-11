@@ -85,7 +85,7 @@
         shipping_method_id: opts.shipId || null,
         requested_delivery_date: f.date || null
       };
-      return apiFetch('/api/v1/shop/guest/checkout', {
+      return apiFetch('/api/v1/site/guest/checkout', {
         method: 'POST', headers: { 'Idempotency-Key': opts.key }, body: body
       }).then(function (r) {
         if (r.status === 201 && r.data && r.data.order) {
@@ -105,7 +105,7 @@
 
     // -> { kind:'form', form } | { kind:'url', url } | { kind:'failed' }
     startPayment: function (token) {
-      return apiFetch('/api/v1/shop/guest/order/payments', { method: 'POST', auth: token }).then(function (r) {
+      return apiFetch('/api/v1/site/guest/order/payments', { method: 'POST', auth: token }).then(function (r) {
         var d = r.status === 201 && r.data;
         if (d && d.redirect_form) return { kind: 'form', form: d.redirect_form };
         if (d && d.redirect_url) return { kind: 'url', url: d.redirect_url };
@@ -124,14 +124,14 @@
     cancelOrder: function (o) {
       var token = getOrderToken();
       if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
-      return apiFetch('/api/v1/shop/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
+      return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
     },
 
     // -> { ok:true, order } | { ok:false, reason:'no_token' | 'api', error }
     loadOrderStatus: function () {
       var token = getOrderToken();
       if (!token) return Promise.resolve({ ok: false, reason: 'no_token', error: '' });
-      return apiFetch('/api/v1/shop/guest/order', { auth: token }).then(function (r) {
+      return apiFetch('/api/v1/site/guest/order', { auth: token }).then(function (r) {
         if (r.status === 200 && r.data) return { ok: true, order: r.data };
         return { ok: false, reason: 'api', error: C.describeApiError(r) };
       });

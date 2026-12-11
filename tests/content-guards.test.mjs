@@ -48,8 +48,8 @@ test('check-layers: design code may not fetch content itself, nor hand content v
   const m = fresh(); const d = m.dir;
   const orig = read(d, 'public/app.js');
   for (const code of [
-    "fetch('/api/v1/shop/content');",
-    "var p = '/api/v1/shop/content';",
+    "fetch('/api/v1/site/content');",
+    "var p = '/api/v1/site/content';",
     "document.getElementById('app').innerHTML = Commerce.content.get('faq').items[0].a;",
     "eval('1');",
     "new Function('return 1')();",

@@ -31,7 +31,7 @@ test('every argument is encoded; only values that were given are sent; default s
   const r = await C.searchProducts({ q: '  紅 色 %_\\ & = # ?  ', category: 'a b/c', sort: 'price_asc', inStock: true, minPrice: 100, maxPrice: '900', options: { color: '紅', size: 'M' }, page: 2, pageSize: 10 });
   assert.equal(r.ok, true);
   const u = calls[0].u;
-  assert.equal(u.pathname, '/api/v1/shop/products');
+  assert.equal(u.pathname, '/api/v1/site/products');
   assert.equal(u.searchParams.get('q'), '紅 色 %_\\ & = # ?');
   assert.equal(u.searchParams.get('category'), 'a b/c');
   assert.equal(u.searchParams.get('sort'), 'price_asc');

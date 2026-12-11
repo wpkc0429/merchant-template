@@ -49,16 +49,16 @@ const fake = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(204);
   if (u.pathname === '/__checkouts') return send(200, S.checkouts);
   if (req.headers['x-publishable-key'] !== KEY) return send(404, { error: 'unknown_publishable_key' });
-  if (u.pathname === '/api/v1/shop/products') return send(200, { products: PRODUCTS, total: PRODUCTS.length });
-  if (u.pathname === '/api/v1/shop/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', fee: 100, free_threshold: null }] });
-  if (u.pathname === '/api/v1/shop/categories') return send(200, { categories: [] });
-  if (u.pathname.startsWith('/api/v1/shop/content')) return send(503, { error: 'unavailable' });
-  if (u.pathname === '/api/v1/shop/guest/checkout' && req.method === 'POST') {
+  if (u.pathname === '/api/v1/site/products') return send(200, { products: PRODUCTS, total: PRODUCTS.length });
+  if (u.pathname === '/api/v1/site/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', fee: 100, free_threshold: null }] });
+  if (u.pathname === '/api/v1/site/categories') return send(200, { categories: [] });
+  if (u.pathname.startsWith('/api/v1/site/content')) return send(503, { error: 'unavailable' });
+  if (u.pathname === '/api/v1/site/guest/checkout' && req.method === 'POST') {
     const body = JSON.parse(await readBody(req));
     S.checkouts.push(body);
     return send(201, { order: { id: 7, subtotal_amount: 1700, shipping_fee: 100, total_amount: 1800 }, order_access_token: 'tok-order-7' });
   }
-  if (u.pathname === '/api/v1/shop/guest/order') {
+  if (u.pathname === '/api/v1/site/guest/order') {
     if (req.headers.authorization !== 'Bearer tok-order-7') return send(401, { error: { code: 'unauthorized' } });
     const item = (id, title, options, qty, price) => ({ id, product_id: id, product_title: title, sku_id: id, sku_code: 'X' + id, options, quantity: qty, price_amount: price, currency: 'TWD', line_total: price * qty, gift_message: '', shipped_quantity: 0 });
     return send(200, { id: 7, payment_status: 0, fulfillment_status: 0, total_amount: 1800, items: [

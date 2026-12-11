@@ -116,7 +116,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const token = login.json && login.json.access_token;
   if (!token) { console.error(`login failed (HTTP ${login.status})`); return 2; }
   // The ONLY schema request this script makes: dry_run=true, which the platform guarantees writes nothing.
-  const r = await call('PUT', `/api/v1/admin/shops/${SHOP}/content/schema?dry_run=true`, parsed.text, token);
+  const r = await call('PUT', `/api/v1/admin/sites/${SHOP}/content/schema?dry_run=true`, parsed.text, token);
   if (r.status === 200 && r.json) {
     console.log(`dry run ok (HTTP 200): active version ${r.json.version}, would register version ${r.json.would_register_version}, changed: ${r.json.changed}`);
     for (const d of (r.json.report && r.json.report.documents) || []) {

@@ -67,14 +67,14 @@ const SHOP_FIELDS = { "/timezone": "st.err.tz", "/logo_url": "st.err.logo", "/pr
 
 const shopController = (alive) => Object.freeze({
   alive, readOnly: isReadOnly(),
-  canEdit: can("shop.update"),
+  canEdit: can("site.update"),
   cards: Object.freeze({ payments: can("payment_credential.manage"), hook: can("content.manage") }),
   timezones: TIMEZONES,
   cancelModes: CANCEL_MODES,
   load: async () => { try { return await shopApi.get(S()); } catch (e) { throw friendly(e, { load: true }); } },
   /** value: "" (the platform default) or an IANA name; `current`: the stored value or null. Resolves to the new settings, or null when the person declined. */
   saveTimezone: async (value, current) => {
-    need("shop.update"); mustWrite();
+    need("site.update"); mustWrite();
     const v = validateTimezone(value);
     if (!v.ok) throw fail(coreText("st.v.tz"), "invalid_input", 422, { "/timezone": coreText("st.v.tz") });
     const detail = coreText("cf.tz.detail", { from: current || coreText("cf.tz.toDefault"), to: v.value || coreText("cf.tz.toDefault") });
@@ -83,7 +83,7 @@ const shopController = (alive) => Object.freeze({
   },
   /** raw: {logo_url, primary_color, accent_color}. Resolves to the new settings (the branding is applied to this page at once). */
   saveBranding: async (raw) => {
-    need("shop.update"); mustWrite();
+    need("site.update"); mustWrite();
     const v = validateBranding(raw);
     if (!v.ok) {
       const fields = Object.fromEntries(Object.entries(v.fields).map(([p, c]) => [p, coreText(c === "logo" ? "st.err.logo" : "st.err.color")]));
@@ -99,7 +99,7 @@ const shopController = (alive) => Object.freeze({
    * No confirmation: it is a reversible setting, not an irreversible action. Resolves to the new settings.
    */
   saveCancelPolicy: async (mode) => {
-    need("shop.update"); mustWrite();
+    need("site.update"); mustWrite();
     const v = validateCancelMode(mode);
     if (!v.ok) throw fail(coreText("st.v.cancel"), "invalid_input", 422, { "/customer_cancel_policy/mode": coreText("st.v.cancel") });
     try { return await shopApi.saveCancelPolicy(S(), v.value); } catch (e) { throw friendly(e, { fields: SHOP_FIELDS }); }

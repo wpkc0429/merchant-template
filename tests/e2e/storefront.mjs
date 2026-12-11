@@ -40,7 +40,7 @@ async function open(width, height) {
   page.errors = []; page.responses = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/mock-payments\.test|ERR_NAME_NOT_RESOLVED/.test(m.text())) page.errors.push(m.text()); });
-  page.on('response', async (r) => { if (/\/api\/v1\/shop\//.test(r.url())) { try { page.responses.push({ url: r.url(), status: r.status(), json: await r.json().catch(() => null) }); } catch { /* */ } } });
+  page.on('response', async (r) => { if (/\/api\/v1\/site\//.test(r.url())) { try { page.responses.push({ url: r.url(), status: r.status(), json: await r.json().catch(() => null) }); } catch { /* */ } } });
   await page.route('https://mock-payments.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>mock payment page</h1>' }));
   return page;
 }
@@ -96,7 +96,7 @@ section('0c. D20: checkout reaches the ECPay form POST (stage host) with no CSP 
 {
   const page = await open(1280, 800);
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-  await page.route('**/api/v1/shop/guest/order/payments', (route) => route.request().method() === 'OPTIONS'
+  await page.route('**/api/v1/site/guest/order/payments', (route) => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers: cors })
     : route.fulfill({ status: 201, contentType: 'application/json', headers: cors, body: JSON.stringify({ redirect_form: { method: 'POST', action: 'https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5', fields: { MerchantTradeNo: 'T1', CheckMacValue: 'x' } } }) }));
   let posted = null;
@@ -170,7 +170,7 @@ section('desktop 1280: home, category list, product detail');
   await page.waitForSelector('.summary');
   await shot(page, 'desktop-08-checkout-3');
   let captured = null;
-  await page.route('**/api/v1/shop/guest/order/payments', async (route) => {
+  await page.route('**/api/v1/site/guest/order/payments', async (route) => {
     const resp = await route.fetch();
     const text = await resp.text();
     captured = { status: resp.status(), json: JSON.parse(text) };

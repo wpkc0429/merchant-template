@@ -111,8 +111,8 @@ await signIn(net, "secret-access-token-123");
 session.shopID = 7; session.shopName = "Test Shop";
 
 const PERMS = {
-  owner: ["shop.view", "shop.update", "payment_credential.manage", "content.manage", "content.view", "point.adjust", "point.view", "member.view", "order.view", "user.manage_members"],
-  editor: ["shop.view", "point.adjust", "point.view", "member.view", "order.view", "content.view"],
+  owner: ["site.view", "site.update", "payment_credential.manage", "content.manage", "content.view", "point.adjust", "point.view", "member.view", "order.view", "user.manage_members"],
+  editor: ["site.view", "point.adjust", "point.view", "member.view", "order.view", "content.view"],
   staff: ["order.view", "member.view"],
 };
 const as = (who) => setPermissions(PERMS[who]);
@@ -206,7 +206,7 @@ const can = (who, perm) => perm.every((p) => PERMS[who].includes(p));
 // ── 3. the permission matrix of the routes and the navigation item ──
 {
   const R = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
-  ok("three core routes with the owner's patterns and nodes", R.settings.pattern === "/settings" && R.settings.perm.join() === "shop.view" && R.settingsPayments.pattern === "/settings/payments" && R.settingsPayments.perm.join() === "payment_credential.manage"
+  ok("three core routes with the owner's patterns and nodes", R.settings.pattern === "/settings" && R.settings.perm.join() === "site.view" && R.settingsPayments.pattern === "/settings/payments" && R.settingsPayments.perm.join() === "payment_credential.manage"
     && R.settingsPublishHook.pattern === "/settings/publish-hook" && R.settingsPublishHook.perm.join() === "content.manage" && ["settings", "settingsPayments", "settingsPublishHook"].every((id) => R[id].core === true && R[id].nav === "settings"));
   const expect = { owner: [true, true, true], editor: [true, false, false], staff: [false, false, false] };
   for (const who of Object.keys(expect)) {
@@ -214,7 +214,7 @@ const can = (who, perm) => perm.every((p) => PERMS[who].includes(p));
     ok(`${who}: /settings, /settings/payments, /settings/publish-hook = ${expect[who]}`, got.join() === expect[who].join(), got.join());
   }
   const nav = NAV.find((n) => n.key === "settings");
-  ok("nav: settings item, icon settings, needs shop.view, second to last (before profile)", nav && nav.icon === "settings" && nav.href === "#/settings" && nav.perm.join() === "shop.view" && NAV[NAV.length - 2] === nav && NAV[NAV.length - 1].key === "profile");
+  ok("nav: settings item, icon settings, needs site.view, second to last (before profile)", nav && nav.icon === "settings" && nav.href === "#/settings" && nav.perm.join() === "site.view" && NAV[NAV.length - 2] === nav && NAV[NAV.length - 1].key === "profile");
   ok("nav: owner and editor see it, staff does not", can("owner", nav.perm) && can("editor", nav.perm) && !can("staff", nav.perm));
 }
 
@@ -260,7 +260,7 @@ const adjustApi = (reply) => on("POST", "/members/5/points/adjust", reply);
     r = await actions.adjustMemberPoints(5, { delta: 10, reason: "  活動贈點  " });
     const d = seenDialogs[0];
     ok("adjust: the dialog shows who, +delta, balance before and after, the reason, and the fixed warning", d && /buyer@example.com/.test(d.detail) && /\+10/.test(d.detail) && /120/.test(d.detail) && /130/.test(d.detail) && /活動贈點/.test(d.detail) && d.warning === FIXED_WARNINGS.adjustPoints, JSON.stringify(d));
-    ok("adjust: after confirmation exactly one POST with exactly the two fields (trimmed reason)", posts().length === 1 && JSON.stringify(posts()[0].body) === JSON.stringify({ points_delta: 10, reason: "活動贈點" }) && posts()[0].url.endsWith("/admin/shops/7/members/5/points/adjust"));
+    ok("adjust: after confirmation exactly one POST with exactly the two fields (trimmed reason)", posts().length === 1 && JSON.stringify(posts()[0].body) === JSON.stringify({ points_delta: 10, reason: "活動贈點" }) && posts()[0].url.endsWith("/admin/sites/7/members/5/points/adjust"));
     ok("adjust: resolves to {ok, points, level}", r.ok === true && r.points === 130 && r.level.name === "銀");
 
     // the platform refuses (definite): mapped to fixed wording, the platform's message is not shown
@@ -385,8 +385,8 @@ if (PREVIEW) {
 } else {
   const SECRET_KEY = rnd(), SECRET_IV = rnd(), HOOK_URL = `https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/${rnd(10)}`, SIGNING = rnd(20);
   const ALL_SECRETS = [SECRET_KEY, SECRET_IV, HOOK_URL, SIGNING];
-  const settingsBody = (o = {}) => ({ body: { shop_id: 7, timezone: null, effective_timezone: { name: "Asia/Taipei", source: "default" }, admin_branding: { logo_url: "", primary_color: "", accent_color: "" }, ...o } });
-  const credBody = (o = {}) => ({ body: { shop_id: 7, provider: "ecpay", configured: true, merchant_id: "2000132", hash_key_configured: true, hash_iv_configured: true, environment: "stage", checkout_host: "payment-stage.ecpay.com.tw", production_available: false, production_blockers: ["deployment_disabled", "bogus"], ...o } });
+  const settingsBody = (o = {}) => ({ body: { site_id: 7, timezone: null, effective_timezone: { name: "Asia/Taipei", source: "default" }, admin_branding: { logo_url: "", primary_color: "", accent_color: "" }, ...o } });
+  const credBody = (o = {}) => ({ body: { site_id: 7, provider: "ecpay", configured: true, merchant_id: "2000132", hash_key_configured: true, hash_iv_configured: true, environment: "stage", checkout_host: "payment-stage.ecpay.com.tw", production_available: false, production_blockers: ["deployment_disabled", "bogus"], ...o } });
   const hookBody = (o = {}) => ({ body: { configured: true, enabled: true, host: "api.cloudflare.com", url_masked: "https://api.cloudflare.com/…ab12", last_status: "ok", last_http_status: 200, last_attempt_at: "2026-11-29T01:00:00Z", last_success_at: "2026-11-29T01:00:00Z", consecutive_failures: 0, disabled_reason: "", failed: false, pending: false, pending_count: 0, daily_count: 1, daily_cap: 20, ...o } });
   const noSecretIn = (label, ...texts) => ok(`${label}: no secret in the text`, texts.every((s) => !ALL_SECRETS.some((x) => String(s).includes(x))));
 
@@ -406,9 +406,9 @@ if (PREVIEW) {
   e = await rejects(() => ctl.hook(() => true).rotate());
   ok("hook.rotate: editor -> permission error, no dialog", e && e.kind === "permission" && calls.length === 0 && seenDialogs.length === 0);
   e = await rejects(() => ed.saveBranding({ logo_url: "", primary_color: "#112233", accent_color: "" }));
-  ok("saveBranding: editor (no shop.update) -> permission error", e && e.kind === "permission" && calls.length === 0);
+  ok("saveBranding: editor (no site.update) -> permission error", e && e.kind === "permission" && calls.length === 0);
   e = await rejects(() => ed.saveCancelPolicy("off"));
-  ok("saveCancelPolicy: editor (no shop.update) -> permission error, nothing sent", e && e.kind === "permission" && calls.length === 0);
+  ok("saveCancelPolicy: editor (no site.update) -> permission error, nothing sent", e && e.kind === "permission" && calls.length === 0);
   as("staff"); reset();
   e = await rejects(() => ctl.shop(() => true).saveCancelPolicy("off"));
   ok("saveCancelPolicy: staff -> permission error, nothing sent", e && e.kind === "permission" && calls.length === 0);
@@ -419,7 +419,7 @@ if (PREVIEW) {
   const so = ctl.shop(() => true);
   ok("shop: owner may edit and sees both cards", so.canEdit && so.cards.payments && so.cards.hook);
   let cur = await so.load();
-  ok("shop.load: GET /settings, a plain frozen object", calls[0].url === "/admin/shops/7/settings" && cur.timezone === "Asia/Tokyo" && Object.isFrozen(cur));
+  ok("shop.load: GET /settings, a plain frozen object", calls[0].url === "/admin/sites/7/settings" && cur.timezone === "Asia/Tokyo" && Object.isFrozen(cur));
   let r = await so.saveTimezone("UTC", cur.timezone);
   ok("saveTimezone: the fixed warning with from -> to, then ONE PUT with only {timezone}", seenDialogs[0].warning === FIXED_WARNINGS.changeTimezone && /Asia\/Tokyo → UTC/.test(seenDialogs[0].detail) && calls.filter((c) => c.method === "PUT").length === 1 && JSON.stringify(calls.at(-1).body) === '{"timezone":"UTC"}' && r.timezone === "UTC");
   reset(); on("PUT", "/settings", (c) => settingsBody({ timezone: null })); r = await so.saveTimezone("", "UTC");
@@ -488,7 +488,7 @@ if (PREVIEW) {
   reset(); on("GET", "/ecpay-credentials", credBody());
   const st = await pc.load();
   ok("payments.load: only booleans and the merchant id; blockers are filtered to the known codes; no hash anywhere", st.merchantId === "2000132" && st.hashKeySet === true && st.hashIvSet === true && st.environment === "stage" && JSON.stringify(st.blockers) === '["deployment_disabled"]' && !("hashKey" in st) && !("hash_key" in st));
-  reset(); on("GET", "/ecpay-credentials", { body: { shop_id: 7, provider: "ecpay", configured: true, merchant_id: "1", hash_key: SECRET_KEY, hash_iv: SECRET_IV, hash_key_configured: true, hash_iv_configured: true } });
+  reset(); on("GET", "/ecpay-credentials", { body: { site_id: 7, provider: "ecpay", configured: true, merchant_id: "1", hash_key: SECRET_KEY, hash_iv: SECRET_IV, hash_key_configured: true, hash_iv_configured: true } });
   const leaky = await pc.load();
   noSecretIn("payments.load with a platform that wrongly returned the hashes", JSON.stringify(leaky));
   ok("payments.load: an older platform without the environment fields -> environment is empty (the screen hides the block)", leaky.environment === "" && leaky.blockers.length === 0);

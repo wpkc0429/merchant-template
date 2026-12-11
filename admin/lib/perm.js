@@ -1,4 +1,4 @@
-// Permission helper. The node list comes from GET /admin/shops/{id}/me (the
+// Permission helper. The node list comes from GET /admin/sites/{id}/me (the
 // contract's single source for "what can this person do in this shop"; the
 // platform-level /admin/me only carries platform_permissions).
 //

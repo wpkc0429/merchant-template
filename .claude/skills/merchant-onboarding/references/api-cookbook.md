@@ -17,15 +17,15 @@ Login failures are a single 401 (no hint); 10 failures per email in 15 minutes l
 ## 1. Who am I (sanity check before writing)
 
 ```bash
-curl -s "${auth[@]}" "$API/api/v1/admin/me"          # shows platform_permissions; expect shop.create, account.manage, shop.manage_client_origins
+curl -s "${auth[@]}" "$API/api/v1/admin/me"          # shows platform_permissions; expect site.create, account.manage, site.manage_client_origins
 ```
 
 ## 2. Provision the shop [provisionShop]
 
-Needs platform `shop.create` + `account.manage`; `storefront_origins` also needs `shop.manage_client_origins`. One transaction: shop, owner, origins (headless; the former `theme_id`, `domain` and `path_prefix` inputs were removed with the hosted storefront). Any failure rolls everything back (409 on a conflict).
+Needs platform `site.create` + `account.manage`; `storefront_origins` also needs `site.manage_client_origins`. One transaction: shop, owner, origins (headless; the former `theme_id`, `domain` and `path_prefix` inputs were removed with the hosted storefront). Any failure rolls everything back (409 on a conflict).
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shop-provisioning" -d '{
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/site-provisioning" -d '{
   "name": "<Shop Name>",
   "owner_email": "owner@example.com",
   "status": 1,
@@ -36,16 +36,16 @@ curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shop-provisioning" -d '{
 - `status` and `storefront_origins` are optional. `status`: 0 disabled (storefront 503), 1 active, 2 under review (storefront 404). Use `status: 2` while the shop is being built if you do not want it reachable, then set 1 at go-live.
 - There is no theme, domain or path-prefix input any more (the platform-hosted storefront was removed). A headless storefront (the merchant template) identifies itself with a publishable key; the API resolves a shop by that key only, never by Host.
 - A new owner email creates a password-less account and returns `owner.setup_url` and `owner.expires_at` (`delivery:"manual"`). An existing email is added as `merchant_owner` and its password is left alone (`owner.created:false`, no link).
-- Response also has `shop.id` (use as `$SHOP`), `storefront_origins`. The `setup_url` is shown once: hand it to the operator without logging it.
+- Response also has `site.id` (use as `$SHOP`), `storefront_origins`. The `setup_url` is shown once: hand it to the operator without logging it.
 - Origins registered here are `purpose: storefront`. Register the admin origin separately (step 5).
 
 ## 3. Setup-status checklist [getShopSetupStatus]
 
 ```bash
-curl -s "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/setup-status"
+curl -s "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/setup-status"
 ```
 
-Returns booleans derived from live data (nothing stored): `owner_assigned, owner_password_set, home_published, shipping_method_active, payment_credentials_set, publishable_key_active`. `home_published` reflects the CMS home page: it can only be true once a content schema is registered (section 3a) and the home page is saved and published. The other five are the real onboarding gates. Re-read after every step.
+Returns booleans derived from live data (nothing stored): `owner_assigned, owner_password_set, shipping_method_active, payment_credentials_set, publishable_key_active`. `home_published` was removed with the platform pages (the legacy page model is gone); the five remaining flags are the onboarding gates. Re-read after every step.
 
 ## 3a. Register the content schema (HUMAN ONLY) [registerContentSchema]
 
@@ -53,12 +53,12 @@ Needs `content.manage` (merchant owner or platform super_admin). **Do not run th
 
 ```bash
 SCHEMA=public/content.schema.json     # the merchant repo's own file (template: public/content.schema.json); the platform starter is docs/content-schema/starter.content.schema.json
-curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/content/schema?dry_run=true" --data-binary @"$SCHEMA"   # 1. report, writes nothing
-curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/content/schema" --data-binary @"$SCHEMA"                  # 2. register (409 = confirm removals first: add ?confirm_removals=true)
-curl -s "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/content/schema"                                                   # 3. active version
+curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/content/schema?dry_run=true" --data-binary @"$SCHEMA"   # 1. report, writes nothing
+curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/content/schema" --data-binary @"$SCHEMA"                  # 2. register (409 = confirm removals first: add ?confirm_removals=true)
+curl -s "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/content/schema"                                                   # 3. active version
 ```
 
-After this a page can be created (`POST .../pages` with a `type_key` of the schema) and published; without it the API answers 422 `shop has no content schema: register one first with PUT ...`.
+After this the declared content documents exist as empty drafts (key-based `content/documents`); the legacy `pages` endpoints were removed from the platform API.
 
 ## 4. Owner password link
 
@@ -73,14 +73,14 @@ Find `$OWNER_USER_ID` from `owner.user_id` in the step 2 response (or `GET /api/
 
 ## 5. Allowed origins [createAllowedOrigin]
 
-Platform `shop.manage_client_origins`. Origin = `scheme://host[:port]`, no path, no wildcard, globally unique across shops, and one origin has exactly one purpose.
+Platform `site.manage_client_origins`. Origin = `scheme://host[:port]`, no path, no wildcard, globally unique across shops, and one origin has exactly one purpose.
 
 ```bash
-# storefront (CORS for /api/v1/shop/*; none for /api/v1/admin/*)
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/allowed-origins" -d '{"origin":"https://shop.example.com","purpose":"storefront"}'
+# storefront (CORS for /api/v1/site/*; none for /api/v1/admin/*)
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/allowed-origins" -d '{"origin":"https://shop.example.com","purpose":"storefront"}'
 # the merchant's own admin site (binds that host to this shop server-side; invitation/password links point at it)
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/allowed-origins" -d '{"origin":"https://admin.shop.example.com","purpose":"admin"}'
-curl -s "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/allowed-origins"        # list to confirm
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/allowed-origins" -d '{"origin":"https://admin.shop.example.com","purpose":"admin"}'
+curl -s "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/allowed-origins"        # list to confirm
 ```
 
 Do not register the shared merchant admin domain (`ADMIN_PUBLIC_URL`) or the platform admin domain under any shop. Fixed preview domains need their own entry; random-hash preview domains cannot be covered. For local admin testing over http also register `https://localhost:3001` (see `admin/README.md` in the merchant template).
@@ -88,8 +88,8 @@ Do not register the shared merchant admin domain (`ADMIN_PUBLIC_URL`) or the pla
 ## 6. Publishable key [createPublishableKey]
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/publishable-keys" -d '{"label":"<shop>-prod"}'   # -> {"key":"pk_..."}
-curl -s "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/publishable-keys"                                           # list (revoked ones included)
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/publishable-keys" -d '{"label":"<shop>-prod"}'   # -> {"key":"pk_..."}
+curl -s "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/publishable-keys"                                           # list (revoked ones included)
 ```
 
 The `pk_...` value is a public identifier and is hard-coded in the storefront. Rotate: create a second key, deploy the storefront, then `DELETE .../publishable-keys/{keyID}` (takes effect immediately) [revokePublishableKey]. Use a different label for stage and production keys if you keep both.
@@ -99,14 +99,14 @@ The `pk_...` value is a public identifier and is hard-coded in the storefront. R
 At least one active method is required for checkout (`shipping_method_active`).
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/shipping-methods" \
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/shipping-methods" \
   -d '{"name":"<Home delivery>","carrier":"<carrier>","flat_rate":120,"is_active":true}'
 ```
 
 ## 8. Categories [createCategory]
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/categories" -d '{"name":"<Name>","slug":"<slug>","parent_id":null,"position":0}'
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/categories" -d '{"name":"<Name>","slug":"<slug>","parent_id":null,"position":0}'
 ```
 
 The merchant-template storefront reads the category slug in `SHOP_CONFIG.featuredCategory` (default `new-arrivals`) for its home-page featured block; create that category if the template is used unchanged, or change that setting (a locked-layer change).
@@ -114,7 +114,7 @@ The merchant-template storefront reads the category slug in `SHOP_CONFIG.feature
 ## 9. Member tiers [createMemberTier]
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/member-tiers" -d '{"name":"<Tier>","min_points":0,"discount_percent":null}'
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/member-tiers" -d '{"name":"<Tier>","min_points":0,"discount_percent":null}'
 ```
 
 `discount_percent` (0-100) really reduces the order total at checkout (see `docs/storefront-integration.md` section 9.5). Only create tiers the merchant intends to honour. Points are earned on the item subtotal, not shipping.
@@ -124,9 +124,9 @@ curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/member-tiers" -d '{"
 Needs the merchant-level node `payment_credential.manage`, which only `merchant_owner` has. The operator or the owner enters it (logged in as the owner, in the admin or via this call); an agent must not handle real HashKey/HashIV.
 
 ```bash
-curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/ecpay-credentials" \
+curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/ecpay-credentials" \
   -d '{"merchant_id":"<MerchantID>","hash_key":"<HASH_KEY>","hash_iv":"<HASH_IV>","choose_payment":null}'
-curl -s "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/ecpay-credentials"     # masked: only configured true/false; keys are never returned
+curl -s "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/ecpay-credentials"     # masked: only configured true/false; keys are never returned
 ```
 
 First-time setup requires both `hash_key` and `hash_iv`; later calls may omit them to keep the stored values. `choose_payment: null` or `""` clears back to the default `Credit`. Stage vs production is decided platform-wide by `ECPAY_CHECKOUT_URL` (see `env-reference.md` and `known-gaps.md`), not per shop: stage credentials only work while the deployment points at the stage URL. The payment webhook base is `ECPAY_RETURN_URL` plus `/{shopID}`; it must be reachable by ECPay on port 80/443.
@@ -134,7 +134,7 @@ First-time setup requires both `hash_key` and `hash_iv`; later calls may omit th
 ## 11. Products with SKUs [createProduct]
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/products" -d '{
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/products" -d '{
   "title":"<Title>","slug":"<slug>","subtitle":"<optional, max 200 chars>","description":"<text>",
   "status":1,"category_ids":[<categoryId>],
   "skus":[{"sku_code":"<SKU-S>","options":{"size":"S"},"price_amount":1200,"currency":"TWD","stock_qty":10,"is_active":true}]
@@ -149,29 +149,29 @@ Four ordered steps; the PUT goes directly to R2/MinIO.
 
 ```bash
 # a. upload intent (JPEG/PNG/WebP only, up to 15 MiB; HEIC must be converted to JPEG first)
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/media/uploads" -d '{"content_type":"image/webp","size_bytes":<N>,"purpose":"product_image"}'
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/media/uploads" -d '{"content_type":"image/webp","size_bytes":<N>,"purpose":"product_image"}'
 #    -> {upload_id, upload_url, headers, expires_at}
 # b. PUT the file bytes to upload_url with exactly the returned headers (size must equal size_bytes; valid 10 minutes)
 curl -s -X PUT "<upload_url>" -H "Content-Type: image/webp" --data-binary @<file>
 # c. attach (server converts to thumb 480 and large 1600 WebP and deletes the original)
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/products/$PRODUCT_ID/images" -d '{"upload_id":"<uuid>","alt":"<alt text>"}'
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/products/$PRODUCT_ID/images" -d '{"upload_id":"<uuid>","alt":"<alt text>"}'
 ```
 
-Max 20 images per product. A 503 `media_not_configured` means the five R2 variables are not set (see `env-reference.md`). Public check: `GET /api/v1/shop/products/{slug}` with `X-Publishable-Key` shows `images[].urls.thumb/large`.
+Max 20 images per product. A 503 `media_not_configured` means the five R2 variables are not set (see `env-reference.md`). Public check: `GET /api/v1/site/products/{slug}` with `X-Publishable-Key` shows `images[].urls.thumb/large`.
 
 ## 13. Public read-back (what the storefront will see)
 
 ```bash
-curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/shop/products"
-curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/shop/categories"
-curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/shop/shipping-methods"
+curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/site/products"
+curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/site/categories"
+curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/site/shipping-methods"
 ```
 
 ## Rollback-side calls
 
 ```bash
-curl -s -X DELETE "${auth[@]}" "$API/api/v1/admin/shops/$SHOP/publishable-keys/$KEY_ID"        # revoke key, immediate
-curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/shops/$SHOP" -d '{"status":0}'                    # disable shop [updateShop, platform shop.update; send only the keys to change]
+curl -s -X DELETE "${auth[@]}" "$API/api/v1/admin/sites/$SHOP/publishable-keys/$KEY_ID"        # revoke key, immediate
+curl -s -X PUT "${auth[@]}" "$API/api/v1/admin/sites/$SHOP" -d '{"status":0}'                    # disable shop [updateShop, platform site.update; send only the keys to change]
 curl -s -X POST "${auth[@]}" "$API/api/v1/admin/accounts/$OWNER_USER_ID/disable"                 # disable the owner account
 ```
 

@@ -144,7 +144,7 @@ as("owner");
   };
   const out = await f.api.openEscalationConfirm(RID, { note: "from the design", head_sha: "x" }, "extra");
   const p = posts();
-  ok("exactly ONE POST, to the confirm route of the bound shop, body is only the person's note", p.length === 1 && p[0].url.endsWith(`/admin/shops/7/design/requests/${RID}/confirm`) && JSON.stringify(p[0].body) === JSON.stringify({ note: "請用深綠色" }), JSON.stringify(p.map((c) => [c.url, c.body])));
+  ok("exactly ONE POST, to the confirm route of the bound shop, body is only the person's note", p.length === 1 && p[0].url.endsWith(`/admin/sites/7/design/requests/${RID}/confirm`) && JSON.stringify(p[0].body) === JSON.stringify({ note: "請用深綠色" }), JSON.stringify(p.map((c) => [c.url, c.body])));
   ok("nothing from the design layer's arguments was sent (no note, sha, ETag or URL of the caller)", !calls.some((c) => /from the design|evil|bbbb|"9"/.test(JSON.stringify(c.body || "") + JSON.stringify(c.headers))));
   ok("outcome confirmed with a plain request object, and a toast", out.outcome === "confirmed" && out.request.status === "drafting" && out.request.escalationExplanation === null && toasts.includes(coreText("ec.done")) && !/etag/i.test(JSON.stringify(out)));
 }
@@ -198,7 +198,7 @@ as("owner");
 // ───────────────────────── the submit controller ─────────────────────────
 const created = { request_id: RID, status: "drafting", prompt_flags: ["email", "phone", "bogus"], queued: true };
 const stateBody = (enabled = true) => ({ sites: [], pending_approval_count: 0, design_enabled: enabled });
-const intakeOn = (reply) => on("POST", "/v1/shops/7/design-requests", reply);
+const intakeOn = (reply) => on("POST", "/v1/sites/7/design-requests", reply);
 const asOwner = () => { as("owner"); reset(); };
 
 ok("validateText: trims, drops control and bidi characters, keeps line breaks, counts code points", (() => {
@@ -231,7 +231,7 @@ ok("normalizeCreated keeps only the contract's fields and known flags; a bad id 
   const c = compose.controller(() => true, {});
   const r = await c.submit("  把訂單頁的按鈕改大一點  ");
   const p = posts();
-  ok("submit: ONE POST to the intake of the bound shop, body exactly {site: admin, text}, the bearer token, an Idempotency-Key of 8-255 visible ASCII", p.length === 1 && p[0].url === "http://localhost:8787/v1/shops/7/design-requests"
+  ok("submit: ONE POST to the intake of the bound shop, body exactly {site: admin, text}, the bearer token, an Idempotency-Key of 8-255 visible ASCII", p.length === 1 && p[0].url === "http://localhost:8787/v1/sites/7/design-requests"
     && JSON.stringify(p[0].body) === JSON.stringify({ site: "admin", text: "把訂單頁的按鈕改大一點" }) && p[0].headers.Authorization === "Bearer secret-access-token-123" && /^[\x21-\x7e]{8,255}$/.test(p[0].headers["Idempotency-Key"]), JSON.stringify(p[0].headers));
   ok("submit: resolves to {requestId, flags} only", r.requestId === RID && r.flags.join() === "email,phone" && Object.keys(r).sort().join() === "flags,requestId");
   ok("no cookie, no credentials mode, no shop id or token in the body", !p[0].init.credentials && !JSON.stringify(p[0].body).includes("secret"));

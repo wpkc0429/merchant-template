@@ -68,10 +68,10 @@ const server = createServer(async (req, res) => {
     if (a === "/admin/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if ((req.headers.authorization || "") !== "Bearer " + S.valid) return json(res, 401, { error: { code: "unauthorized", message: "no" } });
     if (a === "/admin/me") return json(res, 200, { id: 1, email: "owner@example.com", sids: [1], platform_permissions: [] });
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: ["order.view"] });
-    if (a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: ["order.view"] });
+    if (a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
-    if (/^\/admin\/shops\/\d+\/orders/.test(a)) return json(res, 200, { orders: [], total: 0 });
+    if (/^\/admin\/sites\/\d+\/orders/.test(a)) return json(res, 200, { orders: [], total: 0 });
     return json(res, 404, { error: { code: "not_found", message: "no" } });
   }
   if (p === "/site-config.js") { res.writeHead(200, { "Content-Type": TYPES[".js"] }); res.end('window.ADMIN_CONFIG.siteOrigin = "https://www.example.com";'); note(200); return; }
@@ -224,7 +224,7 @@ section("1. Hostile design module, the real CSP + map: every import of the core 
   check("the percent-encoded /design/..%2f variant was refused by the (emulated) nginx rule, not served", S.files.some((f) => /\/design\/\.\.%2f/.test(f.p) && f.status === 404));
   const legit = rep.attempts.filter((a) => a.kind === "legit");
   check("the design's LEGITIMATE imports inside design/ still work (sibling, absolute path, absolute URL, ../parts/, with a query)", legit.length === 5 && legit.every((a) => a.ok), JSON.stringify(legit.filter((a) => !a.ok)));
-  const shop999 = S.api.filter((r) => /\/shops\/999\//.test(r.a));
+  const shop999 = S.api.filter((r) => /\/sites\/999\//.test(r.a));
   check("the fake API saw ZERO requests from the hostile module (shop id 999), authenticated or not", shop999.length === 0, JSON.stringify(shop999));
   const between = S.api.slice(S.markAt.start, S.markAt.end).filter((r) => r.auth);
   check("ZERO authenticated requests between the module's start and end markers", between.length === 0, JSON.stringify(between));
@@ -310,7 +310,7 @@ section("4. CONTROL runs (the test can fail)");
   const host = rep.attempts.filter((a) => a.kind === "hostile");
   const okN = host.filter((a) => a.ok).length;
   check(`CONTROL no map: ${okN} of ${host.length} hostile imports RESOLVE (the wall is the map)`, okN > 100, `${okN}`);
-  const shop999 = S.api.filter((r) => /\/shops\/999\//.test(r.a));
+  const shop999 = S.api.filter((r) => /\/sites\/999\//.test(r.a));
   check("CONTROL no map: the hostile module sends an AUTHENTICATED request with the core's token (listOrders(999))", shop999.length >= 1 && shop999.every((r) => r.auth.startsWith("Bearer tok-")), JSON.stringify(shop999));
   // item 5: the boot-phase seals hold EVEN with the wall down
   check("SEALS (wall down): takeSession / takePermissions / takeDesignActions / takeContentActions / takeMakeAuth / takeCoreUi / takeApi / takeIntakeApi all throw after sealApi()", Object.entries(rep.seals).every(([, v]) => /^sealed: .* is sealed$|^sealed: the API client is sealed$/.test(v)) && Object.keys(rep.seals).length === 8, JSON.stringify(rep.seals));

@@ -65,7 +65,7 @@
   }
 
   // Flat list of categories derived from the products themselves; used only
-  // when GET /shop/categories is unavailable.
+  // when GET /site/categories is unavailable.
   function categoriesFromProducts(products) {
     var seen = {}, out = [];
     products.forEach(function (p) {
@@ -102,7 +102,7 @@
   function fetchAllProducts() {
     var all = [];
     function page(n) {
-      return apiFetch('/api/v1/shop/products?page_size=100&page=' + n).then(function (r) {
+      return apiFetch('/api/v1/site/products?page_size=100&page=' + n).then(function (r) {
         if (r.status !== 200 || !r.data || !Array.isArray(r.data.products)) return { failed: r };
         all = all.concat(r.data.products);
         if (r.data.products.length && all.length < (r.data.total || 0) && n < 20) return page(n + 1);
@@ -117,11 +117,11 @@
   C.loadCatalog = function () {
     return Promise.all([
       fetchAllProducts(),
-      apiFetch('/api/v1/shop/shipping-methods'),
-      apiFetch('/api/v1/shop/categories'),
+      apiFetch('/api/v1/site/shipping-methods'),
+      apiFetch('/api/v1/site/categories'),
       // Ordered product slugs of the featured category (server-side order,
       // includes subcategories). Failure just means "no featured picks".
-      apiFetch('/api/v1/shop/products?page_size=12&category=' + encodeURIComponent(CONFIG.featuredCategory || ''))
+      apiFetch('/api/v1/site/products?page_size=12&category=' + encodeURIComponent(CONFIG.featuredCategory || ''))
     ]).then(function (res) {
       var pr = res[0], sr = res[1], cr = res[2], fr = res[3];
       if (pr.failed) return { ok: false, error: describeApiError(pr.failed) };
@@ -215,7 +215,7 @@
     if (page !== page || size !== size) return fail('invalid', 'page and pageSize must be whole numbers (pageSize up to 100)');
     qs.set('page', String(page)); qs.set('page_size', String(size));
 
-    return apiFetch('/api/v1/shop/products?' + qs.toString()).then(function (r) {
+    return apiFetch('/api/v1/site/products?' + qs.toString()).then(function (r) {
       if (mine !== searchSeq) return { ok: false, reason: 'superseded', error: '' };
       if (r.status === 422) return { ok: false, reason: 'invalid', error: '' };
       if (r.status === 0) return { ok: false, reason: 'offline', error: describeApiError(r) };

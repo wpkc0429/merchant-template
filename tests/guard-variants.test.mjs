@@ -85,7 +85,7 @@ test('check-layers: index.html must load commerce/variants.js before checkout.js
 test('check-layers: the design layer still cannot reach storage or the network to build its own cart or variants', () => {
   const d = fresh().dir;
   const orig = read(d, 'public/app.js');
-  for (const bad of ["localStorage.setItem('shopcommerce:cart:x', '[]');", "var k = 'shopcommerce:cart:abc';", "fetch('/api/v1/shop/products');"]) {
+  for (const bad of ["localStorage.setItem('shopcommerce:cart:x', '[]');", "var k = 'shopcommerce:cart:abc';", "fetch('/api/v1/site/products');"]) {
     write(d, 'public/app.js', orig); withApp(d, bad);
     assert.equal(layers(d).status, 1, bad);
   }

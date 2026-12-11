@@ -28,9 +28,9 @@ const skip = sh.error ? 'no sh on this machine' : false;
 describe('the same-origin AI edit proxy (nginx.conf.template, deploy/)', () => {
   const conf = strip(render());
   const b = location(conf, '^~ /ai-edit/');
-  test('ONE method and ONE path: POST /ai-edit/v1/shops/<number>/design-requests, anything else is refused here', () => {
+  test('ONE method and ONE path: POST /ai-edit/v1/sites/<number>/design-requests, anything else is refused here', () => {
     assert.match(b, /limit_except POST \{\s*deny all;\s*\}/);
-    assert.match(b, /if \(\$uri !~ "\^\/ai-edit\/v1\/shops\/\[0-9\]\+\/design-requests\$"\) \{ return 404; \}/);
+    assert.match(b, /if \(\$uri !~ "\^\/ai-edit\/v1\/sites\/\[0-9\]\+\/design-requests\$"\) \{ return 404; \}/);
     assert.match(b, /client_max_body_size 40k;/);
   });
   test('the bearer token and the Idempotency-Key go through; cookies and the Cloudflare Access identity do not', () => {
@@ -210,7 +210,7 @@ describe('D36 and the surface', () => {
   });
   test('the real-browser suite covers the intake, the confirm dialog and the polling (design-history.mjs, run by CI)', () => {
     const e = f('admin/e2e/design-history.mjs');
-    for (const n of ['/ai-edit/v1/shops/1/design-requests', 'compose-submit', 'dh-esc-confirm', '.dlg-ec', 'If-None-Match'.toLowerCase(), 'notModified', 'platform_busy', 'daily_cap_reached']) assert.ok(e.includes(n), n);
+    for (const n of ['/ai-edit/v1/sites/1/design-requests', 'compose-submit', 'dh-esc-confirm', '.dlg-ec', 'If-None-Match'.toLowerCase(), 'notModified', 'platform_busy', 'daily_cap_reached']) assert.ok(e.includes(n), n);
     assert.ok(existsSync(path.join(TEMPLATE, 'admin/scripts/test-design-ai-edit.mjs')));
     assert.ok(f('admin/scripts/test-guard.mjs').includes('test-design-ai-edit.mjs'));
   });

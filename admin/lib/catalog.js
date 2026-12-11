@@ -17,7 +17,7 @@ export const NEW_ARRIVALS_SLUG = "new-arrivals";
 /** Name given to the category the core creates on request (data, not UI wording; the slug is what matters). */
 export const NEW_ARRIVALS_NAME = "本季新品";
 
-const base = (shopID) => `/admin/shops/${shopID}`;
+const base = (shopID) => `/admin/sites/${shopID}`;
 
 export class StaleProductError extends Error {
   constructor() { super("stale product"); this.name = "StaleProductError"; }

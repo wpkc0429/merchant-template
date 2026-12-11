@@ -118,9 +118,9 @@ const server = createServer(async (req, res) => {
     const a = p.slice("/api/v1".length), m = req.method;
     if (m === "POST" && a === "/admin/auth/refresh") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2), ...(S.preview ? { scope: "preview_ro" } : {}) });
     if (a === "/admin/me") return json(res, 200, { id: S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3, email: `${S.role}@example.com`, sids: [1], platform_permissions: [] });
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
-    if (a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
-    const mm = /^\/admin\/shops\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: PERMS[S.role] });
+    if (a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
+    const mm = /^\/admin\/sites\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
     if (mm) {
       const id = mm[1], sub = mm[2] || "";
       if (m === "GET" && !sub) { S.detailCalls++; return json(res, 200, id === RID ? requestJson() : id === RID2 ? { ...requestJson(), id, status: "previewing" } : { ...requestJson(), id, status: "published", published_tag: "design-2026-10-01" }, { ETag: `"${S.rev}"` }); }

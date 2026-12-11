@@ -19,7 +19,7 @@
 - 商品：列表（搜尋含**英文副標**〔API 的 `q` 不搜副標，前端另行比對〕、上架／有庫存篩選、縮圖、價格區間）、新增／編輯（S/M/L 規格〔範本假設，見 `../docs/TEMPLATE-NOTES.md`〕、分類、「本季新品」開關）、刪除（有確認）、照片（HEIC 轉檔、排序等）；狀態字樣為「上架中／已下架」
 - 分類管理、運送方式
 
-使用者：店主（全部功能）與店員（訂單、今日配送）。介面依 `GET /admin/shops/{id}/me` 的權限節點隱藏功能，**但從不依賴隱藏**：授權一律由 API 的 RBAC 決定。
+使用者：店主（全部功能）與店員（訂單、今日配送）。介面依 `GET /admin/sites/{id}/me` 的權限節點隱藏功能，**但從不依賴隱藏**：授權一律由 API 的 RBAC 決定。
 
 ## 檔案結構與分層規則：鎖定的核心 + 可改的設計層
 
@@ -118,7 +118,7 @@ echo 'window.ADMIN_CONFIG.apiBase = location.origin;' > config.local.js
 
 收尾：停掉程序、`DROP DATABASE merchant_template_dev`、`FLUSHDB`（DB 1）、只清空 MinIO 測試用桶。**不要** `docker compose down -v`。
 
-內容畫面（`e2e/content.mjs`，由 `run.mjs` 在設計層之前執行，也可單獨跑 `node e2e/content.mjs`；需要 `config.local.js` 的 `siteOrigin`，`serve.mjs` 會把 `../public/content.schema.json` 以同源的 `/content.schema.json` 提供）：用確認對話框註冊範本的內容 schema（先 dry run、取消不註冊、固定警告）、編輯與前端驗證、儲存（以伺服器回應重建表單）、發佈（公開 `/shop/content` 立即回新內容）、清單項目新增／排序／刪除、兩個分頁同時儲存的 412 提示與重新載入、版本歷史與還原（只放回草稿、公開內容不變）、預覽分頁、editor（可編輯、無發佈／刪除／schema）與 staff（無入口、進不去）的權限，以及 390／1280 的版面與溢出檢查。
+內容畫面（`e2e/content.mjs`，由 `run.mjs` 在設計層之前執行，也可單獨跑 `node e2e/content.mjs`；需要 `config.local.js` 的 `siteOrigin`，`serve.mjs` 會把 `../public/content.schema.json` 以同源的 `/content.schema.json` 提供）：用確認對話框註冊範本的內容 schema（先 dry run、取消不註冊、固定警告）、編輯與前端驗證、儲存（以伺服器回應重建表單）、發佈（公開 `/site/content` 立即回新內容）、清單項目新增／排序／刪除、兩個分頁同時儲存的 412 提示與重新載入、版本歷史與還原（只放回草稿、公開內容不變）、預覽分頁、editor（可編輯、無發佈／刪除／schema）與 staff（無入口、進不去）的權限，以及 390／1280 的版面與溢出檢查。
 
 首頁統計卡片的順序（D24）：`node e2e/home-order.mjs`（需要拋棄式堆疊）把首頁四張卡片的請求依 24 種完成順序延遲，確認卡片永遠是 今日配送、未出貨、低庫存、商品數。`run.mjs` 的「依訂單編號搜尋」會逐頁找（新資料庫的小編號也出現在其他訂單的電話裡，該訂單可能在第 2 頁）；主控台的 canary 404 改依主框架的導覽請求計數，不再依 `load` 事件（D24）。
 
@@ -160,9 +160,9 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 
 1. tunnel ingress：該網域兩條規則，`path: ^/api/v1/admin` → API，其餘 → 靜態檔；path 規則排在同 hostname 的萬用規則之前（範例見 `deploy/cloudflared-ingress.example.yml` 與平台 `docs/deploy/cloudflared-admin.example.yml`）。公開 API 網域的 `^/api/v1/admin → 404` 不動。
 2. Cloudflare Access：把這個網域加進商家 admin 的 Access 應用（One-time PIN），並確認 API 的 `CF_ACCESS_*` 已設定。
-3. **登記 admin origin**（平台管理員、`shop.manage_client_origins`）：
+3. **登記 admin origin**（平台管理員、`site.manage_client_origins`）：
    ```
-   POST /api/v1/admin/shops/{shopID}/allowed-origins
+   POST /api/v1/admin/sites/{shopID}/allowed-origins
    { "origin": "https://admin.<shop-domain>", "purpose": "admin" }
    ```
    （或在平台後台「前端接入」頁選「後台」。）登記後，登入前的 `GET /admin/branding` 才認得這個網域、邀請與設定密碼連結才會指向這裡、並啟用主機綁定。
@@ -171,10 +171,10 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 
 ### AI 改版的同源代理 `/ai-edit/`（v0.12.0，決策 D36）
 
-店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/shops/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
+店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/sites/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
 
 - **環境變數 `ADMIN_AI_EDIT_ORIGIN`（選填）**：orchestrator 的 origin，例如 `http://ai-edit:8787`（**只接受 `http://主機[:埠]`**：這是內部連線，location 沒有 TLS 名稱與驗證設定，所以 https 在啟動時直接拒絕；無路徑、無引號或分號；`deploy/require-origins.sh` 會檢查）。沒有開通 AI 改版的商家不用設：未設時指向一個永遠解析不到的名稱，送出頁會顯示「AI 改版服務目前無法使用」，不會有任何資料離開容器。`ADMIN_RESOLVER` 同 `/content.schema.json`（變數 `proxy_pass` + `resolver`，主機名稱在每次請求時才解析，後台不會因為它解析不到而起不來）。
-- **只轉一條路徑、一種方法**：`POST /ai-edit/v1/shops/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
+- **只轉一條路徑、一種方法**：`POST /ai-edit/v1/sites/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
 - **用戶端位址**：`X-Forwarded-For` 與 `X-Real-IP` 一律**覆寫**成 nginx 看到的 `$remote_addr`（絕不用 `$proxy_add_x_forwarded_for`），用戶端自帶的同名標頭無法偽造；orchestrator 只有在 `AIEDIT_TRUST_PROXY=true` 且連線來自這個 proxy 時才信任 `X-Real-IP`。自訂 nginx 要保留這兩行。
 - **轉發什麼**：`Authorization`（店主自己的後台 token；orchestrator 拿它向平台確認這個人是店主）與 `Idempotency-Key`。**不**轉發 `Cookie`、Cloudflare Access 的身分標頭；orchestrator 回的 `Set-Cookie`、`Content-Security-Policy` 等不會到瀏覽器。
 - **tunnel**：`/ai-edit/` 不需要新的 ingress 規則（它和靜態檔同一個 hostname，進到這個 nginx 後才轉出去）。orchestrator 本身**不可**直接對外。

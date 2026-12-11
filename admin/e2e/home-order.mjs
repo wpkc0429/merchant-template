@@ -21,7 +21,7 @@ for (const order of permutations(["today", "unshipped", "lowstock", "products"])
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
   let n = 0;
-  await page.route("**/api/v1/admin/shops/*/**", async (route) => {
+  await page.route("**/api/v1/admin/sites/*/**", async (route) => {
     const hit = route.request().method() === "GET" ? which(route.request().url()) : null;
     const rank = hit ? order.indexOf(hit) : -1;
     if (rank > 0) { n++; await new Promise((r) => setTimeout(r, 400 * rank)); }

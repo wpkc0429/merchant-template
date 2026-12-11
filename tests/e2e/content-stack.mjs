@@ -5,7 +5,7 @@
 //   E2E_OUT=<screenshot dir> node tests/e2e/content-stack.mjs
 //
 // Expected values are read from the platform's own public API at the start, so the test follows whatever content is published.
-// Covers: platform content on first paint without a flash of the defaults, fallback to content.js when /shop/content is unavailable
+// Covers: platform content on first paint without a flash of the defaults, fallback to content.js when /site/content is unavailable
 // (route abort / 503 / 429, the API is not touched), If-None-Match -> real 304 and the real ETag exposure through CORS, preview with a
 // real token (draft + banner, token out of the URL, never in a request URL, nothing in storage), screenshots at 390 and 1280.
 // Writes ONLY a draft edit of the `home` document (and puts the previous draft back); it never publishes, registers or changes the schema.
@@ -28,7 +28,7 @@ const check = (name, cond, extra = '') => { if (cond) console.log(`  ok  ${name}
 const section = (t) => console.log(`\n${t}`);
 
 /* ---- what the platform publishes (the expectations) ---- */
-const pub = await (await fetch(`${API}/api/v1/shop/content?include=content`, { headers: { 'X-Publishable-Key': KEY } })).json();
+const pub = await (await fetch(`${API}/api/v1/site/content?include=content`, { headers: { 'X-Publishable-Key': KEY } })).json();
 const doc = (k) => (pub.documents.find((d) => d.key === k) || {}).content;
 const G = doc('global'), H = doc('home'), ST = doc('story'), F = doc('faq');
 if (!G || !H || !ST || !F) { console.error('the stack has no published global/home/story/faq documents'); process.exit(2); }
@@ -42,17 +42,17 @@ const adm = async (m, p, tok, body, headers = {}) => {
 };
 const login = await adm('POST', '/auth/login', null, { email: 'demo-owner@example.com', password: process.env.E2E_OWNER_PASSWORD || 'demo-owner-change-me' });
 const tok = login.json.access_token;
-let before = await adm('GET', '/shops/1/content/documents/home', tok);
+let before = await adm('GET', '/sites/1/content/documents/home', tok);
 if (/^草稿標題 /.test(before.json.draft.hero.title) && before.json.published) {   // a draft left by an aborted run: put the published copy back first
-  const fix = await adm('PUT', '/shops/1/content/documents/home', tok, { title: before.json.title, content: before.json.published }, { 'If-Match': before.etag });
+  const fix = await adm('PUT', '/sites/1/content/documents/home', tok, { title: before.json.title, content: before.json.published }, { 'If-Match': before.etag });
   if (fix.status !== 200) { console.error('could not clean the leftover draft', fix.status); process.exit(2); }
-  before = await adm('GET', '/shops/1/content/documents/home', tok);
+  before = await adm('GET', '/sites/1/content/documents/home', tok);
 }
 const DRAFT_TITLE = `草稿標題 ${Date.now()}`;
 const draftBody = (hero) => ({ title: before.json.title, content: { ...before.json.draft, hero: { ...before.json.draft.hero, ...hero } } });
-let saved = await adm('PUT', '/shops/1/content/documents/home', tok, draftBody({ title: DRAFT_TITLE }), { 'If-Match': before.etag });
+let saved = await adm('PUT', '/sites/1/content/documents/home', tok, draftBody({ title: DRAFT_TITLE }), { 'If-Match': before.etag });
 if (saved.status !== 200) { console.error('could not save the draft', saved.status, JSON.stringify(saved.json).slice(0, 200)); process.exit(2); }
-const pt = (await adm('POST', '/shops/1/content/documents/home/preview-token', tok, { scope: 'shop' })).json.preview_token;
+const pt = (await adm('POST', '/sites/1/content/documents/home/preview-token', tok, { scope: 'site' })).json.preview_token;
 if (!pt) { console.error('no preview token'); process.exit(2); }
 
 const browser = await chromium.launch();
@@ -62,8 +62,8 @@ async function open(width = 1280, height = 900) {
   page.errors = []; page.reqs = []; page.resps = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) page.errors.push(m.text()); });
-  page.on('request', (r) => { if (/\/shop\/content/.test(r.url())) page.reqs.push({ url: r.url(), headers: r.headers() }); });
-  page.on('response', (r) => { if (/\/shop\/content/.test(r.url())) page.resps.push({ url: r.url(), status: r.status() }); });
+  page.on('request', (r) => { if (/\/site\/content/.test(r.url())) page.reqs.push({ url: r.url(), headers: r.headers() }); });
+  page.on('response', (r) => { if (/\/site\/content/.test(r.url())) page.resps.push({ url: r.url(), status: r.status() }); });
   await page.addInitScript(() => {
     window.__brands = [];
     new MutationObserver(() => { const b = document.querySelector('a.brand, .app-header__brand'); if (b && b.textContent && window.__brands[window.__brands.length - 1] !== b.textContent) window.__brands.push(b.textContent); }).observe(document, { childList: true, subtree: true, characterData: true });
@@ -103,15 +103,15 @@ try {
   check('the reload sent If-None-Match with the ETag of the first answer', inm.length >= 1 && /^"[0-9a-f]+"$/.test(inm[0].headers['if-none-match']), JSON.stringify(page.reqs.map((r) => r.headers['if-none-match'])));
   check('the platform answered 304', page.resps.some((r) => r.status === 304), JSON.stringify(page.resps));
   check('the brand is already the published one right after the reload (session cache)', (await brand(page)) === G.brand.name);
-  const exposed = await page.evaluate(async ([api, key]) => { const r = await fetch(api + '/api/v1/shop/content?include=content', { headers: { 'X-Publishable-Key': key } }); return { status: r.status, etag: r.headers.get('etag') }; }, [API, KEY]);
+  const exposed = await page.evaluate(async ([api, key]) => { const r = await fetch(api + '/api/v1/site/content?include=content', { headers: { 'X-Publishable-Key': key } }); return { status: r.status, etag: r.headers.get('etag') }; }, [API, KEY]);
   check('CORS exposes ETag to the storefront origin', exposed.status === 200 && /^"[0-9a-f]+"$/.test(exposed.etag || ''), JSON.stringify(exposed));
   check('no page errors', page.errors.length === 0, page.errors.join(' | '));
   await ctx.close();
 
-  section('3. /shop/content unavailable: the content.js defaults, the page keeps working');
+  section('3. /site/content unavailable: the content.js defaults, the page keeps working');
   for (const mode of ['abort', '503', '429']) {
     ({ ctx, page } = await open(390, 800));
-    await page.route('**/api/v1/shop/content**', (route) => (mode === 'abort' ? route.abort() : route.fulfill({ status: Number(mode), contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"x"}' })));
+    await page.route('**/api/v1/site/content**', (route) => (mode === 'abort' ? route.abort() : route.fulfill({ status: Number(mode), contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"x"}' })));
     await page.goto(SITE + '/'); await page.waitForSelector(BRAND); await page.waitForTimeout(900);
     check(`${mode}: default brand from content.js`, (await brand(page)) === '你的商店', await brand(page));
     check(`${mode}: the catalogue still renders (products listed)`, (await page.locator('a[href^="#/product/"]').count()) > 0);
@@ -161,10 +161,10 @@ try {
 } finally {
   await browser.close();
   // put the previous DRAFT back (the published content was never touched)
-  const now = await adm('GET', '/shops/1/content/documents/home', tok);
-  const back = await adm('PUT', '/shops/1/content/documents/home', tok, { title: before.json.title, content: before.json.draft }, { 'If-Match': now.etag });
+  const now = await adm('GET', '/sites/1/content/documents/home', tok);
+  const back = await adm('PUT', '/sites/1/content/documents/home', tok, { title: before.json.title, content: before.json.draft }, { 'If-Match': now.etag });
   check('the previous home draft is restored', back.status === 200 && JSON.stringify(back.json.draft.hero) === JSON.stringify(before.json.draft.hero), String(back.status));
-  const after = await (await fetch(`${API}/api/v1/shop/content?include=content`, { headers: { 'X-Publishable-Key': KEY } })).json();
+  const after = await (await fetch(`${API}/api/v1/site/content?include=content`, { headers: { 'X-Publishable-Key': KEY } })).json();
   check('published content is unchanged', JSON.stringify(after.documents.map((d) => [d.key, d.content])) === JSON.stringify(pub.documents.map((d) => [d.key, d.content])));
 }
 console.log(failures ? `\n${failures} FAILED` : '\nall content-stack checks passed');

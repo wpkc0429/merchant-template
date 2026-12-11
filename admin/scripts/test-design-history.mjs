@@ -136,7 +136,7 @@ for (const bad of [{ page: 0 }, { page: 1.5 }, { page: "1" }, { pageSize: 0 }, {
 reset(); on("/design/requests?", { body: { requests: [summary(), summary({ id: "not-a-uuid" })], page: 2, page_size: 10, total: 31 } });
 const page = await data.listDesignRequests({ site: "admin", status: "published", kind: "revert", page: 2, pageSize: 10, shopId: 99, evil: "1" });
 const u = new URL(calls[0].url);
-ok("list: right route, shop bound by the core, only known filters sent", u.pathname.endsWith("/api/v1/admin/shops/7/design/requests") && u.searchParams.get("site") === "admin" && u.searchParams.get("status") === "published" && u.searchParams.get("kind") === "revert" && u.searchParams.get("page") === "2" && u.searchParams.get("page_size") === "10" && ![...u.searchParams.keys()].some((k) => /shop|evil/.test(k)));
+ok("list: right route, shop bound by the core, only known filters sent", u.pathname.endsWith("/api/v1/admin/sites/7/design/requests") && u.searchParams.get("site") === "admin" && u.searchParams.get("status") === "published" && u.searchParams.get("kind") === "revert" && u.searchParams.get("page") === "2" && u.searchParams.get("page_size") === "10" && ![...u.searchParams.keys()].some((k) => /shop|evil/.test(k)));
 ok("list: page fields camelCase, a row without a valid id dropped", page.page === 2 && page.pageSize === 10 && page.total === 31 && page.requests.length === 1);
 const row = page.requests[0];
 ok("list: normalized row (names, excerpt, flags filtered, is_current, no prompt text)", row.promptExcerpt === "make the banner pink" && row.proposedByName === "Team member" && row.isCurrent === false && row.promptFlags.join() === "email" && row.site === "admin" && !("promptText" in row));
@@ -150,7 +150,7 @@ reset();
 on(`/design/requests/${RID}`, { body: detail(), headers: { ETag: '"5"' } });
 on(`/design/requests/${RID}/events`, { body: { events: [ev(), ev({ seq: 2, kind: "x", actor_type: "bogus", actor_name: null })], page: 1, page_size: 100, total: 2 } });
 const d = await data.getDesignRequest(RID);
-ok("detail: two GETs (request, events up to 100), shop bound by the core", calls.length === 2 && calls.every((c) => c.method === "GET" && c.url.includes("/admin/shops/7/design/requests/")) && calls.some((c) => c.url.includes("page_size=100")));
+ok("detail: two GETs (request, events up to 100), shop bound by the core", calls.length === 2 && calls.every((c) => c.method === "GET" && c.url.includes("/admin/sites/7/design/requests/")) && calls.some((c) => c.url.includes("page_size=100")));
 ok("detail: claimed and recorded fields normalized", d.promptText === "<b>make</b> the banner pink" && d.diff.filesChanged === 2 && d.diff.files.length === 1 && d.diff.files[0].path === "admin/design/theme.css" && d.guard.passed === true && d.guard.ruleIds.join() === "css/x" && d.previewOrigin === "https://p-1.preview.example" && d.previewReadOnly === true);
 ok("detail: events normalized, unknown actor type becomes system, detail and hash dropped", d.events.length === 2 && d.events[1].actorType === "system" && d.events[0].actorName === "Team member" && !("detail" in d.events[0]) && !("hash" in d.events[0]) && !("actorUserId" in d.events[0]));
 const dd = JSON.stringify(d);
@@ -246,7 +246,7 @@ reset(); on("/design/state", { body: { sites: [
 ], pending_approval_count: 3 } });
 const st = await data.getDesignState();
 ok("state: both sites, current {requestId, tag, coreVersion}, untracked, pending, total", st.sites.length === 2 && st.sites[0].current.requestId === RID && st.sites[0].current.tag === "design-2026-11-25-1" && st.sites[0].current.coreVersion === "0.4.2" && st.sites[0].untracked === 2 && st.pendingApproval === 3 && st.sites[1].current.requestId === null);
-ok("state: no sha, no raw keys", !/junk|last_seen|current_sha|lastSeen/.test(JSON.stringify(st)) && calls.length === 1 && calls[0].url.endsWith("/admin/shops/7/design/state"));
+ok("state: no sha, no raw keys", !/junk|last_seen|current_sha|lastSeen/.test(JSON.stringify(st)) && calls.length === 1 && calls[0].url.endsWith("/admin/sites/7/design/state"));
 const one = await data.getDesignState({ site: "admin" });
 ok("state: site filter narrows to one site", one.sites.length === 1 && one.sites[0].site === "admin" && one.pendingApproval === 2);
 
@@ -286,7 +286,7 @@ if (PREVIEW) {
   reset(); on(`/requests/${RID}`, { body: detail() }); on("/events", { body: { events: [] } });
   ok("preview host: getDesignRequest still works", (await data.getDesignRequest(RID)).id === RID);
   const { api } = net;
-  for (const m of ["POST", "PUT", "PATCH", "DELETE"]) { reset(); const e = await rejects(() => api(m, `/admin/shops/7/design/requests/${RID}/approve`, {})); ok(`preview host: ${m} to a design route still refused`, e && e.status === 403 && e.code === "read_only" && calls.length === 0); }
+  for (const m of ["POST", "PUT", "PATCH", "DELETE"]) { reset(); const e = await rejects(() => api(m, `/admin/sites/7/design/requests/${RID}/approve`, {})); ok(`preview host: ${m} to a design route still refused`, e && e.status === 403 && e.code === "read_only" && calls.length === 0); }
   for (const n of Object.keys(actions)) { reset(); const e = await rejects(() => actions[n]({}, {}, {})); ok(`preview host: action ${n} still read_only`, e instanceof ActionError && e.reason === "read_only" && calls.length === 0); }
 } else {
   // the default views do not pass onRevert (the version preview CTA stays hidden), and no default view exists for the new routes yet

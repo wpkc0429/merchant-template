@@ -52,7 +52,7 @@ go build -o "$RUN/api-e2e.exe" ./cmd/server
 "$RUN/api-e2e.exe" >"$RUN/api.log" 2>&1 &
 echo $! >"$RUN/api.pid"
 for i in $(seq 1 60); do
-  if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/v1/shop/categories"; then echo "API up on 127.0.0.1:$PORT"; exit 0; fi
+  if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/v1/site/categories"; then echo "API up on 127.0.0.1:$PORT"; exit 0; fi
   sleep 1
 done
 echo "API did not come up, see $RUN/api.log" >&2

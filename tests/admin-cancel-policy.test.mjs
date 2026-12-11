@@ -36,7 +36,7 @@ test('the policy card is wired in the core: lib (enum, sealed capability), contr
   assert.match(lib, /api\("PUT", base\(shopID\), \{ customer_cancel_policy: policy \}\)/);
   assert.doesNotMatch(lib, /export (async )?function saveCancelPolicy|export const saveCancelPolicy/);
   const core = f('admin/core/settings.js');
-  assert.match(core, /saveCancelPolicy: async \(mode\) => \{\n\s+need\("shop\.update"\); mustWrite\(\);/);
+  assert.match(core, /saveCancelPolicy: async \(mode\) => \{\n\s+need\("site\.update"\); mustWrite\(\);/);
   assert.doesNotMatch(core.slice(core.indexOf('saveCancelPolicy: async'), core.indexOf('// ── /settings/payments')), /ask\(/);
   const ui = f('admin/ui/settings.js');
   assert.match(ui, /await busy\(save, async \(\) => \{\n\s+try \{\n\s+const r = await ctl\.saveCancelPolicy/);

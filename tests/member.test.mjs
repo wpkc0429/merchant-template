@@ -32,7 +32,7 @@ function platform(opts = {}) {
     return { access_token: a, refresh_token: r, token_type: 'Bearer', expires_in: fx.ttl };
   };
   fx.fetch = (url, init = {}) => {
-    const u = new URL(url), p = u.pathname.replace('/api/v1/shop', '');
+    const u = new URL(url), p = u.pathname.replace('/api/v1/site', '');
     const body = init.body ? JSON.parse(init.body) : undefined;
     const auth = (init.headers || {}).Authorization;
     fx.log.push({ method: init.method || 'GET', path: p + u.search, body, auth, key: (init.headers || {})['X-Publishable-Key'], url });
@@ -68,7 +68,7 @@ function platform(opts = {}) {
     if (p === '/guest/checkout') return Promise.resolve(json(201, { order: { id: 1, subtotal_amount: 100, shipping_fee: 0, total_amount: 100 }, order_access_token: 'oat' }));
     if (!who) return Promise.resolve(json(401, { error: { code: 'unauthorized' } }));
     if (p === '/me') return Promise.resolve(json(200, { id: 7, email: who }));
-    if (p === '/points') return Promise.resolve(json(200, { shop_id: 1, member_id: 7, points: 34, level_id: 2, level: { name: '銀卡', discount_percent: 5, min_points: 30 } }));
+    if (p === '/points') return Promise.resolve(json(200, { site_id: 1, member_id: 7, points: 34, level_id: 2, level: { name: '銀卡', discount_percent: 5, min_points: 30 } }));
     if (p.startsWith('/points/transactions')) return Promise.resolve(json(200, { transactions: [{ id: 1, points_delta: 34, kind: 0, reason: 'order', order_id: 5, created_at: 'x' }], page: 2, page_size: 5, total: 11 }));
     if (p.startsWith('/orders/5/shipments')) return Promise.resolve(json(200, { shipments: [] }));
     if (p === '/orders/5/payments') return Promise.resolve(json(201, { redirect_form: { method: 'POST', action: 'https://pay.example.test', fields: { a: '1' } } }));
@@ -514,13 +514,13 @@ test('review round 2: a private session and a remembered session in two tabs sta
   assert.ok(![...fx.refresh.values()].includes('a@example.test'), 'A\'s own refresh token was revoked');
 });
 
-test('review round 2: a failed /shop/me on refresh keeps the email; another tab signing in as someone else is picked up by the next refresh', async () => {
+test('review round 2: a failed /site/me on refresh keeps the email; another tab signing in as someone else is picked up by the next refresh', async () => {
   const fx = platform({ ttl: 1 }), local = new Store();
   fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
   const a = tab(fx, { local });
   await a.M.login({ email: 'a@example.test', password: 'password1', remember: true });
   const orig = fx.fetch;
-  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/shop/me') ? Promise.resolve(json(500, null)) : orig(u, i));
+  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/site/me') ? Promise.resolve(json(500, null)) : orig(u, i));
   await a.M.listOrders();
   assert.deepEqual(plain(a.M.status()), { signedIn: true, email: 'a@example.test' });
   fx.fetch = orig;
@@ -536,12 +536,12 @@ test('review round 2: a 401 on a fresh token fails the call but leaves storage a
   const fx = platform(), t = tab(fx);
   await t.M.login({ email: 'a@example.test', password: 'password1', remember: true });
   const orig = fx.fetch;
-  fx.fetch = (u, i) => (new URL(u).pathname.startsWith('/api/v1/shop/orders') ? Promise.resolve(json(401, null)) : orig(u, i));
+  fx.fetch = (u, i) => (new URL(u).pathname.startsWith('/api/v1/site/orders') ? Promise.resolve(json(401, null)) : orig(u, i));
   assert.equal((await t.M.listOrders()).reason, 'auth');
   assert.ok(stored(t), 'the stored token survives');
 });
 
-test('review round 3: after a user switch a failing /shop/me never leaves the old email; a tab without a session of its own cannot revoke another tab', async () => {
+test('review round 3: after a user switch a failing /site/me never leaves the old email; a tab without a session of its own cannot revoke another tab', async () => {
   const fx = platform({ ttl: 1 }), local = new Store();
   fx.accounts.set('b@example.test', { pw: 'password2', id: 8 });
   const a = tab(fx, { local });
@@ -549,7 +549,7 @@ test('review round 3: after a user switch a failing /shop/me never leaves the ol
   const b = tab(fx, { local });
   await b.M.login({ email: 'b@example.test', password: 'password2', remember: true });
   const orig = fx.fetch;
-  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/shop/me') ? Promise.resolve(json(500, null)) : orig(u, i));
+  fx.fetch = (u, i) => (new URL(u).pathname.endsWith('/site/me') ? Promise.resolve(json(500, null)) : orig(u, i));
   await a.M.listOrders();
   assert.notEqual(a.M.status().email, 'a@example.test');
   fx.fetch = orig;
