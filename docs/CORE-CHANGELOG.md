@@ -25,6 +25,15 @@ Design-layer action: none
 * Deliberately unchanged: `window.ShopCommerce`, `SHOP_CONFIG`, `ctx` names, `public-api.json` files, storage keys (renamed later with the template repo rename).
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
+
+Font packs (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): two more subset heading packs, both SIL OFL 1.1, installed but not selected (every DESIGN.md keeps `fonts.heading: "system"` until a human chooses).
+
+- `sans-tc-900`, family alias `Heading Sans Black`: Noto Sans TC (google/fonts commit 3be1884c48c3e45b52ecc725676a08f87776373e, `NotoSansTC[wght].ttf` version 2.004) instanced at wght 900, the same h2 character set as the serif packs; 376,776 bytes per copy (71.9% of the 524,288-byte guard). Renamed because the OFL header reserves the name "Source".
+- `mono-500`, family alias `Heading Mono`: JetBrains Mono 2.211 (google/fonts commit 5b2a790a0441798066e4271b1052c4aa2237eeee) instanced at wght 500, Latin and punctuation only (no hanzi; they fall back to the system font); every figure has the same width, for codes, amounts and tables; 20,736 bytes per copy.
+- `fonts/licenses/OFL-NotoSansTC.txt` and `fonts/licenses/OFL-JetBrainsMono.txt` (the upstream `OFL.txt` files, unchanged); `fonts/tools/subset-fonts.py` takes `--sans` and `--mono` (every source is now optional); the design-md tests pin the five pack ids.
+
+Design-layer action: none
+
 ## v0.14.3 (2026-12-10)
 
 Heading font packs (human-reviewed core change: `fonts/` and the two woff2 asset directories are shipped by the template). Catches up the changelog for PR #67 (which added the packs without a version) and extends the character set. No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). No behaviour change: no pack is selected (`DESIGN.md` still `fonts.heading: "system"`) and no `@font-face` is added, so a shop renders exactly as before until a human chooses a pack.

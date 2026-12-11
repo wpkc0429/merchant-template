@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Repeatable subsetting of the two curated heading font packs (human maintainer tool).
+"""Repeatable subsetting of the curated heading font packs (human maintainer tool).
 
 Usage (the sources are untrusted downloads: keep them in their own directories, run with -I):
   python -I fonts/tools/subset-fonts.py --noto <NotoSerifTC[wght].ttf> --huninn <jf-openhuninn-2.1.ttf> --out <empty dir>
+  python -I fonts/tools/subset-fonts.py --sans <NotoSansTC[wght].ttf> --mono <JetBrainsMono[wght].ttf> --out <empty dir>
+  (each source is optional; only the packs whose source is given are built)
 Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
 
 Character set: hanzi from heading-chars.txt (see build-charlist.py for how it is derived), plus ASCII, Latin-1,
@@ -52,8 +54,15 @@ def make(src, out, family, style, ps, weight=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--noto", required=True); ap.add_argument("--huninn", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--out", required=True)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500)
-    make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700)
-    make(a.huninn, os.path.join(a.out, "heading-round-400.woff2"), "Heading Round", "Regular", "HeadingRound-Regular")
+    if not (a.noto or a.huninn or a.sans or a.mono): ap.error("give at least one source font")
+    if a.noto:
+        make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500)
+        make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700)
+    if a.huninn:
+        make(a.huninn, os.path.join(a.out, "heading-round-400.woff2"), "Heading Round", "Regular", "HeadingRound-Regular")
+    if a.sans:  # heavy display sans: Noto Sans TC instanced at wght 900 (renamed: the OFL header reserves "Source")
+        make(a.sans, os.path.join(a.out, "heading-sans-900.woff2"), "Heading Sans Black", "Black", "HeadingSansBlack-Black", 900)
+    if a.mono:  # monospace figures for codes, amounts and tables: JetBrains Mono at wght 500 (Latin only; hanzi fall back)
+        make(a.mono, os.path.join(a.out, "heading-mono-500.woff2"), "Heading Mono", "Medium", "HeadingMono-Medium", 500)

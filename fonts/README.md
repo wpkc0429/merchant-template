@@ -4,7 +4,7 @@ Locked core (a human maintains it; an AI session or the AI edit service never ed
 
 `fonts/packs.json` is the ONLY list of font files a shop may use. The brand base `DESIGN.md` (`fonts.heading`) can only name an `id` from this list, or `"system"`. Body text is always the system font. Nothing here is fetched, generated or referenced from another origin: the CSP allows only the shop's own `assets/` files, and a patch cannot carry a binary file, so only a human can put a woff2 in place.
 
-The template ships three subset packs (below) but selects none: every shop uses system fonts (`fonts.heading: "system"`) until a human chooses a pack id in `DESIGN.md` and writes its `@font-face` (steps in "Adding a pack").
+The template ships five subset packs (below) but selects none: every shop uses system fonts (`fonts.heading: "system"`) until a human chooses a pack id in `DESIGN.md` and writes its `@font-face` (steps in "Adding a pack").
 
 ## Schema (`fonts/packs.json`, checked by `node scripts/check-design-md.mjs`)
 
@@ -57,10 +57,14 @@ The template ships three subset packs (below) but selects none: every shop uses 
 | `serif-tc-500` | `Heading Serif` | Noto Serif TC 2.003 (variable font instanced at wght 500) | 500 | 508,404 | `65b28595e00ab060ad5a458ffd1db89566661a0fc5f2eef473968ef10870ef1d` |
 | `serif-tc-700` | `Heading Serif Bold` | Noto Serif TC 2.003 (instanced at wght 700) | 700 | 517,920 | `df80ee7d2039c5a4be9436cfc5681b9ceef705e6ade8df5381785c421f0b8357` |
 | `round-tc` | `Heading Round` | jf open-huninn 2.1 | 400 (single weight) | 467,800 | `8972e830ba1dee4972231b7ccd8364a211128fe05192d50d8756e806a4373bbc` |
+| `sans-tc-900` | `Heading Sans Black` | Noto Sans TC 2.004 (variable font instanced at wght 900) | 900 | 376,776 | `ad06b345335f0ead980d8acf12802b7a8ef8caccf1dbeaf0124d8b6fc290f865` |
+| `mono-500` | `Heading Mono` | JetBrains Mono 2.211 (instanced at wght 500), Latin and punctuation only | 500 | 20,736 | `a8ab061e9b4c5e414c8ca534a3350ab830a2515cb14b3bc07cf8f3074f9a3988` |
 
-Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 1,494,124 = 2,988,248 bytes of fonts. Against the 524,288-byte guard the files use 97.0% (`serif-tc-500`), 98.8% (`serif-tc-700`) and 89.2% (`round-tc`): only about 6 KiB are left on the bold serif, so adding characters there means dropping others. Headings only; body text is the system font.
+Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 1,891,636 = 3,783,272 bytes of fonts. Against the 524,288-byte guard the files use 97.0% (`serif-tc-500`), 98.8% (`serif-tc-700`), 89.2% (`round-tc`), 71.9% (`sans-tc-900`) and 4.0% (`mono-500`): only about 6 KiB are left on the bold serif, so adding characters there means dropping others. Headings only; body text is the system font.
 
-Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-openhuninn-2.1.ttf` 4,911,464 bytes.
+Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-openhuninn-2.1.ttf` 4,911,464 bytes; `NotoSansTC[wght].ttf` 11,941,968 bytes; `JetBrainsMono[wght].ttf` 187,208 bytes.
+
+`mono-500` has no hanzi: it is for codes, amounts, dates and table figures (every figure has the same width). Hanzi in a heading set in `Heading Mono` fall back to the system font, so pair it with a CJK heading font or use it for Latin and figures only.
 
 ### Provenance (originals downloaded 2026-12-10, owner-approved, kept outside the repo)
 
@@ -68,11 +72,16 @@ Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-op
 - jf open-huninn: `https://github.com/justfont/open-huninn-font/releases/download/v2.1/jf-openhuninn-2.1.ttf` (release v2.1, 2024-09-19), sha256 `9d5bf4932d31fe94c18cd8cfddc98bc1b14ce10f4e354c682179db290a99c825`. Licence file `LICENSE` of the same repo (sha256 `5df6de36ba2fe26119ac161edbed97c62a9da3c1493f6930b9d9af7f5c93004b`) is committed as `fonts/licenses/OFL-jf-open-huninn.txt`.
 - Which repo is canonical for "jf open-huninn": `justfont/open-huninn-font` is the repo that publishes the font under that name (the name the owner approved); its newest release is v2.1. Fontsource and Google-style packaging use the separate, later `justfont/Huninn` repo (releases v1.001, v1.003), a rebuild named "Huninn" with its own OFL.txt. They are different sources and glyph sets; this template uses `open-huninn-font` v2.1 only.
 
+- Noto Sans TC (added 2026-12-11, owner-approved extension of the pack): `https://github.com/google/fonts/tree/main/ofl/notosanstc` (google/fonts commit 3be1884c48c3e45b52ecc725676a08f87776373e for that directory; its `upstream_info.md` records `notofonts/noto-cjk` commit 523d033d6cb47f4a80c58a35753646f5c3608a78). File `NotoSansTC[wght].ttf`, name-table version 2.004, sha256 `864727d210d54f2537bbe23b3a839436c3992af72de9322af5270897246bd44f`. Licence `OFL.txt` (sha256 `1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9`) is committed as `fonts/licenses/OFL-NotoSansTC.txt`.
+- JetBrains Mono (added 2026-12-11): `https://github.com/google/fonts/tree/main/ofl/jetbrainsmono` (google/fonts commit 5b2a790a0441798066e4271b1052c4aa2237eeee). File `JetBrainsMono[wght].ttf`, version 2.211, sha256 `48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda`. Licence `OFL.txt` (sha256 `b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d`) is committed as `fonts/licenses/OFL-JetBrainsMono.txt`.
+
 ### Licence and naming (OFL 1.1 obligations)
 
 - The fonts are not sold on their own: a pack is bundled inside a website template and only as a subset. Each pack's full OFL text is under `fonts/licenses/` and must stay with any redistribution; the copyright and licence records are kept in the woff2 name table (name ids 0, 7, 8, 9, 13, 14).
 - Noto Serif TC: copyright "(c) 2017-2024 Adobe (http://www.adobe.com/)", "Noto is a trademark of Google Inc."; the OFL header declares NO Reserved Font Name ("no RFN"). The subset is nevertheless renamed (below) to avoid any confusion with the original.
 - jf open-huninn: the licence file combines three notices. Kosugi Maru (c) 2010 MOTOYA CO.,LTD. (the Hanzi part is derived from it and the licence file says under Apache-2.0); Varela Round (c) 2011-2016 The Varela Round Project Authors with Reserved Font Names "Varela" and "Varela Round" (Latin part); jf open huninn (c) 2020-2024 redistributed by justfont Co., LTD., with Reserved Font Names "open huninn" and "huninn", under the SIL OFL. A subset is a Modified Version, so none of the reserved names may be used as a font name. The subset therefore uses the internal names `Heading Round` / `HeadingRound-Regular` (name ids 1, 3, 4, 6; ids 16, 17 and others dropped) and the file name `heading-round-400.woff2`; the original copyright/trademark/licence/designer records stay. `packs.json` records the licence id as `OFL-1.1` (the allowed ids are fixed by the guard); the shipped text file also carries the Apache-2.0 reference for the Kosugi Maru derivation, and the full Apache License 2.0 text is committed as `fonts/licenses/Apache-2.0.txt` (sha256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`, the canonical text); keep both with any redistribution. Humans: do not describe the subset as "jf open-huninn" or "huninn" in product names or CSS; the family alias is `Heading Round`.
+- Noto Sans TC: copyright "(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'", "Source is a trademark of Adobe". The subset is a Modified Version, so it may not be named "Source": it is `Heading Sans Black` / `HeadingSansBlack-Black` (file `heading-sans-900.woff2`); the copyright, trademark and licence records stay.
+- JetBrains Mono: copyright "2020 The JetBrains Mono Project Authors", "JetBrains Mono is a trademark of JetBrains s.r.o."; the OFL header declares no Reserved Font Name. The subset is still renamed `Heading Mono` / `HeadingMono-Medium` (file `heading-mono-500.woff2`) to avoid confusion with the original and its trademark.
 - Noto subset names: `Heading Serif` / `HeadingSerif-Medium` / `HeadingSerif-Bold`; the second pack uses the CSS alias `Heading Serif Bold` because each pack needs its own family alias.
 
 ### Character set (a deliberate subset, NOT the MOE 4,808)
