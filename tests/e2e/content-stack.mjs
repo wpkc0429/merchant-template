@@ -62,8 +62,8 @@ async function open(width = 1280, height = 900) {
   page.errors = []; page.reqs = []; page.resps = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) page.errors.push(m.text()); });
-  page.on('request', (r) => { if (/\/shop\/content/.test(r.url())) page.reqs.push({ url: r.url(), headers: r.headers() }); });
-  page.on('response', (r) => { if (/\/shop\/content/.test(r.url())) page.resps.push({ url: r.url(), status: r.status() }); });
+  page.on('request', (r) => { if (/\/site\/content/.test(r.url())) page.reqs.push({ url: r.url(), headers: r.headers() }); });
+  page.on('response', (r) => { if (/\/site\/content/.test(r.url())) page.resps.push({ url: r.url(), status: r.status() }); });
   await page.addInitScript(() => {
     window.__brands = [];
     new MutationObserver(() => { const b = document.querySelector('a.brand, .app-header__brand'); if (b && b.textContent && window.__brands[window.__brands.length - 1] !== b.textContent) window.__brands.push(b.textContent); }).observe(document, { childList: true, subtree: true, characterData: true });

@@ -160,7 +160,7 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 
 1. tunnel ingress：該網域兩條規則，`path: ^/api/v1/admin` → API，其餘 → 靜態檔；path 規則排在同 hostname 的萬用規則之前（範例見 `deploy/cloudflared-ingress.example.yml` 與平台 `docs/deploy/cloudflared-admin.example.yml`）。公開 API 網域的 `^/api/v1/admin → 404` 不動。
 2. Cloudflare Access：把這個網域加進商家 admin 的 Access 應用（One-time PIN），並確認 API 的 `CF_ACCESS_*` 已設定。
-3. **登記 admin origin**（平台管理員、`shop.manage_client_origins`）：
+3. **登記 admin origin**（平台管理員、`site.manage_client_origins`）：
    ```
    POST /api/v1/admin/sites/{shopID}/allowed-origins
    { "origin": "https://admin.<shop-domain>", "purpose": "admin" }

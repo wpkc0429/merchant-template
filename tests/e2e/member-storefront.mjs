@@ -60,7 +60,7 @@ const fake = http.createServer(async (req, res) => {
   if (u.pathname === '/__set') { Object.assign(S, JSON.parse(u.searchParams.get('v'))); return send(200, {}); }
   if (u.pathname === '/pay-ok') { S.pays++; res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>paid</p>'); }
   if (req.headers['x-publishable-key'] !== KEY) return send(404, { error: 'unknown_publishable_key' });
-  const p = u.pathname.replace('/api/v1/shop', '');
+  const p = u.pathname.replace('/api/v1/site', '');
   const raw = req.method === 'POST' ? await readBody(req) : '';
   const body = raw ? JSON.parse(raw) : {};
   const bearer = (req.headers.authorization || '').replace('Bearer ', '');

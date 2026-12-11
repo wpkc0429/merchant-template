@@ -21,7 +21,7 @@
      IMPORT_ADMIN_EMAIL     required  merchant admin (or platform super admin) account
      IMPORT_ADMIN_PASSWORD  required
      IMPORT_SHOP_ID         default 1
-     IMPORT_ORIGIN          optional  storefront origin to register (needs shop.manage_client_origins)
+     IMPORT_ORIGIN          optional  storefront origin to register (needs site.manage_client_origins)
    Nothing is ever deleted: products absent from the file are left alone. SKUs of an existing product
    that are absent from the file are kept as they are (the platform's product PUT replaces the SKU list
    wholesale, so existing SKUs are always re-sent).

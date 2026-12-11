@@ -173,7 +173,7 @@ test('sync-core: a renamed template is accepted only when its formerNames lists 
   assert.deepEqual(after.merchant, before.merchant);
 });
 
-test('sync-core: the same-name sync does not add formerNames and a merchant repo\'s own formerNames never widens the check', () => {
+test('sync-core: a merchant repo\'s own formerNames never widens the check, and a same-name sync keeps the template name', () => {
   const m = editedMerchant();
   const tj = JSON.parse(read(m.dir, 'template.json')); tj.formerNames = ['site-template']; write(m.dir, 'template.json', JSON.stringify(tj, null, 2) + '\n');
   git(m.dir, 'add', '-A'); git(m.dir, 'commit', '-q', '-m', 'merchant lists a former name');

@@ -40,7 +40,7 @@ async function open(width, height) {
   page.errors = []; page.responses = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/mock-payments\.test|ERR_NAME_NOT_RESOLVED/.test(m.text())) page.errors.push(m.text()); });
-  page.on('response', async (r) => { if (/\/api\/v1\/shop\//.test(r.url())) { try { page.responses.push({ url: r.url(), status: r.status(), json: await r.json().catch(() => null) }); } catch { /* */ } } });
+  page.on('response', async (r) => { if (/\/api\/v1\/site\//.test(r.url())) { try { page.responses.push({ url: r.url(), status: r.status(), json: await r.json().catch(() => null) }); } catch { /* */ } } });
   await page.route('https://mock-payments.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>mock payment page</h1>' }));
   return page;
 }

@@ -61,7 +61,7 @@ const fake = http.createServer(async (req, res) => {
     if (S.delay) await new Promise((r) => setTimeout(r, S.delay));
     if (S.mode === 'down') return send(503, { error: 'unavailable' });
     if (S.mode === 'limited') return send(429, { error: 'rate_limited' }, { 'retry-after': '1' });
-    const pm = /^\/api\/v1\/shop\/content\/([a-z0-9-]+)\/preview$/.exec(u.pathname);
+    const pm = /^\/api\/v1\/site\/content\/([a-z0-9-]+)\/preview$/.exec(u.pathname);
     if (pm) {
       if (req.headers['x-preview-token'] !== 'tok-preview-1') return send(403, { error: 'forbidden' });
       const c = draft(pm[1]);

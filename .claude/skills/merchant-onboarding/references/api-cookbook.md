@@ -25,7 +25,7 @@ curl -s "${auth[@]}" "$API/api/v1/admin/me"          # shows platform_permission
 Needs platform `site.create` + `account.manage`; `storefront_origins` also needs `site.manage_client_origins`. One transaction: shop, owner, origins (headless; the former `theme_id`, `domain` and `path_prefix` inputs were removed with the hosted storefront). Any failure rolls everything back (409 on a conflict).
 
 ```bash
-curl -s -X POST "${auth[@]}" "$API/api/v1/admin/shop-provisioning" -d '{
+curl -s -X POST "${auth[@]}" "$API/api/v1/admin/site-provisioning" -d '{
   "name": "<Shop Name>",
   "owner_email": "owner@example.com",
   "status": 1,
