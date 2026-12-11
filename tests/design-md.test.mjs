@@ -8,11 +8,15 @@ import { TEMPLATE, tmp, cleanup, node, git, read, write, makeMerchant } from './
 import { check, parseStrictJson, SYSTEM_STACK, MAX_FILE, MAX_BLOCK } from '../scripts/check-design-md.mjs';
 
 after(cleanup);
+// The DESIGN.md mutations below are written against the legacy format 1 (json block, 11 sections): tests/fixtures/design-md-v1.md.
+// The format 2 file the template ships (YAML front matter, 9 sections) is covered by tests/design-md-v2.test.mjs.
+const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
+const legacyMerchant = () => { const m = makeMerchant(); write(m.dir, 'DESIGN.md', LEGACY); git(m.dir, 'commit', '-qam', 'legacy brand base (format 1)'); return m; };
 const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 /** A scratch tree with the files the guard reads, copied from the real template. */
 function tree(mut = {}) {
   const d = tmp('mt-dmd-');
-  for (const f of FILES) write(d, f, readFileSync(path.join(TEMPLATE, f), 'utf8'));
+  for (const f of FILES) write(d, f, f === 'DESIGN.md' ? LEGACY : readFileSync(path.join(TEMPLATE, f), 'utf8'));
   for (const [f, v] of Object.entries(mut)) write(d, f, typeof v === 'function' ? v(read(d, f)) : v);
   return d;
 }
@@ -56,7 +60,7 @@ test('no DESIGN.md: nothing to check (an older repo or a shop that has not adopt
 test('the template ships a valid allow-list (five subset packs, none selected) and system-only fonts', () => {
   const m = JSON.parse(read(TEMPLATE, 'fonts/packs.json'));
   assert.deepEqual(m.packs.map((p) => p.id), ["serif-tc-500", "serif-tc-700", "round-tc", "sans-tc-900", "mono-500"]);
-  assert.deepEqual(json(TEMPLATE).fonts, { heading: 'system', body: 'system' });
+  assert.match(read(TEMPLATE, 'DESIGN.md'), /\ntypography:\n  heading: system\n  body: system\n/);
 });
 
 test('format: size limits, sections, title, json block count and placement', () => {
@@ -143,7 +147,7 @@ test('brand colours: read-only mirrors, checked against 品牌設定 values and 
   assert.deepEqual(fails(both), []);
   assert.ok(has(fails(both, { brandAccent: '#2f5d8a' }), /品牌設定 accent/));
   // --base: any change of the mirrors or of the accent tokens relative to the base is refused
-  const m = makeMerchant(); const d = m.dir;
+  const m = legacyMerchant(); const d = m.dir;
   const base = git(d, 'rev-parse', 'HEAD').out.trim();
   assert.deepEqual(check(d, { base }).fails, []);
   write(d, 'DESIGN.md', withBrand((j) => { j.palette.accent = '#aa0000'; })(read(d, 'DESIGN.md')));
@@ -246,7 +250,7 @@ test('wiring: template.json, guards.yml, check-scope runs the guard in every mod
 });
 
 test('bundle scope: tokens and DESIGN.md changing together pass, tokens alone fail, in bundle and single-site modes', () => {
-  const m = makeMerchant(); const d = m.dir;
+  const m = legacyMerchant(); const d = m.dir;
   const base = git(d, 'rev-parse', 'HEAD').out.trim();
   git(d, 'switch', '-c', 'design/bundle-b1');
   const sc = (site) => node(['scripts/check-scope.mjs', site, '--base', base], d);

@@ -13,7 +13,7 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
-## v0.15.0 (UNRELEASED: platform API wire rename shop -> site, ADR 0005)
+## v0.15.0 (UNRELEASED: platform API wire rename shop -> site, ADR 0005; DESIGN.md standard format)
 
 Wire-protocol rename only. This core talks to the platform API `/api/v1` in its new names and REQUIRES the matching platform release: an older platform API (which serves only the `shop` names) is incompatible, and the platform no longer serves the old names. Nothing is tagged or released by this entry; the version in `template.json` is unchanged until the maintainer releases.
 
@@ -33,6 +33,14 @@ Font packs (folded into this unreleased section; human-reviewed core change: `fo
 - `fonts/licenses/OFL-NotoSansTC.txt` and `fonts/licenses/OFL-JetBrainsMono.txt` (the upstream `OFL.txt` files, unchanged); `fonts/tools/subset-fonts.py` takes `--sans` and `--mono` (every source is now optional); the design-md tests pin the five pack ids.
 
 Design-layer action: none
+
+DESIGN.md standard format (folded in from the format 2 change; human-reviewed core change: two guards change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). Nothing is tagged or released by this entry.
+
+* `DESIGN.md` adopts the DESIGN.md standard (format 2): a YAML front matter with the tokens `colors` (the same 10 roles), `typography` (`heading`, `body`), `spacing` (`xs` to `xl`, px, a reference scale not compared with CSS), `radius`, `button` and the dials `dials: { variance, motion, density }` (was `knobs`), followed by nine fixed sections (Visual Theme & Atmosphere, Color Palette & Roles, Typography Rules, Component Stylings, Layout Principles, Depth & Elevation, Do's and Don'ts, Responsive Behavior, Agent Prompt Guide). The template's own `DESIGN.md` is now format 2 with the same values as before, so a new site renders exactly as before.
+* `scripts/check-design-md.mjs` accepts both formats. The legacy format 1 (a ```json block and the eleven sections) keeps passing unchanged, so an existing site that syncs this core needs no change (`sync-core` never rewrites `DESIGN.md`). The front matter is read by a strict YAML subset (block mappings, quoted strings, integers, plain words; no flow style, anchors, comments after a value or duplicate keys). With `--base`, the version may go from 1 to 2 (the format upgrade, with the brand mirrors unchanged) but never back.
+* `scripts/check-scope.mjs brand-sync` accepts the mirror edit of a format 2 file: the same-line `"#RRGGBB"` value of `  accent:` / `  brand-primary:` inside the front matter. The format is taken from the base, so a sync can never switch it.
+* Files: `DESIGN.md`, `scripts/check-design-md.mjs`, `scripts/check-scope.mjs`, `tests/design-md-v2.test.mjs` (new), `tests/fixtures/design-md-v1.md` (new: the format 1 file the existing design-md and brand-sync tests mutate), `tests/design-md.test.mjs`, `tests/design-md-effective.test.mjs`, `tests/brand-sync.test.mjs`.
+* Platform side (not in this repo): the AI edit service's brand sync must learn the format 2 front matter before it brand-syncs a site whose `DESIGN.md` is format 2; until then it refuses such a file (no write).
 
 ## v0.14.3 (2026-12-10)
 

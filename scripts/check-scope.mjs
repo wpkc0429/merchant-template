@@ -19,7 +19,8 @@
                `sharedDesignPaths` are changeable ONLY in bundle mode: storefront and admin sessions still refuse them.
    brand-sync  (v0.14.1; ONLY the platform's trusted coordinator, for its mechanical brand mirror sync commit; never a design session, never
                guards.yml) accepts exactly: DESIGN.md, public/styles.css, admin/design/tokens.css as the only changed files, and in them ONLY
-               same-line #RRGGBB value edits of DESIGN.md palette.accent / palette.brand-primary (inside the json block), the top-level storefront
+               same-line #RRGGBB value edits of DESIGN.md palette.accent / palette.brand-primary (inside the json block; in a format 2 DESIGN.md
+               colors.accent / colors.brand-primary inside the YAML front matter), the top-level storefront
                --accent and the admin --accent / --brand-primary (no added, removed or otherwise changed line, no line-ending change). It then runs
                both site guards and `check-design-md.mjs` WITHOUT --base but with --brand-accent / --brand-primary, which must be passed explicitly
                (the platform's values; never read from the patch): the DESIGN.md mirrors and the storefront --accent must equal them, and so must the
@@ -122,6 +123,8 @@ if (brandSync) {
     'public/styles.css': /^(\s*(--accent)\s*:\s*)(#[0-9a-fA-F]{6})(\s*;.*)$/,
     'admin/design/tokens.css': /^(\s*(--accent|--brand-primary)\s*:\s*)(#[0-9a-fA-F]{6})(\s*;.*)$/,
   };
+  // format 2 DESIGN.md: the two mirrors are indented "accent: "#RRGGBB"" lines of the colors mapping (check-design-md then proves the file)
+  const DESIGN_MD_YAML = /^(  (accent|brand-primary):[ ]+")(#[0-9a-fA-F]{6})("[ \t\r]*)$/;
   const fail = [];
   for (const f of changed) if (!FILES.includes(f)) fail.push(`${f}: not a brand mirror file`);
   for (const f of changed) if (FILES.includes(f) && irregularFile(f)) fail.push(`${f}: not a regular file`);
@@ -148,9 +151,14 @@ if (brandSync) {
     const a = old.split('\n'), b = now.split('\n');
     if (a.length !== b.length) return [`${f} (${label}): lines were added or removed`];
     const css = f !== 'DESIGN.md';
-    // DESIGN.md: edits only inside the (one) ```json block
-    let lo = 0, hi = a.length - 1;
-    if (!css) {
+    // DESIGN.md: edits only inside the token block: the YAML front matter (format 2, the file starts with a "---" line) or the (one) ```json
+    // block (legacy format 1). The format is taken from the BASE text, so a sync can never switch it.
+    let lo = 0, hi = a.length - 1, kre = keyRe[f];
+    if (!css && a[0].replace(/^\uFEFF/, '').trimEnd() === '---') {
+      const close = a.findIndex((l, i) => i > 0 && l.trimEnd() === '---');
+      if (close < 0) return ['DESIGN.md: the front matter at the base is not closed'];
+      lo = 1; hi = close - 1; kre = DESIGN_MD_YAML;
+    } else if (!css) {
       const open = a.findIndex((l) => l.trim() === '```json');
       const close = open < 0 ? -1 : a.findIndex((l, i) => i > open && l.trim().startsWith('```'));
       if (open < 0 || close < 0) return ['DESIGN.md: no json block at the base'];
@@ -159,11 +167,11 @@ if (brandSync) {
     const ca = css ? blankComments(old).split('\n') : a, cb = css ? blankComments(now).split('\n') : b;
     const ctxA = css ? contexts(old) : null;
     // exactly one canonical declaration per key, in both versions
-    const count = (lines, key) => lines.filter((l, i) => i >= lo && i <= hi && (l.match(keyRe[f]) || [])[2] === key).length;
+    const count = (lines, key) => lines.filter((l, i) => i >= lo && i <= hi && (l.match(kre) || [])[2] === key).length;
     const seen = new Set();
     for (let i = 0; i < a.length; i++) {
       if (a[i] === b[i]) continue;
-      const m = ca[i].match(keyRe[f]), n = cb[i].match(keyRe[f]);
+      const m = ca[i].match(kre), n = cb[i].match(kre);
       if (i < lo || i > hi || !m || !n || a[i].replace(m[3], '#') !== b[i].replace(n[3], '#') || m[1] !== n[1] || m[4] !== n[4] || m[2] !== n[2] || seen.has(m[2])
         || count(ca, m[2]) !== 1 || count(cb, m[2]) !== 1 || (css && ctxA[i] !== ':root')) { bad.push(`${f}:${i + 1} (${label}): not a same-line value edit of the single canonical brand token`); continue; }
       seen.add(m[2]);
