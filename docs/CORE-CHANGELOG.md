@@ -13,6 +13,18 @@ Format rules (the sync script parses them):
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 
+## v0.15.0 (UNRELEASED: platform API wire rename shop -> site, ADR 0005)
+
+Wire-protocol rename only. This core talks to the platform API `/api/v1` in its new names and REQUIRES the matching platform release: an older platform API (which serves only the `shop` names) is incompatible, and the platform no longer serves the old names. Nothing is tagged or released by this entry; the version in `template.json` is unchanged until the maintainer releases.
+
+Design-layer action: none
+
+* Storefront client (`public/commerce/`): `/api/v1/shop/*` is now `/api/v1/site/*` (products, categories, shipping-methods, content, guest checkout and order, member auth, me, points, orders).
+* Admin client (`admin/lib/`, `admin/core/`): `/admin/shops/{id}/*` is now `/admin/sites/{id}/*`; permission nodes `shop.view` / `shop.update` are now `site.view` / `site.update`; the invitation inspect field `shop_name` is now `site_name`; settings and ECPay responses use `site_id`; the content preview token scope `shop` is now `site` (the `ctx` option still accepts `"shop"`, so no design layer changes); the AI edit intake path is `/ai-edit/v1/sites/{id}/design-requests` (nginx proxy and its guards updated); the design-capture upload path is `/design-service/sites/{id}/...`.
+* Removed on the platform and unused here: legacy `pages`, page types, global `content_json`, `render/page`, `setup-status.home_published`. Onboarding skill text updated accordingly.
+* Deliberately unchanged: `window.ShopCommerce`, `SHOP_CONFIG`, `ctx` names, `public-api.json` files, storage keys (renamed later with the template repo rename).
+* `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
+
 ## v0.14.3 (2026-12-10)
 
 Heading font packs (human-reviewed core change: `fonts/` and the two woff2 asset directories are shipped by the template). Catches up the changelog for PR #67 (which added the packs without a version) and extends the character set. No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). No behaviour change: no pack is selected (`DESIGN.md` still `fonts.heading: "system"`) and no `@font-face` is added, so a shop renders exactly as before until a human chooses a pack.

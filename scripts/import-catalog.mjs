@@ -143,7 +143,7 @@ async function main() {
     if (!res.ok) throw new Error(`${method} ${p} -> ${res.status} ${text.slice(0, 300)}`);
     try { return text ? JSON.parse(text) : null; } catch { return null; }
   }
-  const shop = (p) => `/api/v1/admin/shops/${SHOP}${p}`;
+  const shop = (p) => `/api/v1/admin/sites/${SHOP}${p}`;
   const flatten = (nodes, out = []) => { nodes.forEach((n) => { out.push(n); flatten(n.children || [], out); }); return out; };
 
   console.log(`target: ${new URL(API).host}, shop ${SHOP}`);

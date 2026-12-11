@@ -6,7 +6,7 @@
 // editor read-only, staff (no nav item, noPermission), preview hosts (no action buttons, nothing sent), pagination, filter, site tabs, the three empty
 // states + the error state, the nav badge, plain-text rendering, 390 and 1280 screenshots, no console error, no CSP violation, no horizontal overflow.
 // v0.12.0 (D36): the fake platform also answers the owner's confirm step (POST .../confirm), conditional GETs (If-None-Match -> 304) and a FAKE AI EDIT INTAKE at
-// POST /ai-edit/v1/shops/1/design-requests (the same path the production nginx proxy serves, same origin, so the CSP connect-src stays 'self'). Covered: the submit page
+// POST /ai-edit/v1/sites/1/design-requests (the same path the production nginx proxy serves, same origin, so the CSP connect-src stays 'self'). Covered: the submit page
 // (empty, submitting, every error class, the text kept, the Idempotency-Key kept after an unknown outcome), the confirm dialog, the escalated cards, and the polling.
 // Needs Playwright via $PLAYWRIGHT_DIR (a folder with node_modules/playwright) and SKIPS cleanly (exit 0) when it is not found.
 // Screenshots go to $HISTORY_SHOTS (default admin/e2e/out/design-history).   Run: node admin/e2e/design-history.mjs
@@ -98,7 +98,7 @@ const json = (res, status, body, headers = {}) => { res.writeHead(status, { "Con
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => { b += c; }); req.on("end", () => { try { r(b ? JSON.parse(b) : {}); } catch { r({}); } }); });
 const server = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;
-  if (p === "/ai-edit/v1/shops/1/design-requests") {
+  if (p === "/ai-edit/v1/sites/1/design-requests") {
     const body = await readBody(req), key = req.headers["idempotency-key"] || "";
     S.intakeCalls.push({ method: req.method, key, auth: req.headers.authorization || "", cookie: req.headers.cookie || "", body });
     if (S.intakeDelay) await sleep(S.intakeDelay);
@@ -121,11 +121,11 @@ const server = createServer(async (req, res) => {
     if (m === "POST" && a === "/admin/auth/login") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2) });
     if (m === "POST" && a === "/admin/auth/logout") { res.writeHead(204); res.end(); return; }
     if (a === "/admin/me") return json(res, 200, { id: S.userId || (S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3), email: S.userEmail || `${S.role}@example.com`, sids: [1], platform_permissions: [] });
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: PERMS[S.role] });
     if (a === "/admin/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
-    if (a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
-    if (m === "GET" && a === "/admin/shops/1/design/requests") {
+    if (a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
+    if (m === "GET" && a === "/admin/sites/1/design/requests") {
       S.listCalls++;
       if (S.storage503) return json(res, 503, { error: { code: "design_storage_not_configured", message: "RAW" } });
       if (S.listError) return json(res, 500, { error: { code: "boom", message: "RAW" } });
@@ -135,7 +135,7 @@ const server = createServer(async (req, res) => {
       const all = S.empty ? [] : [...S.reqs.values()].filter((r) => (!site || r.site === site) && (!status || r.status === status)).sort(order);
       return json(res, 200, { requests: all.slice((page - 1) * size, page * size), page, page_size: size, total: all.length });
     }
-    if (m === "GET" && a === "/admin/shops/1/design/state") {
+    if (m === "GET" && a === "/admin/sites/1/design/state") {
       if (S.stateFail) return json(res, 500, { error: { code: "boom", message: "RAW" } });
       const pend = (site) => [...S.reqs.values()].filter((r) => r.site === site && r.status === "awaiting_approval").length;
       return json(res, 200, { sites: [
@@ -143,7 +143,7 @@ const server = createServer(async (req, res) => {
         { site: "admin", untracked_changes: 0, current_request_id: ADM1, current_tag: "design-admin-1", core_version: "0.4.2", pending_approval_count: pend("admin") },
       ], pending_approval_count: pend("storefront") + pend("admin"), ...(S.designEnabledRaw !== undefined ? { design_enabled: S.designEnabledRaw } : S.noDesignEnabledField ? {} : { design_enabled: S.designEnabled !== false }) });
     }
-    let mm = /^\/admin\/shops\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
+    let mm = /^\/admin\/sites\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
     if (mm) {
       const id = mm[1], sub = mm[2] || "", r = S.reqs.get(id);
       if (!r) return json(res, 404, { error: { code: "not_found", message: "no" } });

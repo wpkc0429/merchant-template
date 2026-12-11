@@ -108,7 +108,7 @@ const PERMS2 = {
 const asR = (who) => setPermissions(PERMS2[who]);
 const order = (o = {}) => ({ id: 41, status: 0, payment_status: 0, fulfillment_status: 0, can_cancel: true, cancel_blocked_reason: null, cancelled_by: null, cancel_reason_code: null, cancel_reason: null,
   refund_state: 0, refund_needed_at: null, refund_handled_at: null, refund_note: null, items: [], ...o });
-const OID = "/admin/shops/7/orders/41";
+const OID = "/admin/sites/7/orders/41";
 const conflict = (code) => ({ status: 409, body: { error: { code: "conflict", message: "PLATFORM TEXT", details: { code } } } });
 const { REFUND, CANCEL_REASON, canCancelOrder, listOrders, validateCancelInput, validateRefundNote, cancelBlockedReason, refundState } = await imp("lib/orders.js");
 const api = JSON.parse((await import("node:fs")).readFileSync(path.join(ROOT, "lib/public-api.json"), "utf8"));

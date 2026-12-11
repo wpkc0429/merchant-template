@@ -184,7 +184,7 @@ as("owner");
   };
   const out = await f.api.openDesignReview(RID, { headSha: SHA2, head_sha: SHA2 }, "extra");
   const p = posts();
-  ok("approve: exactly one POST, to the approve route of the bound shop", p.length === 1 && p[0].url.endsWith(`/admin/shops/7/design/requests/${RID}/approve`));
+  ok("approve: exactly one POST, to the approve route of the bound shop", p.length === 1 && p[0].url.endsWith(`/admin/sites/7/design/requests/${RID}/approve`));
   ok("approve: body is only head_sha = the candidate the review read; If-Match = its ETag", JSON.stringify(p[0].body) === JSON.stringify({ head_sha: SHA }) && p[0].headers["If-Match"] === '"5"', JSON.stringify(p[0].body) + JSON.stringify(p[0].headers));
   ok("the design layer's head_sha was never used", !calls.some((c) => JSON.stringify(c.body || "").includes(SHA2) || JSON.stringify(c.headers).includes('"9"')));
   ok("outcome approved with a plain request object (no ETag, no url)", out.outcome === "approved" && out.request.status === "approved" && !/etag|X-Amz|signed|object_key/i.test(JSON.stringify(out)));

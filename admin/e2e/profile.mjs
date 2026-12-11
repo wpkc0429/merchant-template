@@ -90,19 +90,19 @@ const server = createServer(async (req, res) => {
       S.display = v === "" ? null : v;
       return json(res, 200, { id: 1, display_name: S.display });
     }
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
-    if (a === "/admin/branding" || a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: PERMS[S.role] });
+    if (a === "/admin/branding" || a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
-    if (m === "GET" && a === "/admin/shops/1/design/requests") {
+    if (m === "GET" && a === "/admin/sites/1/design/requests") {
       const page = Number(u.searchParams.get("page") || 1), size = Number(u.searchParams.get("page_size") || 20);
       const all = [...S.reqs.values()].filter((r) => !u.searchParams.get("site") || r.site === u.searchParams.get("site"));
       return json(res, 200, { requests: all.slice((page - 1) * size, page * size), page, page_size: size, total: all.length });
     }
-    if (m === "GET" && a === "/admin/shops/1/design/state") {
+    if (m === "GET" && a === "/admin/sites/1/design/state") {
       return json(res, 200, { sites: [{ site: "storefront", untracked_changes: 0, current_request_id: CUR, current_tag: "design-2026-11-25-1", core_version: "0.4.2", pending_approval_count: 1 },
         { site: "admin", untracked_changes: 0, current_request_id: null, current_tag: null, core_version: "0.4.2", pending_approval_count: 0 }], pending_approval_count: 1, design_enabled: true });
     }
-    const mm = /^\/admin\/shops\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
+    const mm = /^\/admin\/sites\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
     if (mm && m === "GET") {
       const r = S.reqs.get(mm[1]);
       if (!r) return json(res, 404, { error: { code: "not_found", message: "no" } });

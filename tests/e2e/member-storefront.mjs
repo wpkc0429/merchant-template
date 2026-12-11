@@ -94,7 +94,7 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/guest/checkout') { S.checkouts.push(body); return send(201, { order: { id: 99, subtotal_amount: 800, shipping_fee: 100, total_amount: 900 }, order_access_token: 'tok-99' }); }
   if (!who) return send(401, { error: { code: 'unauthorized' } });
   if (p === '/me') return send(200, { id: 7, email: who });
-  if (p === '/points') return send(200, { shop_id: 1, member_id: 7, points: 34, level_id: 2, level: { id: 2, name: '銀卡', discount_percent: 10, min_points: 30 } });
+  if (p === '/points') return send(200, { site_id: 1, member_id: 7, points: 34, level_id: 2, level: { id: 2, name: '銀卡', discount_percent: 10, min_points: 30 } });
   if (p === '/points/transactions') { const pg = +u.searchParams.get('page') || 1, sz = +u.searchParams.get('page_size') || 10; return send(200, { transactions: TX.slice((pg - 1) * sz, pg * sz), page: pg, page_size: sz, total: TX.length }); }
   if (p === '/orders') { const pg = +u.searchParams.get('page') || 1, sz = +u.searchParams.get('page_size') || 10; const all = ORDERS.slice().reverse(); return send(200, { orders: all.slice((pg - 1) * sz, pg * sz), page: pg, page_size: sz, total: all.length }); }
   let m = /^\/orders\/(\d+)(\/shipments|\/payments)?$/.exec(p);

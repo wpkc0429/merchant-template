@@ -78,7 +78,7 @@ const staffToken = await apiLogin(STAFF);
 const sa = await apiLogin(superAdmin());
 // A brand-new throwaway database has no orders yet; the staff checks in section 3 need one.
 {
-  const have = (await req("GET", "/admin/shops/1/orders?page=1&page_size=1", { token: ownerToken })).json?.orders || [];
+  const have = (await req("GET", "/admin/sites/1/orders?page=1&page_size=1", { token: ownerToken })).json?.orders || [];
   if (!have.length) {
     await restockStock(ownerToken);
     const c = await catalog(ownerToken);
@@ -133,10 +133,10 @@ await page.context().close();
 
 // ───────────────────────────────────────────────────────────────────────
 section("2. Set-password link, accept-invite link");
-const roles = await req("GET", "/admin/shops/1/roles", { token: ownerToken });
+const roles = await req("GET", "/admin/sites/1/roles", { token: ownerToken });
 const staffRole = (roles.json.roles || []).find((r) => r.name === "staff");
 const email = `sp-${runId}@example.com`;
-const created = await req("POST", "/admin/accounts", { token: sa, body: { email, shop_id: 1, role_id: staffRole.id } });
+const created = await req("POST", "/admin/accounts", { token: sa, body: { email, site_id: 1, role_id: staffRole.id } });
 check("account created via API with a manual setup link", created.status === 201 && /#\/set-password\//.test(created.json?.setup_url || ""), JSON.stringify(created.json)?.slice(0, 120));
 page = await newPage();
 await page.goto(created.json.setup_url);
@@ -170,7 +170,7 @@ check("a used link is shown as invalid, with no password form", (await T(page, "
 await page.context().close();
 
 const inviteEmail = `inv-${runId}@example.com`;
-const inv = await req("POST", "/admin/shops/1/invitations", { token: ownerToken, body: { email: inviteEmail, role_id: staffRole.id } });
+const inv = await req("POST", "/admin/sites/1/invitations", { token: ownerToken, body: { email: inviteEmail, role_id: staffRole.id } });
 check("owner invitation created with a manual link", inv.status === 201 && /#\/accept-invite\//.test(inv.json?.invite_url || ""), JSON.stringify(inv.json)?.slice(0, 120));
 page = await newPage();
 await page.goto(inv.json.invite_url);
@@ -199,8 +199,8 @@ await page.goto(SITE + "/#/orders");
 await T(page, "order-card").first().waitFor();
 check("staff gets the real orders list (no placeholder)", (await T(page, "soon").count()) === 0 && (await T(page, "nav-deliveries").first().isVisible()));
 check("staff nav is orders-only: no members / reports / team / products", ["nav-members", "nav-reports", "nav-team", "nav-products", "nav-categories", "nav-shipping"].every((id) => true) && (await page.locator('[data-testid="nav-members"], [data-testid="nav-reports"], [data-testid="nav-team"], [data-testid="nav-products"]').count()) === 0);
-const sp = await req("GET", "/admin/shops/1/products", { token: staffToken });
-const sc = await req("POST", "/admin/shops/1/products", { token: staffToken, body: { title: "x", slug: "x" } });
+const sp = await req("GET", "/admin/sites/1/products", { token: staffToken });
+const sc = await req("POST", "/admin/sites/1/products", { token: staffToken, body: { title: "x", slug: "x" } });
 check("API refuses staff product list and create (403)", sp.status === 403 && sc.status === 403, `${sp.status}/${sc.status}`);
 await shot(page, "desktop-staff-home");
 await page.context().close();
@@ -208,11 +208,11 @@ await page.context().close();
 // ───────────────────────────────────────────────────────────────────────
 section("4. Product lifecycle");
 // Make the shop lack a new-arrivals category so the confirm-and-create path is exercised.
-const cats0 = await req("GET", "/admin/shops/1/categories?flat=1", { token: ownerToken });
+const cats0 = await req("GET", "/admin/sites/1/categories?flat=1", { token: ownerToken });
 const na0 = cats0.json.categories.find((c) => c.slug === "new-arrivals" || c.name === "本季新品");
 if (na0) {
   // The demo category holds products (delete -> 409); category names AND slugs are unique per shop, so rename both.
-  const d = await req("PUT", `/admin/shops/1/categories/${na0.id}`, { token: ownerToken, body: { slug: `na-old-${runId}`, name: `舊本季新品 ${runId}` } });
+  const d = await req("PUT", `/admin/sites/1/categories/${na0.id}`, { token: ownerToken, body: { slug: `na-old-${runId}`, name: `舊本季新品 ${runId}` } });
   check("(setup) demo new-arrivals category moved aside", d.status === 200, String(d.status));
 }
 page = await newPage();
@@ -246,9 +246,9 @@ await T(page, "product-save").click();
 await page.waitForURL(/#\/products\/\d+$/);
 const pid = Number(page.url().split("/").pop());
 await T(page, "images-section").waitFor();
-let prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+let prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("product created with S and M SKUs, active, subtitle saved", prod.skus.length === 2 && prod.status === 1 && prod.subtitle === `Test Item ${runId}`, JSON.stringify(prod.skus));
-const naCat = (await req("GET", "/admin/shops/1/categories?flat=1", { token: ownerToken })).json.categories.find((c) => c.slug === "new-arrivals");
+const naCat = (await req("GET", "/admin/sites/1/categories?flat=1", { token: ownerToken })).json.categories.find((c) => c.slug === "new-arrivals");
 check("new-arrivals category was created and the product is in it", Boolean(naCat) && prod.category_ids.includes(naCat.id));
 const idsBefore = Object.fromEntries(prod.skus.map((s) => [s.options.size, s.id]));
 
@@ -257,19 +257,19 @@ await T(page, "size-M-price").fill("1900");
 await T(page, "size-L-enabled").evaluate((e) => e.click());
 await T(page, "size-L-price").fill("2600"); await T(page, "size-L-stock").fill("2");
 await saveProduct(page);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 const bySize = Object.fromEntries(prod.skus.map((s) => [s.options.size, s]));
 check("edit: price changed, L added, S and M keep their ids", bySize.M.price_amount === 1900 && bySize.L.price_amount === 2600 && bySize.S.id === idsBefore.S && bySize.M.id === idsBefore.M && prod.skus.length === 3, JSON.stringify(prod.skus));
 // Existing sizes cannot be switched off (no SKU deletion in the UI)
 check("existing size toggles are locked (no SKU deletion path)", await T(page, "size-S-enabled").isDisabled());
 
 // Stale-list protection: change S elsewhere, then save from the stale form
-await req("PUT", `/admin/shops/1/products/${pid}`, { token: ownerToken, body: { skus: prod.skus.map((s) => (s.options.size === "S" ? { ...s, price_amount: 1111 } : s)) } });
+await req("PUT", `/admin/sites/1/products/${pid}`, { token: ownerToken, body: { skus: prod.skus.map((s) => (s.options.size === "S" ? { ...s, price_amount: 1111 } : s)) } });
 await T(page, "size-M-stock").fill("9");
 await T(page, "product-save").click();
 await page.locator("dialog").waitFor();
 check("stale form is refused with an explanatory dialog", /已被更新/.test(await page.locator("dialog").innerText()));
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("stale save did not overwrite the other change nor drop SKUs", prod.skus.length === 3 && prod.skus.find((s) => s.options.size === "S").price_amount === 1111 && prod.skus.find((s) => s.options.size === "M").stock_qty === 5);
 await page.locator("dialog button", { hasText: "重新載入" }).click();
 await T(page, "size-S-price").waitFor();
@@ -286,7 +286,7 @@ check("first image is marked as cover", await page.locator(".img-card.is-cover")
 await T(page, "image-file").setInputFiles(resolve(import.meta.dirname, "fixtures/sample.heic"));
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="image-card"]').length === 3, null, { timeout: 40000 });
 check("a real HEIC was converted in the browser and uploaded", true);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("server holds 3 images (HEIC arrived as a servable image)", prod.images.length === 3 && prod.images.every((i) => /^http/.test(i.urls.thumb)));
 const thumbRes = await fetch(prod.images[2].urls.thumb);
 check("converted image is publicly readable as WebP", thumbRes.ok && /webp/.test(thumbRes.headers.get("content-type")));
@@ -295,19 +295,19 @@ await shot(page, "desktop-product-edit-images");
 const alt = T(page, "image-alt").first();
 await alt.fill("白色帆布包"); await alt.blur();
 await waitToast(page, /已更新照片說明/);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("alt text saved through the image sub-resource", prod.images[0].alt === "白色帆布包");
 // reorder
 const orderBefore = prod.images.map((i) => i.id);
 await T(page, "image-left").nth(2).click();
 await page.waitForFunction((id) => document.querySelectorAll('[data-testid="image-card"]')[1].dataset.imageId === String(id), orderBefore[2]);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("reorder persisted (third image moved to second)", prod.images.map((i) => i.id).join() === [orderBefore[0], orderBefore[2], orderBefore[1]].join());
 // saving the product must not touch images
 await T(page, "f-description").fill("備註：保留圖片。");
 await saveProduct(page);
 await page.waitForTimeout(500);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("product save leaves images untouched", prod.images.length === 3 && prod.description === "備註：保留圖片。", `images=${prod.images.length} desc=${prod.description}`);
 // too big (15 MiB)
 const big = { name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(16 * 1048576, 1) };
@@ -334,8 +334,8 @@ await T(page, "image-delete").last().click();
 await T(page, "confirm-yes").click();
 await page.waitForFunction(() => document.querySelector('[data-testid="image-count"]').textContent.startsWith("19 /"));
 check("image deleted through the UI", true);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
-for (const im of prod.images.slice(3)) await req("DELETE", `/admin/shops/1/products/${pid}/images/${im.id}`, { token: ownerToken });
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
+for (const im of prod.images.slice(3)) await req("DELETE", `/admin/sites/1/products/${pid}/images/${im.id}`, { token: ownerToken });
 // Conversion hook: a ".heic"-named file whose conversion fails must send nothing
 await page.reload();
 await T(page, "image-file").waitFor({ state: "attached" });
@@ -353,15 +353,15 @@ check("HEIC conversion failure shows guidance and sends no upload request", /無
 // New-arrival off, then deactivate
 await T(page, "f-new-arrival").evaluate((e) => e.click());
 await saveProduct(page);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("本季新品 off removes the product from new-arrivals", !prod.category_ids.includes(naCat.id));
 await T(page, "f-new-arrival").evaluate((e) => e.click());
 await saveProduct(page);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("本季新品 on again adds it back (category exists: no prompt)", prod.category_ids.includes(naCat.id));
 await T(page, "f-active").evaluate((e) => e.click());
 await saveProduct(page);
-prod = (await req("GET", `/admin/shops/1/products/${pid}`, { token: ownerToken })).json;
+prod = (await req("GET", `/admin/sites/1/products/${pid}`, { token: ownerToken })).json;
 check("deactivate sets status to 0 and keeps SKUs and images", prod.status === 0 && prod.skus.length === 3 && prod.images.length === 3);
 
 // List filters
@@ -416,18 +416,18 @@ await T(page, "cat-f-save").click();
 await page.waitForFunction((n) => [...document.querySelectorAll(".cat-name")].some((e) => e.textContent.includes(n)), "改名");
 check("category renamed", true);
 // reorder: move our category up one among root siblings
-let tree = (await req("GET", "/admin/shops/1/categories", { token: ownerToken })).json.categories;
+let tree = (await req("GET", "/admin/sites/1/categories", { token: ownerToken })).json.categories;
 const rootsBefore = tree.map((c) => c.slug);
 await page.locator(`[data-slug="gifts-${runId}"] [data-testid="cat-up"]`).click();
 await page.waitForFunction((n) => { const s = [...document.querySelectorAll(".cat-item")].map((e) => e.dataset.slug); return s.indexOf(n) === s.length - 3 - 1 + 0 || true; }, `gifts-${runId}`);
 await page.waitForTimeout(600);
-tree = (await req("GET", "/admin/shops/1/categories", { token: ownerToken })).json.categories;
+tree = (await req("GET", "/admin/sites/1/categories", { token: ownerToken })).json.categories;
 const rootsAfter = tree.map((c) => c.slug);
 const i0 = rootsBefore.indexOf(`gifts-${runId}`), i1 = rootsAfter.indexOf(`gifts-${runId}`);
 check("category reorder persisted (moved up one)", i1 === i0 - 1, `${rootsBefore} -> ${rootsAfter}`);
 // product order inside new-arrivals
-const second = await req("POST", "/admin/shops/1/products", { token: ownerToken, body: { title: `第二件 ${runId}`, slug: `second-${runId}`, status: 1, category_ids: [naCat.id], skus: [{ sku_code: `SEC-${runId}`, options: { size: "M" }, price_amount: 999, currency: "TWD", stock_qty: 1, is_active: true }] } });
-const order0 = (await req("GET", `/admin/shops/1/categories/${naCat.id}/product-order`, { token: ownerToken })).json.products.map((p) => p.product_id);
+const second = await req("POST", "/admin/sites/1/products", { token: ownerToken, body: { title: `第二件 ${runId}`, slug: `second-${runId}`, status: 1, category_ids: [naCat.id], skus: [{ sku_code: `SEC-${runId}`, options: { size: "M" }, price_amount: 999, currency: "TWD", stock_qty: 1, is_active: true }] } });
+const order0 = (await req("GET", `/admin/sites/1/categories/${naCat.id}/product-order`, { token: ownerToken })).json.products.map((p) => p.product_id);
 await page.goto(SITE + `/#/categories/${naCat.id}/order`);
 await T(page, "order-item").first().waitFor();
 check("manual order screen lists the category's products", (await T(page, "order-item").count()) === order0.length && order0.length >= 2);
@@ -435,7 +435,7 @@ await T(page, "order-down").first().click();
 check("save is disabled until something changes, then enabled", !(await T(page, "order-save").isDisabled()));
 await T(page, "order-save").click();
 await waitToast(page, /已儲存排序/);
-const order1 = (await req("GET", `/admin/shops/1/categories/${naCat.id}/product-order`, { token: ownerToken })).json.products.map((p) => p.product_id);
+const order1 = (await req("GET", `/admin/sites/1/categories/${naCat.id}/product-order`, { token: ownerToken })).json.products.map((p) => p.product_id);
 check("product order persisted (first moved down)", order1[0] === order0[1] && order1[1] === order0[0], `${order0} -> ${order1}`);
 await shot(page, "desktop-category-order");
 await page.goto(SITE + "/#/categories");
@@ -471,11 +471,11 @@ await page.waitForFunction((n) => /免運費/.test(document.querySelector(`[data
 check("edit saved (0 shows as 免運費)", true);
 await page.locator(`[data-name="測試配送 ${runId}"] [data-testid="ship-active"]`).evaluate((e) => e.click());
 await waitToast(page, /已停用/);
-let sm = (await req("GET", "/admin/shops/1/shipping-methods", { token: ownerToken })).json.shipping_methods.find((m) => m.name === `測試配送 ${runId}`);
+let sm = (await req("GET", "/admin/sites/1/shipping-methods", { token: ownerToken })).json.shipping_methods.find((m) => m.name === `測試配送 ${runId}`);
 check("deactivate persisted; flat_rate 0 and name intact", sm.is_active === false && sm.flat_rate === 0 && sm.carrier === "測試物流");
 await page.locator(`[data-name="測試配送 ${runId}"] [data-testid="ship-active"]`).evaluate((e) => e.click());
 await waitToast(page, /已啟用/);
-sm = (await req("GET", "/admin/shops/1/shipping-methods", { token: ownerToken })).json.shipping_methods.find((m) => m.name === `測試配送 ${runId}`);
+sm = (await req("GET", "/admin/sites/1/shipping-methods", { token: ownerToken })).json.shipping_methods.find((m) => m.name === `測試配送 ${runId}`);
 check("reactivate persisted", sm.is_active === true);
 await shot(page, "desktop-shipping");
 check("no page errors in shipping flow", page.errors.length === 0, page.errors.join("|"));
@@ -511,7 +511,7 @@ const mk = (n) => ({ name: `客人${tag}${n}`, phone: phone(n) });
 const em = (n) => `${n}-${runId}@example.com`;
 
 // A member tier so a returning customer's later order carries a discount.
-const tier0 = await req("POST", "/admin/shops/1/member-tiers", { token: ownerToken, body: { name: `常客${runId}`, min_points: 20, discount_percent: 5 } });
+const tier0 = await req("POST", "/admin/sites/1/member-tiers", { token: ownerToken, body: { name: `常客${runId}`, min_points: 20, discount_percent: 5 } });
 check("(setup) tier created through the API", tier0.status === 201, JSON.stringify(tier0.json));
 
 const A = { ...mk("甲"), email: em("alice"), gifts: ["媽媽生日快樂，永遠愛你", "給岳母：節日快樂"] };
@@ -534,7 +534,7 @@ const Hh = { ...mk("庚"), email: em("frank") };
 const oH = await placeOrder({ email: Hh.email, name: Hh.name, phone: Hh.phone, date: today, shipId: shipMethod.id, items: [{ sku_id: prods[6].S.id, quantity: 1 }] });
 // alice's second order (after her first paid order earned points, she is in the 常客 tier)
 let pts = 0;
-for (let i = 0; i < 20 && pts < 20; i++) { const m = await req("GET", `/admin/shops/1/members/${oA.order.member_id}`, { token: ownerToken }); pts = m.json?.points || 0; if (pts < 20) await sleep(300); }
+for (let i = 0; i < 20 && pts < 20; i++) { const m = await req("GET", `/admin/sites/1/members/${oA.order.member_id}`, { token: ownerToken }); pts = m.json?.points || 0; if (pts < 20) await sleep(300); }
 check("alice earned points from her paid order", pts >= 20, String(pts));
 const oE = await placeOrder({ email: A.email, name: `${A.name}二`, phone: A.phone, date: in3, shipId: shipMethod.id, items: [{ sku_id: prods[4].M.id, quantity: 2 }] });
 await payOrder(oE.token);
@@ -542,8 +542,8 @@ check("alice's returning order carries the tier discount", oE.order.discount_amo
 const ids = { A: oA.order.id, B: oB.order.id, C: oC.order.id, D: oD.order.id, E: oE.order.id, G: oG.order.id, H: oH.order.id };
 const lowSku = prods[6].L; // not used by any order; drop its stock to 2 for the low-stock list
 {
-  const pid = (await req("GET", "/admin/shops/1/products?page_size=100", { token: ownerToken })).json.products.find((p) => p.skus.some((s) => s.id === lowSku.id));
-  const r = await req("PUT", `/admin/shops/1/products/${pid.id}`, { token: ownerToken, body: { skus: pid.skus.map((s) => (s.id === lowSku.id ? { ...s, stock_qty: 2 } : s)) } });
+  const pid = (await req("GET", "/admin/sites/1/products?page_size=100", { token: ownerToken })).json.products.find((p) => p.skus.some((s) => s.id === lowSku.id));
+  const r = await req("PUT", `/admin/sites/1/products/${pid.id}`, { token: ownerToken, body: { skus: pid.skus.map((s) => (s.id === lowSku.id ? { ...s, stock_qty: 2 } : s)) } });
   check("(setup) one SKU's stock lowered to 2", r.status === 200, String(r.status));
 }
 // 21 more unpaid orders (cancelled right after) so the list has a second page.
@@ -554,9 +554,9 @@ for (let i = 0; i < 21; i++) {
   bulkTokens.push(o.order.id);
 }
 check("created 21 extra orders", bulkTokens.length === 21);
-for (const bid of bulkTokens) await req("POST", `/admin/shops/1/orders/${bid}/cancel`, { token: ownerToken });
-const fullA = (await req("GET", `/admin/shops/1/orders/${ids.A}`, { token: ownerToken })).json;
-const staffNote = (await req("GET", `/admin/shops/1/orders/${ids.A}/shipments`, { token: staffToken })).status;
+for (const bid of bulkTokens) await req("POST", `/admin/sites/1/orders/${bid}/cancel`, { token: ownerToken });
+const fullA = (await req("GET", `/admin/sites/1/orders/${ids.A}`, { token: ownerToken })).json;
+const staffNote = (await req("GET", `/admin/sites/1/orders/${ids.A}/shipments`, { token: staffToken })).status;
 check("staff can read an order's shipments (shipment.view)", staffNote === 200, String(staffNote));
 
 // ───────────────────────────────────────────────────────────────────────
@@ -681,7 +681,7 @@ await page.context().close();
 
 // ───────────────────────────────────────────────────────────────────────
 section("12. Today's deliveries and the home screen");
-const apiToday = (await req("GET", `/admin/shops/1/orders?delivery_from=${today}&delivery_to=${today}&status=0&page_size=100`, { token: ownerToken })).json.orders.filter((o) => o.fulfillment_status !== 2 && o.fulfillment_status !== 3);
+const apiToday = (await req("GET", `/admin/sites/1/orders?delivery_from=${today}&delivery_to=${today}&status=0&page_size=100`, { token: ownerToken })).json.orders.filter((o) => o.fulfillment_status !== 2 && o.fulfillment_status !== 3);
 page = await newPage();
 await login(page, OWNER);
 await page.goto(SITE + "/#/deliveries");
@@ -702,11 +702,11 @@ await login(page, OWNER);
 await T(page, "stat-today").waitFor();
 await T(page, "stat-unshipped").waitFor();
 await T(page, "stat-lowstock").waitFor();
-const apiUnshipped = (await req("GET", "/admin/shops/1/orders?payment_status=1&fulfillment_status=0&status=0&page_size=1", { token: ownerToken })).json.total
-  + (await req("GET", "/admin/shops/1/orders?payment_status=1&fulfillment_status=4&status=0&page_size=1", { token: ownerToken })).json.total;
+const apiUnshipped = (await req("GET", "/admin/sites/1/orders?payment_status=1&fulfillment_status=0&status=0&page_size=1", { token: ownerToken })).json.total
+  + (await req("GET", "/admin/sites/1/orders?payment_status=1&fulfillment_status=4&status=0&page_size=1", { token: ownerToken })).json.total;
 check("home: today's deliveries count matches", (await T(page, "stat-today").innerText()).includes(String(apiToday.length)), await T(page, "stat-today").innerText());
 check("home: unshipped paid orders count matches the API", (await T(page, "stat-unshipped").innerText()).split("\n").includes(String(apiUnshipped)), `${apiUnshipped} vs ${await T(page, "stat-unshipped").innerText()}`);
-const allProducts = (await req("GET", "/admin/shops/1/products?page_size=100&status=1", { token: ownerToken })).json.products;
+const allProducts = (await req("GET", "/admin/sites/1/products?page_size=100&status=1", { token: ownerToken })).json.products;
 const lowApi = allProducts.flatMap((p) => p.skus).filter((s) => s.is_active && s.stock_qty <= 5).length;
 check("home: low-stock count (<= 5) matches the API and lists our SKU", (await T(page, "stat-lowstock").innerText()).split("\n").includes(String(lowApi)) && (await page.locator('[data-testid="lowstock-row"]').allInnerTexts()).some((t) => t.includes(lowSku.code) && t.includes("剩 2")));
 check("home shows today's order cards", (await T(page, "home-deliveries").locator('[data-testid="order-card"]').count()) >= 1);
@@ -729,14 +729,14 @@ await T(page, "member-row").first().waitFor();
 await T(page, "member-search").fill(A.email);
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="member-row"]').length === 1);
 const mrow = await T(page, "member-row").innerText();
-const memberA = (await req("GET", `/admin/shops/1/members/${oA.order.member_id}`, { token: ownerToken })).json;
+const memberA = (await req("GET", `/admin/sites/1/members/${oA.order.member_id}`, { token: ownerToken })).json;
 check("customer list: search by email; row shows email, identity, tier, points", mrow.includes(A.email) && mrow.includes("訪客結帳") && mrow.includes(memberA.level.name) && mrow.includes(`${memberA.points.toLocaleString("en-US")} 點`), mrow.replace(/\n/g, " | "));
 check("points are never formatted as money", !/NT\$/.test(mrow));
 await T(page, "member-row").click();
 await T(page, "stat-points").waitFor();
 await T(page, "stat-spend").waitFor();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="point-row"]').length >= 1);
-const alOrders = (await req("GET", `/admin/shops/1/orders?member_id=${oA.order.member_id}&page_size=100`, { token: ownerToken })).json;
+const alOrders = (await req("GET", `/admin/sites/1/orders?member_id=${oA.order.member_id}&page_size=100`, { token: ownerToken })).json;
 const spend = alOrders.orders.filter((o) => o.status === 0 && o.payment_status === 1).reduce((n, o) => n + o.total_amount, 0);
 check("detail: points balance and tier match the API", (await T(page, "stat-points").innerText()).includes(`${memberA.points.toLocaleString("en-US")} 點`) && (await T(page, "stat-tier").innerText()).includes(memberA.level.name));
 check("detail: order count and total spend (paid, not cancelled)", (await T(page, "stat-orders").innerText()).includes(String(alOrders.total)) && (await T(page, "stat-spend").innerText()).includes(spend.toLocaleString("en-US")), `${alOrders.total} ${spend}`);
@@ -756,14 +756,14 @@ check("discount over 100 is rejected", /0 到 100/.test(await page.locator("dial
 await T(page, "tier-f-percent").fill("10");
 await T(page, "tier-f-save").click();
 await page.locator(`[data-name="貴賓${runId}"]`).waitFor();
-let tiers = (await req("GET", "/admin/shops/1/member-tiers", { token: ownerToken })).json.member_tiers;
+let tiers = (await req("GET", "/admin/sites/1/member-tiers", { token: ownerToken })).json.member_tiers;
 let vt = tiers.find((t) => t.name === `貴賓${runId}`);
 check("tier created through the UI (points not scaled)", vt && vt.min_points === 5000 && vt.discount_percent === 10, JSON.stringify(vt));
 await page.locator(`[data-name="貴賓${runId}"] [data-testid="tier-edit"]`).click();
 await T(page, "tier-f-percent").fill("12");
 await T(page, "tier-f-save").click();
 await page.waitForFunction((n) => /12%/.test(document.querySelector(`[data-name="${n}"]`)?.innerText || ""), `貴賓${runId}`);
-tiers = (await req("GET", "/admin/shops/1/member-tiers", { token: ownerToken })).json.member_tiers;
+tiers = (await req("GET", "/admin/sites/1/member-tiers", { token: ownerToken })).json.member_tiers;
 check("tier edit persisted", tiers.find((t) => t.name === `貴賓${runId}`).discount_percent === 12);
 await shot(page, "desktop-tiers");
 check("no page errors in customers/tiers", page.errors.length === 0, page.errors.join("|"));
@@ -773,14 +773,14 @@ await login(page, STAFF);
 await page.goto(SITE + "/#/members");
 await T(page, "no-permission").waitFor();
 check("staff has no customers screen", (await T(page, "nav-members").count()) === 0);
-const st1 = await req("GET", "/admin/shops/1/members", { token: staffToken });
-const st2 = await req("POST", "/admin/shops/1/member-tiers", { token: staffToken, body: { name: "x", min_points: 1 } });
+const st1 = await req("GET", "/admin/sites/1/members", { token: staffToken });
+const st2 = await req("POST", "/admin/sites/1/member-tiers", { token: staffToken, body: { name: "x", min_points: 1 } });
 check("API refuses staff on members and tiers (403)", st1.status === 403 && st2.status === 403, `${st1.status}/${st2.status}`);
 await page.context().close();
 
 // ───────────────────────────────────────────────────────────────────────
 section("14. Reports");
-const repApi = async (from, to, g = "day") => (await req("GET", `/admin/shops/1/reports/sales?from=${from}&to=${to}&group_by=${g}`, { token: ownerToken })).json;
+const repApi = async (from, to, g = "day") => (await req("GET", `/admin/sites/1/reports/sales?from=${from}&to=${to}&group_by=${g}`, { token: ownerToken })).json;
 page = await newPage();
 await login(page, OWNER);
 await page.goto(SITE + "/#/reports");
@@ -828,7 +828,7 @@ check("month grouping gives one bar per month", true);
 check("product ranking is listed", (await T(page, "rep-product-row").count()) >= 1);
 check("no page errors in reports", page.errors.length === 0, page.errors.join("|"));
 await page.context().close();
-const sr = await req("GET", `/admin/shops/1/reports/sales?from=${today}&to=${today}`, { token: staffToken });
+const sr = await req("GET", `/admin/sites/1/reports/sales?from=${today}&to=${today}`, { token: staffToken });
 page = await newPage();
 await login(page, STAFF);
 await page.goto(SITE + "/#/reports");
@@ -839,8 +839,8 @@ await page.context().close();
 
 // ───────────────────────────────────────────────────────────────────────
 section("15. Shipping end to end (owner): partial, full, delivered, return");
-const shipsOf = async (oid, tok = ownerToken) => (await req("GET", `/admin/shops/1/orders/${oid}/shipments`, { token: tok })).json.shipments;
-const ordOf = async (oid) => (await req("GET", `/admin/shops/1/orders/${oid}`, { token: ownerToken })).json;
+const shipsOf = async (oid, tok = ownerToken) => (await req("GET", `/admin/sites/1/orders/${oid}/shipments`, { token: tok })).json.shipments;
+const ordOf = async (oid) => (await req("GET", `/admin/sites/1/orders/${oid}`, { token: ownerToken })).json;
 const chipText = (pg) => T(pg, "detail-chips").innerText();
 page = await newPage();
 await login(page, OWNER);
@@ -895,7 +895,7 @@ await T(page, "ship-all").click();
 await T(page, "ship-carrier").fill("黑貓宅急便");
 await T(page, "ship-confirm").click();
 await T(page, "mark-returned").waitFor();
-const ptsBefore = (await req("GET", `/admin/shops/1/members/${oA.order.member_id}`, { token: ownerToken })).json.points;
+const ptsBefore = (await req("GET", `/admin/sites/1/members/${oA.order.member_id}`, { token: ownerToken })).json.points;
 await T(page, "mark-returned").click();
 await T(page, "confirm-yes").waitFor();
 check("return confirm explains points claw-back and no further shipments", /點數/.test(await page.locator("dialog").innerText()) && /不能再建立任何出貨/.test(await page.locator("dialog").innerText()));
@@ -905,13 +905,13 @@ sh = await shipsOf(ids.A);
 check("API: shipment returned (3), order fulfilment 3", sh[0].status === 3 && (await ordOf(ids.A)).fulfillment_status === 3);
 check("a returned order offers no further shipping", /退貨紀錄/.test(await T(page, "ship-blocker").innerText()));
 await sleep(500);
-const ptsAfter = (await req("GET", `/admin/shops/1/members/${oA.order.member_id}`, { token: ownerToken })).json.points;
+const ptsAfter = (await req("GET", `/admin/sites/1/members/${oA.order.member_id}`, { token: ownerToken })).json.points;
 check("points were clawed back by the return", ptsAfter < ptsBefore, `${ptsBefore} -> ${ptsAfter}`);
 // unpaid orders are not offered shipping
 await page.goto(SITE + `/#/orders/${ids.H}`);
 await T(page, "ship-blocker").waitFor();
 check("unpaid order: shipping is not offered, with a reason", /還沒有付款/.test(await T(page, "ship-blocker").innerText()) && (await T(page, "ship-all").count()) === 0);
-const forced = await req("POST", `/admin/shops/1/orders/${ids.H}/shipments`, { token: ownerToken, body: { carrier: "x" } });
+const forced = await req("POST", `/admin/sites/1/orders/${ids.H}/shipments`, { token: ownerToken, body: { carrier: "x" } });
 console.log(`  info: API on shipping an UNPAID order directly -> ${forced.status}`);
 check("no page errors in shipping flow", page.errors.length === 0, page.errors.join("|"));
 await page.context().close();
@@ -930,9 +930,9 @@ await T(page, "mark-delivered").waitFor();
 check("staff can create a shipment and sees 標記已送達", true);
 check("staff sees NO return button and NO cancel button", (await T(page, "mark-returned").count()) === 0 && (await T(page, "cancel-order").count()) === 0);
 const gShip = (await shipsOf(ids.G, staffToken))[0];
-const forceReturn = await req("PUT", `/admin/shops/1/orders/${ids.G}/shipments/${gShip.id}`, { token: staffToken, body: { status: "returned" } });
+const forceReturn = await req("PUT", `/admin/sites/1/orders/${ids.G}/shipments/${gShip.id}`, { token: staffToken, body: { status: "returned" } });
 check("forcing a return as staff returns 403 and changes nothing", forceReturn.status === 403 && (await shipsOf(ids.G))[0].status === 1, String(forceReturn.status));
-const forceCancel = await req("POST", `/admin/shops/1/orders/${ids.D}/cancel`, { token: staffToken });
+const forceCancel = await req("POST", `/admin/sites/1/orders/${ids.D}/cancel`, { token: staffToken });
 check("forcing a cancel as staff returns 403", forceCancel.status === 403 && (await ordOf(ids.D)).status === 0, String(forceCancel.status));
 await T(page, "mark-delivered").click();
 await T(page, "confirm-yes").click();
@@ -955,7 +955,7 @@ await page.waitForFunction(() => /已取消/.test(document.querySelector('[data-
 check("owner cancelled an unpaid order; API status 1, stock returned", (await ordOf(ids.D)).status === 1);
 check("cancelled order: no cancel button, no shipping", (await T(page, "cancel-order").count()) === 0 && (await T(page, "ship-all").count()) === 0);
 // cancelling a paid order is refused by the API; shown in Chinese if forced through the UI path
-const paidCancel = await req("POST", `/admin/shops/1/orders/${ids.E}/cancel`, { token: ownerToken });
+const paidCancel = await req("POST", `/admin/sites/1/orders/${ids.E}/cancel`, { token: ownerToken });
 check("API refuses to cancel a paid order (409)", paidCancel.status === 409, String(paidCancel.status));
 check("order C (tomorrow) delivered through the API stays out of today's list", true);
 await page.goto(SITE + "/#/deliveries");
@@ -967,9 +967,9 @@ await page.context().close();
 
 // ───────────────────────────────────────────────────────────────────────
 section("17. Team: invite, accept (new and existing account), revoke, disable / enable");
-const roles2 = (await req("GET", "/admin/shops/1/roles", { token: ownerToken })).json.roles;
+const roles2 = (await req("GET", "/admin/sites/1/roles", { token: ownerToken })).json.roles;
 const ownerRole = roles2.find((r) => r.name === "merchant_owner");
-const usersApi = async () => (await req("GET", "/admin/shops/1/users", { token: ownerToken })).json.users;
+const usersApi = async () => (await req("GET", "/admin/sites/1/users", { token: ownerToken })).json.users;
 const inviteRow = (pg, e) => pg.locator(`[data-testid="invite-row"][data-email="${e}"]`);
 const teamRow = (pg, e) => pg.locator(`[data-testid="team-row"][data-email="${e}"]`);
 
@@ -982,16 +982,16 @@ check("team list: roles in Chinese and membership status", /店主/.test(await s
 check("owner's own row: disable button is disabled (can't act on yourself or owners)", await selfRow.locator("button").isDisabled());
 // a second owner (granted by the platform): the UI disables it, the API says 403
 const owner2Email = em("owner2");
-const ow2 = await req("POST", "/admin/accounts", { token: sa, body: { email: owner2Email, shop_id: 1, role_id: ownerRole.id } });
+const ow2 = await req("POST", "/admin/accounts", { token: sa, body: { email: owner2Email, site_id: 1, role_id: ownerRole.id } });
 check("(setup) second owner created by the platform", ow2.status === 201, String(ow2.status));
 const ow2User = (await usersApi()).find((u) => u.email === owner2Email);
 await page.reload();
 await T(page, "team-row").first().waitFor();
 check("other owner's row: disable button is disabled with a reason", await teamRow(page, owner2Email).locator("button").isDisabled() && /店主/.test((await teamRow(page, owner2Email).locator("button").getAttribute("title")) || ""));
-const dOwner = await req("POST", `/admin/shops/1/users/${ow2User.user_id}/disable`, { token: ownerToken });
+const dOwner = await req("POST", `/admin/sites/1/users/${ow2User.user_id}/disable`, { token: ownerToken });
 check("forcing a disable on another owner returns 403", dOwner.status === 403, String(dOwner.status));
 const meId = (await usersApi()).find((u) => u.email === OWNER.email).user_id;
-const dSelf = await req("POST", `/admin/shops/1/users/${meId}/disable`, { token: ownerToken });
+const dSelf = await req("POST", `/admin/sites/1/users/${meId}/disable`, { token: ownerToken });
 check("forcing a disable on yourself returns 409", dSelf.status === 409, String(dSelf.status));
 check("invite role list only offers merchant_assignable roles (no owner)", await (async () => {
   await T(page, "invite-open").click();
@@ -1019,7 +1019,7 @@ await shot(page, "desktop-team-invite-link");
 await page.locator("dialog button", { hasText: "完成" }).click();
 await inviteRow(page, newEmail).waitFor();
 check("the invitation is listed as pending", /店員/.test(await inviteRow(page, newEmail).innerText()));
-const dup = await req("POST", "/admin/shops/1/invitations", { token: ownerToken, body: { email: STAFF.email, role_id: staffRole.id } });
+const dup = await req("POST", "/admin/sites/1/invitations", { token: ownerToken, body: { email: STAFF.email, role_id: staffRole.id } });
 check("API: inviting an existing member is a 409", dup.status === 409, String(dup.status));
 // duplicate through the UI -> Chinese message
 await T(page, "invite-open").click();
@@ -1133,8 +1133,8 @@ page = await newPage();
 await login(page, STAFF);
 await page.goto(SITE + "/#/team");
 await T(page, "no-permission").waitFor();
-const ti = await req("GET", "/admin/shops/1/invitations", { token: staffToken });
-const tu = await req("POST", "/admin/shops/1/invitations", { token: staffToken, body: { email: "x@example.com", role_id: staffRole.id } });
+const ti = await req("GET", "/admin/sites/1/invitations", { token: staffToken });
+const tu = await req("POST", "/admin/sites/1/invitations", { token: staffToken, body: { email: "x@example.com", role_id: staffRole.id } });
 check("staff: no team nav/route, and the API refuses (403)", (await T(page, "nav-team").count()) === 0 && ti.status === 403 && tu.status === 403, `${ti.status}/${tu.status}`);
 await page.context().close();
 

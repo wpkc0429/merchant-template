@@ -11,7 +11,7 @@ import { takeApi, ApiError } from "./api.js";
 
 const { api, apiRaw } = takeApi(); // boot phase only (lib/api.js)
 
-const base = (shopID) => `/admin/shops/${shopID}/content`;
+const base = (shopID) => `/admin/sites/${shopID}/content`;
 const docPath = (shopID, key) => `${base(shopID)}/documents/${encodeURIComponent(key)}`;
 const cfg = () => (typeof window !== "undefined" && window.ADMIN_CONFIG) || {};
 /** The storefront origin for the preview tab (ADMIN_CONFIG.siteOrigin, injected by the host or config.local.js). "" = not configured. */

@@ -145,7 +145,7 @@ test('check-content-schema.mjs: only ever sends a dry run (fake platform), never
       seen.push({ method: req.method, url: req.url, auth: req.headers.authorization || null, bytes: body.length });
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/v1/admin/auth/login') return res.end(JSON.stringify({ access_token: 'tok-secret-123' }));
-      if (req.method === 'PUT' && req.url === '/api/v1/admin/shops/7/content/schema?dry_run=true') return res.end(JSON.stringify({ version: 0, would_register_version: 1, changed: true, dry_run: true, report: { documents: [] } }));
+      if (req.method === 'PUT' && req.url === '/api/v1/admin/sites/7/content/schema?dry_run=true') return res.end(JSON.stringify({ version: 0, would_register_version: 1, changed: true, dry_run: true, report: { documents: [] } }));
       res.statusCode = 500; res.end('{}');
     });
   });
@@ -158,7 +158,7 @@ test('check-content-schema.mjs: only ever sends a dry run (fake platform), never
     code = await checkSchemaMain([], { CONTENT_API_BASE: `http://127.0.0.1:${srv.address().port}`, CONTENT_SHOP_ID: '7', CONTENT_ADMIN_EMAIL: 'owner@example.com', CONTENT_ADMIN_PASSWORD: 'pw-should-never-print' });
   } finally { [console.log, console.error] = orig; srv.close(); }
   assert.equal(code, 0, logs.join('\n'));
-  assert.deepEqual(seen.map((s) => `${s.method} ${s.url}`), ['POST /api/v1/admin/auth/login', 'PUT /api/v1/admin/shops/7/content/schema?dry_run=true']);
+  assert.deepEqual(seen.map((s) => `${s.method} ${s.url}`), ['POST /api/v1/admin/auth/login', 'PUT /api/v1/admin/sites/7/content/schema?dry_run=true']);
   assert.ok(seen[1].bytes > 1000, 'the schema was sent');
   assert.match(logs.join('\n'), /Nothing was registered/);
   assert.doesNotMatch(logs.join('\n'), /pw-should-never-print|tok-secret-123|owner@example\.com/);

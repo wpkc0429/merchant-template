@@ -59,8 +59,8 @@ const hasSecret = (text, which = SECRETS) => which.some((s) => forms(s).some((f)
 // ── fake platform ──
 const uid = (n) => `${String(n).padStart(8, "0")}-1111-4222-8333-${String(n).padStart(12, "0")}`;
 const PERMS = {
-  owner: ["shop.view", "shop.update", "payment_credential.manage", "content.manage", "content.view", "point.adjust", "point.view", "member.view", "order.view"],
-  editor: ["shop.view", "point.adjust", "point.view", "member.view", "order.view", "content.view"],
+  owner: ["site.view", "site.update", "payment_credential.manage", "content.manage", "content.view", "point.adjust", "point.view", "member.view", "order.view"],
+  editor: ["site.view", "point.adjust", "point.view", "member.view", "order.view", "content.view"],
   staff: ["order.view", "member.view", "point.view"],
 };
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
@@ -70,12 +70,12 @@ let S;
 const unknownCalls = new Set(); // API paths this fake does not know (a screen asked for something unexpected)
 const reqLog = []; // every API exchange: {method, path, reqBody, status, resBody}
 const requested = [];
-const baseEcpay = () => ({ shop_id: 1, provider: "ecpay", configured: false, environment: "default", checkout_host: "payment-stage.ecpay.com.tw", production_available: false, production_blockers: ["deployment_disabled", "not_configured"] });
+const baseEcpay = () => ({ site_id: 1, provider: "ecpay", configured: false, environment: "default", checkout_host: "payment-stage.ecpay.com.tw", production_available: false, production_blockers: ["deployment_disabled", "not_configured"] });
 const resetState = (o = {}) => {
   reqLog.length = 0;
   S = {
     role: "owner", preview: "", hostileHome: false,
-    settings: { shop_id: 1, timezone: null, effective_timezone: { name: "Asia/Taipei", source: "default" }, admin_branding: { logo_url: "", primary_color: "", accent_color: "" } }, settingsPut: "ok", settingsGet: "ok", puts: [],
+    settings: { site_id: 1, timezone: null, effective_timezone: { name: "Asia/Taipei", source: "default" }, admin_branding: { logo_url: "", primary_color: "", accent_color: "" } }, settingsPut: "ok", settingsGet: "ok", puts: [],
     ecpay: baseEcpay(), ecpayPut: "ok", ecpayPuts: [], ecpayGet: "ok",
     hook: { configured: false }, hookRes: {}, hookTest: "ok", hookFire: "ok", hookPuts: [], hookPosts: [], hookDeletes: 0,
     member: { id: 5, email: "buyer@example.com", registered: true, status: 1, points: 120, level: null }, ledger: [], adjust: "ok", adjustDelay: 0, adjustPosts: [], actor: "Mei",
@@ -117,23 +117,23 @@ const server = createServer(async (req, res) => {
     if (m === "POST" && a === "/admin/auth/refresh") return json(res, 200, { access_token: "tok-" + Math.random().toString(36).slice(2), ...(S.preview ? { scope: "preview_ro" } : {}) });
     if (m !== "GET") S.writes = (S.writes || 0) + 1;
     if (a === "/admin/me") return json(res, 200, { id: S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3, email: `${S.role}@example.com`, sids: [1], platform_permissions: [], display_name: "Sam" });
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
-    if (a === "/admin/branding" || a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: S.settings.admin_branding });
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: PERMS[S.role] });
+    if (a === "/admin/branding" || a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: S.settings.admin_branding });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
     // ── shop settings ──
-    if (a === "/admin/shops/1/settings") {
+    if (a === "/admin/sites/1/settings") {
       if (m === "GET") return S.settingsGet === "404" ? out(404, { error: { code: "not_found", message: "no" } }) : out(200, S.settings);
       if (m === "PUT") {
         S.puts.push(body);
         if (S.settingsPut === "422") return out(422, { error: { code: "validation_failed", message: "PLATFORM RAW TEXT", details: [{ pointer: "/admin_branding/logo_url", message: "RAW2" }] } });
         if (S.settingsPut === "500") return out(500, { error: { code: "boom", message: "RAW" } });
-        if (body && "timezone" in body) { S.settings.timezone = body.timezone; S.settings.effective_timezone = body.timezone ? { name: body.timezone, source: "shop" } : { name: "Asia/Taipei", source: "default" }; }
+        if (body && "timezone" in body) { S.settings.timezone = body.timezone; S.settings.effective_timezone = body.timezone ? { name: body.timezone, source: "site" } : { name: "Asia/Taipei", source: "default" }; }
         if (body && body.admin_branding) S.settings.admin_branding = { logo_url: "", primary_color: "", accent_color: "", ...body.admin_branding };
         return out(200, S.settings);
       }
     }
     // ── ECPay ──
-    if (a === "/admin/shops/1/ecpay-credentials") {
+    if (a === "/admin/sites/1/ecpay-credentials") {
       if (m === "GET") return S.ecpayGet === "500" ? out(500, { error: { code: "boom", message: "RAW" } }) : out(200, S.ecpay);
       if (m === "PUT") {
         S.ecpayPuts.push(raw);
@@ -148,7 +148,7 @@ const server = createServer(async (req, res) => {
       }
     }
     // ── publish hook ──
-    if (a === "/admin/shops/1/content/publish-hook") {
+    if (a === "/admin/sites/1/content/publish-hook") {
       if (m === "GET") return out(200, { ...emptyHook(), ...S.hook, ...S.hookRes });
       if (m === "PUT") {
         S.hookPuts.push({ q: u.search, body, raw });
@@ -160,14 +160,14 @@ const server = createServer(async (req, res) => {
       }
       if (m === "DELETE") { S.hookDeletes++; S.hook = { configured: false }; res.writeHead(204); res.end(); reqLog.push({ method: m, path: full, reqBody: "", status: 204, resBody: "" }); return; }
     }
-    if (m === "POST" && a === "/admin/shops/1/content/publish-hook/test") { S.hookPosts.push("test"); return S.hookTest === "429" ? out(429, { error: { code: "rate_limited", message: "x" } }, { "Retry-After": "30" }) : out(200, { ok: true, result: "ok", http_status: 200 }); }
-    if (m === "POST" && a === "/admin/shops/1/content/publish-hook/fire") { S.hookPosts.push("fire"); return S.hookFire === "409" ? out(409, { error: { code: "conflict", message: "disabled" } }) : out(200, { ok: true, result: "ok", http_status: 200 }); }
-    if (m === "POST" && a === "/admin/shops/1/content/publish-hook/signing-secret") { S.hookPosts.push("rotate"); return out(200, { signing_secret: SIGN, note: "shown once" }, { "Cache-Control": "no-store" }); }
+    if (m === "POST" && a === "/admin/sites/1/content/publish-hook/test") { S.hookPosts.push("test"); return S.hookTest === "429" ? out(429, { error: { code: "rate_limited", message: "x" } }, { "Retry-After": "30" }) : out(200, { ok: true, result: "ok", http_status: 200 }); }
+    if (m === "POST" && a === "/admin/sites/1/content/publish-hook/fire") { S.hookPosts.push("fire"); return S.hookFire === "409" ? out(409, { error: { code: "conflict", message: "disabled" } }) : out(200, { ok: true, result: "ok", http_status: 200 }); }
+    if (m === "POST" && a === "/admin/sites/1/content/publish-hook/signing-secret") { S.hookPosts.push("rotate"); return out(200, { signing_secret: SIGN, note: "shown once" }, { "Cache-Control": "no-store" }); }
     // ── members and points ──
-    if (m === "GET" && a === "/admin/shops/1/members/5") return out(200, S.member);
-    if (m === "GET" && a === "/admin/shops/1/members/5/points/transactions") return out(200, { transactions: S.ledger, page: 1, page_size: 20, total: S.ledger.length });
-    if (m === "GET" && a.startsWith("/admin/shops/1/orders")) return out(200, { orders: [], total: 0, page: 1, page_size: 100 });
-    if (m === "POST" && a === "/admin/shops/1/members/5/points/adjust") {
+    if (m === "GET" && a === "/admin/sites/1/members/5") return out(200, S.member);
+    if (m === "GET" && a === "/admin/sites/1/members/5/points/transactions") return out(200, { transactions: S.ledger, page: 1, page_size: 20, total: S.ledger.length });
+    if (m === "GET" && a.startsWith("/admin/sites/1/orders")) return out(200, { orders: [], total: 0, page: 1, page_size: 100 });
+    if (m === "POST" && a === "/admin/sites/1/members/5/points/adjust") {
       S.adjustPosts.push(body);
       if (S.adjustDelay) await new Promise((r) => setTimeout(r, S.adjustDelay));
       const apply = () => { S.member.points += body.points_delta; S.ledger.unshift({ id: S.ledger.length + 1, member_id: 5, order_id: null, points_delta: body.points_delta, kind: 2, reason: body.reason, created_at: "2026-11-29T01:00:00Z", actor_label: S.actor }); };
@@ -176,7 +176,7 @@ const server = createServer(async (req, res) => {
       if (S.adjust === "drop-lost") return cutMidAnswer();
       if (S.adjust === "500-applied") { apply(); return out(500, { error: { code: "boom", message: "RAW" } }); }
       apply();
-      return out(200, { shop_id: 1, member_id: 5, points: S.member.points, level_id: null, level: null });
+      return out(200, { site_id: 1, member_id: 5, points: S.member.points, level_id: null, level: null });
     }
     unknownCalls.add(m + " " + full);
     return out(404, { error: { code: "not_found", message: "no" } });
@@ -259,7 +259,7 @@ async function leakScan(pg, label, { allowedReq = [], which = SECRETS, ctx, plat
   check(`${label}: no secret anywhere (DOM, input values, storage, cookies, title, URL, console, responses, other requests)`, bad.length === 0, bad.join(", "));
 }
 
-const PAY_PUT = "PUT /admin/shops/1/ecpay-credentials";
+const PAY_PUT = "PUT /admin/sites/1/ecpay-credentials";
 try {
   // ── 1. the navigation entry and the three routes, per role ──
   console.log("roles: navigation and routes");
@@ -338,14 +338,14 @@ try {
   }
   console.log("failures of the settings");
   {
-    let o = await open("/settings", { settingsPut: "422", expect: [{ path: "/api/v1/admin/shops/1/settings", status: 422 }] });
+    let o = await open("/settings", { settingsPut: "422", expect: [{ path: "/api/v1/admin/sites/1/settings", status: 422 }] });
     await o.pg.waitForSelector(T("settings-brand-form"));
     await o.pg.fill(T("settings-logo"), "https://evil.example/l.png"); await o.pg.locator(T("settings-brand-save")).click();
     await sleep(500);
     const txt = await o.pg.locator("#st-logo-e").innerText();
     check("a 422 on the logo: the fixed logo text on the field, never the platform's words", txt.includes("Logo 網址不符合規則") && !/RAW|PLATFORM/.test(await o.pg.locator("main").innerText()), txt);
     await o.ctx.close();
-    o = await open("/settings", { settingsGet: "404", expect: [{ path: "/api/v1/admin/shops/1/settings", status: 404 }] });
+    o = await open("/settings", { settingsGet: "404", expect: [{ path: "/api/v1/admin/sites/1/settings", status: 404 }] });
     await o.pg.waitForSelector(T("settings-load-error"));
     check("an older platform (404): the fixed 'not provided yet' text with retry, and the cards stay reachable", (await o.pg.locator(T("settings-load-error")).innerText()).includes("平台尚未提供這項功能") && (await o.pg.locator(T("settings-card-payments")).count()) === 1);
     await o.ctx.close();
@@ -404,7 +404,7 @@ try {
   }
   console.log("ECPay failures: errors that echo the secrets");
   for (const [mode, expectText, expectStatus] of [["422echo", "HashKey 不被接受", 422], ["500", "平台暫時無法處理", 500], ["stage", "測試商店代號", 422]]) {
-    const o = await open("/settings/payments", { ecpayPut: mode, ecpay: { ...baseEcpay(), configured: true, merchant_id: "3002607", hash_key_configured: true, hash_iv_configured: true }, expect: [{ path: "/api/v1/admin/shops/1/ecpay-credentials", status: expectStatus }] });
+    const o = await open("/settings/payments", { ecpayPut: mode, ecpay: { ...baseEcpay(), configured: true, merchant_id: "3002607", hash_key_configured: true, hash_iv_configured: true }, expect: [{ path: "/api/v1/admin/sites/1/ecpay-credentials", status: expectStatus }] });
     await o.pg.waitForSelector(T("pay-form"));
     await o.pg.fill(T("pay-hash-key"), KEY2); await o.pg.fill(T("pay-hash-iv"), IV2);
     await o.pg.locator(T("pay-save")).click(); await answer(o.pg, true);
@@ -426,7 +426,7 @@ try {
     await o.ctx.close();
   }
   {
-    const o = await open("/settings/payments", { ecpayGet: "500", expect: [{ path: "/api/v1/admin/shops/1/ecpay-credentials", status: 500 }] });
+    const o = await open("/settings/payments", { ecpayGet: "500", expect: [{ path: "/api/v1/admin/sites/1/ecpay-credentials", status: 500 }] });
     await o.pg.waitForSelector(T("payments-load-error"));
     check("a failed load: an error state with retry, no form, no raw text", (await o.pg.locator(T("pay-form")).count()) === 0 && !(await o.pg.locator(T("payments-load-error")).innerText()).includes("RAW"));
     S.ecpayGet = "ok"; await o.pg.locator(T("payments-load-error-retry")).click(); await o.pg.waitForSelector(T("pay-form"));
@@ -434,7 +434,7 @@ try {
     await o.ctx.close();
   }
   {
-    const o = await open("/settings/payments", { ecpay: { shop_id: 1, provider: "ecpay", configured: true, merchant_id: "3002607", hash_key_configured: true, hash_iv_configured: false } });
+    const o = await open("/settings/payments", { ecpay: { site_id: 1, provider: "ecpay", configured: true, merchant_id: "3002607", hash_key_configured: true, hash_iv_configured: false } });
     await o.pg.waitForSelector(T("pay-form"));
     check("an older platform without the environment fields: the environment block is absent, the form works", (await o.pg.locator(T("payments-env")).count()) === 0 && (await o.pg.locator(T("pay-form")).count()) === 1 && (await o.pg.locator(T("payments-status")).innerText()).includes("HashIV：尚未設定"));
     await o.ctx.close();
@@ -513,7 +513,7 @@ try {
   // ── 5. the publish hook ──
   console.log("owner: publish hook");
   {
-    const { ctx, pg } = await open("/settings/publish-hook", { hook: { configured: false }, expect: [{ path: "/api/v1/admin/shops/1/content/publish-hook/test", status: 429 }, { path: "/api/v1/admin/shops/1/content/publish-hook/fire", status: 409 }] });
+    const { ctx, pg } = await open("/settings/publish-hook", { hook: { configured: false }, expect: [{ path: "/api/v1/admin/sites/1/content/publish-hook/test", status: 429 }, { path: "/api/v1/admin/sites/1/content/publish-hook/fire", status: 409 }] });
     await pg.waitForSelector(T("hook-form"));
     check("nothing configured: the none text, no action buttons, the URL field is a password field in the secret root", (await pg.locator(T("hook-none")).count()) === 1 && (await pg.locator(T("hook-test")).count()) === 0 && await pg.evaluate(() => window.__dq('[data-testid="hook-url"]').type === "password" && !document.querySelector('[data-testid="hook-url"]')));
     await shot(pg, "owner-hook-empty-1280");
@@ -529,7 +529,7 @@ try {
     await waitText(pg, T("hook-status"), /已設定發佈 hook/);
     check("one real PUT with the URL, then the field is cleared", S.hookPuts.length === 3 && S.hookPuts[2].q === "" && S.hookPuts[2].body.url === HOOK && (await pg.inputValue(T("hook-url"))) === "");
     check("the page shows only the host and a masked tail", (await pg.locator(T("hook-host")).innerText()).includes("api.cloudflare.com") && (await pg.locator(T("hook-masked")).innerText()).includes("…") && !hasSecret(await pg.locator("main").innerText()));
-    await leakScan(pg, "after setting the hook", { allowedReq: ["PUT /admin/shops/1/content/publish-hook"], ctx });
+    await leakScan(pg, "after setting the hook", { allowedReq: ["PUT /admin/sites/1/content/publish-hook"], ctx });
     // test, 429
     await pg.locator(T("hook-test")).click(); await waitText(pg, T("hook-status"), /測試成功/);
     check("test: one POST, no confirmation, the result is told", S.hookPosts.join() === "test" && (await pg.locator(T("hook-status")).innerText()).includes("接收端回應 200"));
@@ -565,7 +565,7 @@ try {
     const htmlAfter = await pg.evaluate(() => window.__html());
     const at = htmlAfter.indexOf(SIGN);
     check("closing wipes it: the secret is nowhere in the page any more (DOM incl. roots, storage, title, URL)", !hasSecret(htmlAfter) && !hasSecret(await pg.evaluate(() => document.body.innerText)), at >= 0 ? htmlAfter.slice(Math.max(0, at - 200), at + 80) : "");
-    await leakScan(pg, "after the secret dialog was closed", { allowedReq: ["PUT /admin/shops/1/content/publish-hook"], which: [HOOK, KEY, IV], ctx });
+    await leakScan(pg, "after the secret dialog was closed", { allowedReq: ["PUT /admin/sites/1/content/publish-hook"], which: [HOOK, KEY, IV], ctx });
     check("the signing secret appeared in exactly one response (the rotation), nowhere else", reqLog.filter((r) => hasSecret(r.resBody, [SIGN])).length === 1 && reqLog.filter((r) => hasSecret(r.reqBody + r.path, [SIGN])).length === 0);
     // delete
     await pg.locator(T("hook-remove")).click(); await pg.waitForSelector("dialog[open]");
@@ -579,12 +579,12 @@ try {
     await o.pg.waitForSelector(T("hook-facts"));
     check("a hook that failed 5 times: the fixed explanation and a primary 重新啟用 button, the reason and last result in words", (await o.pg.locator(T("hook-failed")).innerText()).includes("連續失敗") && (await o.pg.locator(T("hook-enable")).innerText()) === "重新啟用" && (await o.pg.locator(T("hook-reason")).innerText()).includes("連續失敗，自動停用") && (await o.pg.locator(T("hook-last")).innerText()).includes("接收端回應錯誤"));
     await o.ctx.close();
-    const p = await open("/settings/publish-hook", { hook: { configured: false }, hookPutMode: "422", expect: [{ path: "/api/v1/admin/shops/1/content/publish-hook", status: 422 }] });
+    const p = await open("/settings/publish-hook", { hook: { configured: false }, hookPutMode: "422", expect: [{ path: "/api/v1/admin/sites/1/content/publish-hook", status: 422 }] });
     await p.pg.waitForSelector(T("hook-form"));
     await p.pg.fill(T("hook-url"), HOOK); await p.pg.locator(T("hook-set")).click();
     await p.pg.waitForFunction(() => window.__dq('[data-testid="hook-url-error"]').innerText.length > 0);
     check("a platform 422 on the dry run: the fixed URL text on the field (not the platform's), no confirmation, the field is cleared", (await p.pg.locator(T("hook-url-error")).innerText()).includes("為了安全，不會顯示或回傳你輸入的網址") && (await p.pg.locator("dialog[open]").count()) === 0 && (await p.pg.inputValue(T("hook-url"))) === "");
-    await leakScan(p.pg, "a rejected hook URL", { allowedReq: ["PUT /admin/shops/1/content/publish-hook"], which: [HOOK], ctx: p.ctx, platformEchoes: true });
+    await leakScan(p.pg, "a rejected hook URL", { allowedReq: ["PUT /admin/sites/1/content/publish-hook"], which: [HOOK], ctx: p.ctx, platformEchoes: true });
     await p.ctx.close();
   }
 
@@ -650,7 +650,7 @@ try {
     await ctx.close();
   }
   for (const [mode, expectText, apply] of [["drop-applied", "回應遺失，但確認調整已生效", true], ["500-applied", "回應遺失，但確認調整已生效", true], ["drop-lost", "不確定這次調整有沒有生效", false]]) {
-    const { ctx, pg } = await open("/members/5", { role: "owner", adjust: mode, expect: [{ path: "/api/v1/admin/shops/1/members/5/points/adjust", status: 500 }] });
+    const { ctx, pg } = await open("/members/5", { role: "owner", adjust: mode, expect: [{ path: "/api/v1/admin/sites/1/members/5/points/adjust", status: 500 }] });
     await pg.waitForSelector(T("adjust-form"));
     await pg.fill(T("adjust-delta"), "10"); await pg.fill(T("adjust-reason"), "補發點數");
     await pg.locator(T("adjust-submit")).click(); await answer(pg, true);
@@ -664,7 +664,7 @@ try {
     await ctx.close();
   }
   {
-    const { ctx, pg } = await open("/members/5", { role: "owner", adjust: "422", expect: [{ path: "/api/v1/admin/shops/1/members/5/points/adjust", status: 422 }] });
+    const { ctx, pg } = await open("/members/5", { role: "owner", adjust: "422", expect: [{ path: "/api/v1/admin/sites/1/members/5/points/adjust", status: 422 }] });
     await pg.waitForSelector(T("adjust-form"));
     await pg.fill(T("adjust-delta"), "10"); await pg.fill(T("adjust-reason"), "x");
     await pg.locator(T("adjust-submit")).click(); await answer(pg, true);

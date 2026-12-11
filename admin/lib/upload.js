@@ -146,12 +146,12 @@ export async function uploadProductImage(shopID, productID, file, { alt = "", on
   onStage?.("converting");
   const { blob, type } = await prepareImage(file);
   onStage?.("uploading");
-  const intent = await api("POST", `/admin/shops/${shopID}/media/uploads`, {
+  const intent = await api("POST", `/admin/sites/${shopID}/media/uploads`, {
     content_type: type, size_bytes: blob.size, purpose: "product_image",
   });
   await putWithProgress(intent.upload_url, intent.headers, blob, onProgress);
   onStage?.("saving");
-  return api("POST", `/admin/shops/${shopID}/products/${productID}/images`, { upload_id: intent.upload_id, alt });
+  return api("POST", `/admin/sites/${shopID}/products/${productID}/images`, { upload_id: intent.upload_id, alt });
 }
 
 /**
@@ -163,10 +163,10 @@ export async function uploadContentImage(shopID, file, { onStage, onProgress } =
   onStage?.("converting");
   const { blob, type } = await prepareImage(file);
   onStage?.("uploading");
-  const intent = await api("POST", `/admin/shops/${shopID}/media/uploads`, {
+  const intent = await api("POST", `/admin/sites/${shopID}/media/uploads`, {
     content_type: type, size_bytes: blob.size, purpose: "content_image",
   });
   await putWithProgress(intent.upload_url, intent.headers, blob, onProgress);
   onStage?.("saving");
-  return api("POST", `/admin/shops/${shopID}/media/content-images`, { upload_id: intent.upload_id });
+  return api("POST", `/admin/sites/${shopID}/media/content-images`, { upload_id: intent.upload_id });
 }

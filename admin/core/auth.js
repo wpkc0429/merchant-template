@@ -58,7 +58,7 @@ function makeAuth({ linkToken = null, hooks }) {
     invitation: {
       async inspect() {
         info = await invitations.inspect(need());
-        return { email: info.email, roleName: info.role_name, shopName: info.shop_name, requiresLogin: Boolean(info.requires_login) };
+        return { email: info.email, roleName: info.role_name, shopName: info.site_name, requiresLogin: Boolean(info.requires_login) };
       },
       /** New account: sets the password, then sends the person to the login screen. */
       async acceptNew(password, confirm) {

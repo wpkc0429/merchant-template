@@ -186,7 +186,7 @@ function createContentActions({ ask }) {
     if (!origin) throw new ActionError("state", t("cf.err.noSite"), { reason: "noSite" });
     const win = typeof window !== "undefined" && window.open ? window.open("about:blank", "_blank") : null;
     try {
-      const tok = await guarded(() => content.createPreviewToken(S(), key, opts.scope === "shop" ? "shop" : "document"));
+      const tok = await guarded(() => content.createPreviewToken(S(), key, opts.scope === "shop" || opts.scope === "site" ? "site" : "document"));
       if (!win) return { opened: false };
       try { win.opener = null; } catch { /* cross-origin already */ }
       win.location.href = `${origin}/?content_preview=${encodeURIComponent(tok.token)}`;

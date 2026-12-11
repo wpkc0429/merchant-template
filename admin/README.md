@@ -19,7 +19,7 @@
 - 商品：列表（搜尋含**英文副標**〔API 的 `q` 不搜副標，前端另行比對〕、上架／有庫存篩選、縮圖、價格區間）、新增／編輯（S/M/L 規格〔範本假設，見 `../docs/TEMPLATE-NOTES.md`〕、分類、「本季新品」開關）、刪除（有確認）、照片（HEIC 轉檔、排序等）；狀態字樣為「上架中／已下架」
 - 分類管理、運送方式
 
-使用者：店主（全部功能）與店員（訂單、今日配送）。介面依 `GET /admin/shops/{id}/me` 的權限節點隱藏功能，**但從不依賴隱藏**：授權一律由 API 的 RBAC 決定。
+使用者：店主（全部功能）與店員（訂單、今日配送）。介面依 `GET /admin/sites/{id}/me` 的權限節點隱藏功能，**但從不依賴隱藏**：授權一律由 API 的 RBAC 決定。
 
 ## 檔案結構與分層規則：鎖定的核心 + 可改的設計層
 
@@ -162,7 +162,7 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 2. Cloudflare Access：把這個網域加進商家 admin 的 Access 應用（One-time PIN），並確認 API 的 `CF_ACCESS_*` 已設定。
 3. **登記 admin origin**（平台管理員、`shop.manage_client_origins`）：
    ```
-   POST /api/v1/admin/shops/{shopID}/allowed-origins
+   POST /api/v1/admin/sites/{shopID}/allowed-origins
    { "origin": "https://admin.<shop-domain>", "purpose": "admin" }
    ```
    （或在平台後台「前端接入」頁選「後台」。）登記後，登入前的 `GET /admin/branding` 才認得這個網域、邀請與設定密碼連結才會指向這裡、並啟用主機綁定。
@@ -171,10 +171,10 @@ Phase B：訪客結帳造單、訂單列表（卡片、篩選、搜尋、分頁�
 
 ### AI 改版的同源代理 `/ai-edit/`（v0.12.0，決策 D36）
 
-店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/shops/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
+店主在後台用文字描述想要的改版（`#/design/new`）時，瀏覽器把請求送到 **同源** 的 `/ai-edit/v1/sites/<店號>/design-requests`，由 `deploy/nginx.conf.template` 轉給 ai-edit orchestrator。這樣 CSP 的 `connect-src` 維持 `'self'`（不必為 orchestrator 多開一個來源）。
 
 - **環境變數 `ADMIN_AI_EDIT_ORIGIN`（選填）**：orchestrator 的 origin，例如 `http://ai-edit:8787`（**只接受 `http://主機[:埠]`**：這是內部連線，location 沒有 TLS 名稱與驗證設定，所以 https 在啟動時直接拒絕；無路徑、無引號或分號；`deploy/require-origins.sh` 會檢查）。沒有開通 AI 改版的商家不用設：未設時指向一個永遠解析不到的名稱，送出頁會顯示「AI 改版服務目前無法使用」，不會有任何資料離開容器。`ADMIN_RESOLVER` 同 `/content.schema.json`（變數 `proxy_pass` + `resolver`，主機名稱在每次請求時才解析，後台不會因為它解析不到而起不來）。
-- **只轉一條路徑、一種方法**：`POST /ai-edit/v1/shops/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
+- **只轉一條路徑、一種方法**：`POST /ai-edit/v1/sites/<數字>/design-requests`。其他路徑回 404、其他方法回 403（nginx 的 limit_except）。請求內容上限 40k（intake 本身的上限是 32 KiB）。
 - **用戶端位址**：`X-Forwarded-For` 與 `X-Real-IP` 一律**覆寫**成 nginx 看到的 `$remote_addr`（絕不用 `$proxy_add_x_forwarded_for`），用戶端自帶的同名標頭無法偽造；orchestrator 只有在 `AIEDIT_TRUST_PROXY=true` 且連線來自這個 proxy 時才信任 `X-Real-IP`。自訂 nginx 要保留這兩行。
 - **轉發什麼**：`Authorization`（店主自己的後台 token；orchestrator 拿它向平台確認這個人是店主）與 `Idempotency-Key`。**不**轉發 `Cookie`、Cloudflare Access 的身分標頭；orchestrator 回的 `Set-Cookie`、`Content-Security-Policy` 等不會到瀏覽器。
 - **tunnel**：`/ai-edit/` 不需要新的 ingress 規則（它和靜態檔同一個 hostname，進到這個 nginx 後才轉出去）。orchestrator 本身**不可**直接對外。

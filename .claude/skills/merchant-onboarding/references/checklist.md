@@ -39,17 +39,17 @@ Agent: the admin ships inside the same repo (`admin/`), static, no build.
 Content store. **BUILT (first slice): schema registration and page creation.** Reference: `docs/content-schema.md`.
 
 - [ ] The schema to register: the shop's own `public/content.schema.json` (the template ships one aligned with `public/content.js`; run `node scripts/check-content-schema.mjs --lint` after any edit). The platform's starter `docs/content-schema/starter.content.schema.json` is the same content. **Registration stays a human step**: a human with `content.manage` uses the admin screen "內容結構" (dry run, then the confirmation dialog) or the dry-run script. After registering: the declared documents exist as empty drafts; fill and publish them in the admin (content screens), then check the storefront (it falls back to the defaults of `content.js` for anything unpublished) and the preview link from the editor screen (`?content_preview=<token>`, valid about 10 minutes).
-- [ ] H (shop owner or platform admin, node `content.manage`) runs `PUT /api/v1/admin/shops/{id}/content/schema?dry_run=true`, reads the report (`ok` / `needs_attention` / `orphaned`, `removed_paths`), then the same call without `dry_run`. If it answers 409 `removals_require_confirmation`, review the paths and repeat with `confirm_removals=true` only if intended. 422 details name the offending JSON Pointer.
-- [ ] `GET /api/v1/admin/shops/{id}/content/schema` returns version 1; `.../versions` lists it. (There is no `content_schema_registered` setup-status flag.)
-- [ ] The auto-created `home` page holds an empty placeholder: if the schema has a `home` type it shows `needs_attention`; save it once with real content (`PUT /pages/{id}`), then publish. Create other pages with `POST /pages` (`type_key` from the schema, not `global`), `PUT`, `POST /pages/{id}/publish`; verify with `GET /api/v1/render/page?path=/<slug>` and the publishable key.
+- [ ] H (shop owner or platform admin, node `content.manage`) runs `PUT /api/v1/admin/sites/{id}/content/schema?dry_run=true`, reads the report (`ok` / `needs_attention` / `orphaned`, `removed_paths`), then the same call without `dry_run`. If it answers 409 `removals_require_confirmation`, review the paths and repeat with `confirm_removals=true` only if intended. 422 details name the offending JSON Pointer.
+- [ ] `GET /api/v1/admin/sites/{id}/content/schema` returns version 1; `.../versions` lists it. (There is no `content_schema_registered` setup-status flag.)
+- [ ] Content lives in key-based documents (`GET/PUT /api/v1/admin/sites/{id}/content/documents/{key}`); the legacy `pages` endpoints and `GET /api/v1/render/page` were removed from the platform API. Fill each declared document and publish it; verify with the storefront (`GET /api/v1/site/content`) and the publishable key.
 - [ ] Staff roles get no `content.*` permissions by default and editors get view and edit only (never publish or manage); grant publish deliberately.
-- [ ] **PLANNED, not built (skip):** key-based content documents and `GET /api/v1/shop/content`, revisions and restore, the preview token endpoint, the publish hook (deploy-hook URL on an allowlisted host), and the template's `ShopCommerce.content` / admin content screens. Until then the merchant's copy is still read from `public/content.js` by the storefront.
+- [ ] **PLANNED, not built (skip):** key-based content documents and `GET /api/v1/site/content`, revisions and restore, the preview token endpoint, the publish hook (deploy-hook URL on an allowlisted host), and the template's `ShopCommerce.content` / admin content screens. Until then the merchant's copy is still read from `public/content.js` by the storefront.
 
 Platform side (agent, against local/throwaway stack unless the operator authorises production reads):
 
 - [ ] `make openapi` (contract checks; no infra) and `make test` pass if the platform code was touched (it should not be).
-- [ ] `GET .../setup-status`: `owner_assigned`, `owner_password_set`, `shipping_method_active`, `payment_credentials_set`, `publishable_key_active` all true (`home_published` reflects the CMS home page: it is true only after a content schema is registered and the home page is saved and published).
-- [ ] Storefront read-back with the key: `curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/shop/products"`, `/categories`, `/shipping-methods` return the expected catalogue; images present.
+- [ ] `GET .../setup-status`: `owner_assigned`, `owner_password_set`, `shipping_method_active`, `payment_credentials_set`, `publishable_key_active` all true.
+- [ ] Storefront read-back with the key: `curl -s -H "X-Publishable-Key: $PK" "$API/api/v1/site/products"`, `/categories`, `/shipping-methods` return the expected catalogue; images present.
 - [ ] CORS: from the browser at the storefront origin the three calls above succeed. If `curl` works but the browser fails, the origin is not registered (or has the wrong purpose).
 - [ ] Guest checkout end to end on stage: place an order, follow the ECPay stage redirect, confirm the payment webhook turns the order paid (`ECPAY_RETURN_URL` reachable), check the order in the admin. (`cd e2e && node commerce-path.mjs` is the platform regression chain: it needs a throwaway stack with `make seed-demo` data and tests the demo shop, not the new merchant; run it only if platform code changed, never against production or the main database.)
 - [ ] Customer email: with SMTP configured the order and payment emails arrive; without it nothing is sent (expected).
@@ -59,7 +59,7 @@ Admin side (runbook section 6, all five are required):
 - [ ] `curl -i https://api.example.com/api/v1/admin/me` returns 404.
 - [ ] Incognito open of `https://admin.shop.example.com/` goes to the Access login; `curl -i https://admin.shop.example.com/api/v1/admin/me` without cookie is stopped by Access (302/403).
 - [ ] After the one-time PIN the admin login works for the owner; `__Secure-admin_refresh` is HttpOnly and localStorage holds no token.
-- [ ] From the merchant admin domain, a `fetch` to `/api/v1/admin/shops/{another shop id}/me` returns 403.
+- [ ] From the merchant admin domain, a `fetch` to `/api/v1/admin/sites/{another shop id}/me` returns 403.
 - [ ] From the same session, `/api/v1/admin/accounts` returns 403 (and 200 for the platform owner on the platform admin domain).
 - [ ] `GET https://admin.shop.example.com/api/v1/admin/branding` returns 200 with the shop name; on an unregistered domain 404.
 - [ ] Owner flows: password link works once and a reused link is 404; owner can open orders, products, upload an image (R2 CORS), invite a staff member (link shown once, `delivery:"manual"`).
@@ -68,7 +68,7 @@ Admin side (runbook section 6, all five are required):
 ## Go-live (step 16, human)
 
 - [ ] Operator approves, in writing in the conversation, each of: switching `ECPAY_CHECKOUT_URL` to the production URL (platform-wide: affects every shop), the owner entering production MerchantID/HashKey/HashIV, the production push of the storefront.
-- [ ] Shop `status` set to 1 (`PUT .../shops/{id}` `{"status":1}`) if it was held at 2.
+- [ ] Shop `status` set to 1 (`PUT .../sites/{id}` `{"status":1}`) if it was held at 2.
 - [ ] Stage publishable key revoked if a separate stage key was used; production key present in the storefront.
 - [ ] One low-value real payment, then refund/cancel by the merchant per their process.
 - [ ] Hand-over note to the owner: where to log in, how staff are invited (links are manual), who to call. No secrets in it.

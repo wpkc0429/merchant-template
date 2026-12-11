@@ -68,7 +68,7 @@ function platform(opts = {}) {
     if (p === '/guest/checkout') return Promise.resolve(json(201, { order: { id: 1, subtotal_amount: 100, shipping_fee: 0, total_amount: 100 }, order_access_token: 'oat' }));
     if (!who) return Promise.resolve(json(401, { error: { code: 'unauthorized' } }));
     if (p === '/me') return Promise.resolve(json(200, { id: 7, email: who }));
-    if (p === '/points') return Promise.resolve(json(200, { shop_id: 1, member_id: 7, points: 34, level_id: 2, level: { name: '銀卡', discount_percent: 5, min_points: 30 } }));
+    if (p === '/points') return Promise.resolve(json(200, { site_id: 1, member_id: 7, points: 34, level_id: 2, level: { name: '銀卡', discount_percent: 5, min_points: 30 } }));
     if (p.startsWith('/points/transactions')) return Promise.resolve(json(200, { transactions: [{ id: 1, points_delta: 34, kind: 0, reason: 'order', order_id: 5, created_at: 'x' }], page: 2, page_size: 5, total: 11 }));
     if (p.startsWith('/orders/5/shipments')) return Promise.resolve(json(200, { shipments: [] }));
     if (p === '/orders/5/payments') return Promise.resolve(json(201, { redirect_form: { method: 'POST', action: 'https://pay.example.test', fields: { a: '1' } } }));
@@ -536,7 +536,7 @@ test('review round 2: a 401 on a fresh token fails the call but leaves storage a
   const fx = platform(), t = tab(fx);
   await t.M.login({ email: 'a@example.test', password: 'password1', remember: true });
   const orig = fx.fetch;
-  fx.fetch = (u, i) => (new URL(u).pathname.startsWith('/api/v1/shop/orders') ? Promise.resolve(json(401, null)) : orig(u, i));
+  fx.fetch = (u, i) => (new URL(u).pathname.startsWith('/api/v1/site/orders') ? Promise.resolve(json(401, null)) : orig(u, i));
   assert.equal((await t.M.listOrders()).reason, 'auth');
   assert.ok(stored(t), 'the stored token survives');
 });

@@ -1,8 +1,8 @@
 // Design history API (platform change design-history): the READ routes the core uses (PR1 of T1-T4, docs/DECISIONS.md D13).
-//   GET /admin/shops/{id}/design/requests                  -> a page of request summaries
-//   GET /admin/shops/{id}/design/requests/{requestId}      -> one request (+ ETag, kept INSIDE this module, never handed out)
-//   GET /admin/shops/{id}/design/requests/{requestId}/events
-//   GET /admin/shops/{id}/design/state                     -> the current design per site + pending_approval_count
+//   GET /admin/sites/{id}/design/requests                  -> a page of request summaries
+//   GET /admin/sites/{id}/design/requests/{requestId}      -> one request (+ ETag, kept INSIDE this module, never handed out)
+//   GET /admin/sites/{id}/design/requests/{requestId}/events
+//   GET /admin/sites/{id}/design/state                     -> the current design per site + pending_approval_count
 // Everything the design layer receives is a plain camelCase object built by the normalize functions below: unknown keys are
 // dropped (a new platform field never leaks through), no shop id, no token, no ETag, no signed URL, no raw response.
 // All text fields are DATA: the screens must render them as text. This file builds no DOM and checks no permission (core/design-history.js does).
@@ -26,7 +26,7 @@ export const EVENT_LIMIT = 100;
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_PAGE_SIZE = 20;
 
-const base = (shopID) => `/admin/shops/${shopID}/design`;
+const base = (shopID) => `/admin/sites/${shopID}/design`;
 
 // The review basis (ETag, head and candidate sha) stays here. A later approve call reads it through reviewBasis(); the design layer never sees it.
 const BASIS_MAX = 64;

@@ -1,7 +1,7 @@
 /* ============================================================
    commerce/content.js — LOCKED COMMERCE LAYER (do not edit from design work).
 
-   Platform content store consumer: the published content documents (GET /api/v1/shop/content?include=content),
+   Platform content store consumer: the published content documents (GET /api/v1/site/content?include=content),
    plus the SAFE RENDERING HELPERS the design layer must use to put content on the page.
 
    Loading   ShopCommerce.content.ready(keys?) starts ONE request (publishable key, If-None-Match revalidation with the
@@ -11,7 +11,7 @@
    Cache     in memory, plus a 5 minute sessionStorage copy of the PUBLISHED response (shape-validated on read, per shop,
              key "shopcommerce:content:<shop hash>"). Preview responses are never cached, persisted or revalidated.
    Preview   ?content_preview=<token> is removed from the URL at once (history.replaceState), kept in memory only, and sent
-             as the X-Preview-Token header to GET /api/v1/shop/content/{key}/preview for every key that is published or
+             as the X-Preview-Token header to GET /api/v1/site/content/{key}/preview for every key that is published or
              that the design layer asked for in ready(keys). A banner (#shop-preview-banner) is shown.
    Safety    text(el, v) textContent only; richText(el, html) rebuilds the DOM from the platform allowlist
              (commerce/content-allowlist.js); link/safeHref accept http, https, mailto, tel and relative paths only;
@@ -223,7 +223,7 @@
     lastCheck = Date.now();
     var headers = {};
     if (listEtag && previewState === 'off') headers['If-None-Match'] = listEtag;
-    return apiFetch('/api/v1/shop/content?include=content', { headers: headers, timeoutMs: FETCH_TIMEOUT_MS }).then(function (r) {
+    return apiFetch('/api/v1/site/content?include=content', { headers: headers, timeoutMs: FETCH_TIMEOUT_MS }).then(function (r) {
       if (r.status === 304) return 'same';
       if (r.status !== 200) return 'failed';                // 404 (unknown key), 429, 5xx, network (0): keep what we have
       var next = validDocs(r.data);
@@ -258,7 +258,7 @@
     return fetchPublished().then(function () {
       var keys = Object.keys(docs).concat(wantKeys).filter(function (k, i, a) { return KEY_RE.test(k) && a.indexOf(k) === i; }).slice(0, MAX_PREVIEW_KEYS);
       return Promise.all(keys.map(function (k) {
-        return apiFetch('/api/v1/shop/content/' + encodeURIComponent(k) + '/preview', { headers: { 'X-Preview-Token': previewToken }, timeoutMs: FETCH_TIMEOUT_MS })
+        return apiFetch('/api/v1/site/content/' + encodeURIComponent(k) + '/preview', { headers: { 'X-Preview-Token': previewToken }, timeoutMs: FETCH_TIMEOUT_MS })
           .then(function (r) { return { k: k, r: r }; });
       })).then(function (res) {
         var ok = 0, denied = 0;

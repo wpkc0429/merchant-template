@@ -1,5 +1,5 @@
 // The shop's own ECPay credentials (CORE, docs/DECISIONS.md D31). The ONLY place where HashKey and HashIV are put into a request body.
-//   GET /admin/shops/{id}/ecpay-credentials  (payment_credential.manage = the owner)
+//   GET /admin/sites/{id}/ecpay-credentials  (payment_credential.manage = the owner)
 //        -> {configured, merchant_id, choose_payment, hash_key_configured, hash_iv_configured, updated_at, environment, checkout_host, production_available, production_blockers}
 //        HashKey and HashIV are NEVER in a response; only whether they are set.
 //   PUT  same path {merchant_id, hash_key?, hash_iv?, choose_payment?}   an empty or absent hash_key / hash_iv keeps the stored one; the first save needs both.
@@ -41,7 +41,7 @@ export function validateCredentials(raw, { firstTime = false, currentChoose = ""
   return { ok: true, value };
 }
 
-const path = (shopID) => `/admin/shops/${encodeURIComponent(shopID)}/ecpay-credentials`;
+const path = (shopID) => `/admin/sites/${encodeURIComponent(shopID)}/ecpay-credentials`;
 const str = (v) => (typeof v === "string" ? v : "");
 function pick(d) {
   const o = d && typeof d === "object" ? d : {};

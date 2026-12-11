@@ -4,7 +4,7 @@ import { takeApi } from "./api.js";
 const { api, apiRaw } = takeApi(); // boot phase only: sealed before the design layer loads (lib/api.js)
 import { listOrders } from "./orders.js";
 
-const base = (shopID) => `/admin/shops/${shopID}`;
+const base = (shopID) => `/admin/sites/${shopID}`;
 export const MEMBERS_PAGE_SIZE = 20;
 
 export async function listMembers(shopID, { page = 1, q = "" } = {}) {

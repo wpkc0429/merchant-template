@@ -111,11 +111,11 @@ const server = createServer(async (req, res) => {
     }
     if (a !== "/admin/branding" && a !== "/admin/auth/login" && (req.headers.authorization || "") !== "Bearer " + S.valid) return json(res, 401, { error: { code: "unauthorized", message: "RAW" } });
     if (a === "/admin/me") return json(res, 200, { id: S.role === "owner" ? 1 : S.role === "editor" ? 2 : 3, email: `${S.role}@example.com`, sids: [1], platform_permissions: [] });
-    if (a === "/admin/shops/1/me") return json(res, 200, { permissions: PERMS[S.role] });
+    if (a === "/admin/sites/1/me") return json(res, 200, { permissions: PERMS[S.role] });
     if (a === "/admin/branding") return json(res, 200, { name: "Test Shop", branding: {} });
     if (a === "/admin/media/config") return json(res, 200, { enabled: false });
-    if (a === "/admin/shops/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
-    if (m === "GET" && a === "/admin/shops/1/design/requests") {
+    if (a === "/admin/sites/1/branding") return json(res, 200, { name: "Test Shop", branding: {} });
+    if (m === "GET" && a === "/admin/sites/1/design/requests") {
       S.listCalls++;
       if (S.storage503) return json(res, 503, { error: { code: "design_storage_not_configured", message: "RAW" } });
       if (S.listError) return json(res, 500, { error: { code: "boom", message: "RAW" } });
@@ -125,7 +125,7 @@ const server = createServer(async (req, res) => {
       const all = S.empty ? [] : [...S.reqs.values()].filter((r) => (!site || r.site === site) && (!status || r.status === status)).sort(order);
       return json(res, 200, { requests: all.slice((page - 1) * size, page * size), page, page_size: size, total: all.length });
     }
-    if (m === "GET" && a === "/admin/shops/1/design/state") {
+    if (m === "GET" && a === "/admin/sites/1/design/state") {
       if (S.stateFail) return json(res, 500, { error: { code: "boom", message: "RAW" } });
       const pend = (site) => [...S.reqs.values()].filter((r) => r.site === site && r.status === "awaiting_approval").length;
       return json(res, 200, { sites: [
@@ -133,7 +133,7 @@ const server = createServer(async (req, res) => {
         { site: "admin", untracked_changes: 0, current_request_id: ADM1, current_tag: "design-admin-1", core_version: "0.4.2", pending_approval_count: pend("admin") },
       ], pending_approval_count: pend("storefront") + pend("admin"), ...(S.designEnabledRaw !== undefined ? { design_enabled: S.designEnabledRaw } : S.noDesignEnabledField ? {} : { design_enabled: S.designEnabled !== false }) });
     }
-    let mm = /^\/admin\/shops\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
+    let mm = /^\/admin\/sites\/1\/design\/requests\/([0-9a-f-]+)(\/[a-z-]+)?$/.exec(a);
     if (mm) {
       const id = mm[1], sub = mm[2] || "", r = S.reqs.get(id);
       if (!r) return json(res, 404, { error: { code: "not_found", message: "no" } });
@@ -549,7 +549,7 @@ try {
     await pg.waitForSelector(".shell", { timeout: 15000 });
     await settle(pg);
     check("login works and lands on the requested screen with data", (await pg.locator(T("dh-row")).count()) === 20);
-    check("the list request carried the token issued by login", S.log.filter((x) => x.a === "/admin/shops/1/design/requests").every((x) => x.auth === "Bearer " + S.valid));
+    check("the list request carried the token issued by login", S.log.filter((x) => x.a === "/admin/sites/1/design/requests").every((x) => x.auth === "Bearer " + S.valid));
     const rf = S.refreshCount;
     S.valid = "tok-expired";
     await pg.locator(T("dh-site-admin")).click();
@@ -588,7 +588,7 @@ try {
     await pg.goto(URL0 + "#/design", { waitUntil: "load" });
     await pg.waitForSelector(T("login-email"), { timeout: 15000 });
     check("preview host: a refresh without the scope shows the 'not a preview host' notice (not 'expired')", /沒有設定成預覽主機/.test(await pg.locator(T("login-notice")).innerText().catch(() => "")) && !/已到期/.test(await pg.locator(T("login-notice")).innerText().catch(() => "")));
-    check("preview host: a refresh WITHOUT scope preview_ro is dropped (no session, back at login, no shop request)", (await pg.locator(".shell").count()) === 0 && S.log.filter((x) => x.a.startsWith("/admin/shops")).length === 0);
+    check("preview host: a refresh WITHOUT scope preview_ro is dropped (no session, back at login, no shop request)", (await pg.locator(".shell").count()) === 0 && S.log.filter((x) => x.a.startsWith("/admin/sites")).length === 0);
     S.loginScope = "none";
     await pg.fill(T("login-email"), "owner@example.com"); await pg.fill(T("login-password"), "correct horse battery");
     await pg.click(T("login-submit"));

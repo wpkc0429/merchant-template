@@ -14,12 +14,12 @@ if (mode === "capture") {
   const out = resolve(process.argv[3]);
   mkdirSync(out, { recursive: true });
   const ownerToken = await apiLogin(OWNER);
-  const orders = (await req("GET", "/admin/shops/1/orders?page=1&page_size=5", { token: ownerToken })).json.orders;
+  const orders = (await req("GET", "/admin/sites/1/orders?page=1&page_size=5", { token: ownerToken })).json.orders;
   const detailOrder = orders.find((o) => (o.items || []).some((i) => i.gift_message)) || orders[0];
-  const shippedOrder = (await req("GET", "/admin/shops/1/orders?page=1&page_size=50&fulfillment_status=1", { token: ownerToken })).json.orders[0];
-  const members = (await req("GET", "/admin/shops/1/members?page=1&page_size=5", { token: ownerToken })).json.members;
-  const prods = (await req("GET", "/admin/shops/1/products?page=1&page_size=5", { token: ownerToken })).json.products;
-  const cats = (await req("GET", "/admin/shops/1/categories?flat=1", { token: ownerToken })).json.categories;
+  const shippedOrder = (await req("GET", "/admin/sites/1/orders?page=1&page_size=50&fulfillment_status=1", { token: ownerToken })).json.orders[0];
+  const members = (await req("GET", "/admin/sites/1/members?page=1&page_size=5", { token: ownerToken })).json.members;
+  const prods = (await req("GET", "/admin/sites/1/products?page=1&page_size=5", { token: ownerToken })).json.products;
+  const cats = (await req("GET", "/admin/sites/1/categories?flat=1", { token: ownerToken })).json.categories;
   const views = [
     ["home", "/"], ["orders", "/orders"], ["order-detail", `/orders/${detailOrder.id}`],
     ...(shippedOrder ? [["order-detail-shipped", `/orders/${shippedOrder.id}`]] : []),

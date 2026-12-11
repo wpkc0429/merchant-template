@@ -182,7 +182,7 @@ export async function readCappedText(res, max = 64 * 1024) {
 }
 
 export async function uploadOne({ fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), api, shop, request, key, shot, bytes, manifestB64, log = () => {} }) {
-  const url = `${api}/api/v1/design-service/shops/${shop}/requests/${request}/screenshots/${shot.phase}/${shot.role}/${shot.viewport}/${shot.view_key}`;
+  const url = `${api}/api/v1/design-service/sites/${shop}/requests/${request}/screenshots/${shot.phase}/${shot.role}/${shot.viewport}/${shot.view_key}`;
   const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'image/png', 'X-Capture-Manifest': manifestB64, 'X-Content-SHA256': shot.sha256 };
   if (Number.isInteger(shot.diff_ppm)) headers['X-Diff-Ppm'] = String(shot.diff_ppm);
   let hashRetried = false;
@@ -341,8 +341,8 @@ export async function runCapture(opts, { log = console.log, scrub }) {
       const ownerToken = await ownerApiToken({ api, adminOrigin, login: owner });
       scrub.add(ownerToken);
       const get = async (p) => (await (await fetch(`${api}/api/v1${p}`, { headers: { Authorization: `Bearer ${ownerToken}` }, redirect: "error", signal: AbortSignal.timeout(30000) })).json());
-      const orders = (await get(`/admin/shops/${shop}/orders?page=1&page_size=5`)).orders || [];
-      const prods = (await get(`/admin/shops/${shop}/products?page=1&page_size=5`)).products || [];
+      const orders = (await get(`/admin/sites/${shop}/orders?page=1&page_size=5`)).orders || [];
+      const prods = (await get(`/admin/sites/${shop}/products?page=1&page_size=5`)).products || [];
       const paths = { home: '/', orders: '/orders', 'order-detail': orders[0] ? `/orders/${orders[0].id}` : null, products: '/products', 'product-edit': prods[0] ? `/products/${prods[0].id}` : null, members: '/members', reports: '/reports' };
       const vps = Object.entries(VIEWPORTS).map(([w, h]) => [Number(w), h]);
       // logged out: the login screen
@@ -379,7 +379,7 @@ export async function runCapture(opts, { log = console.log, scrub }) {
         await ctx.close();
       }
     } else {
-      const products = (await (await fetch(`${api}/api/v1/shop/products?page=1&page_size=20`, { headers: { "X-Publishable-Key": pk }, redirect: "error", signal: AbortSignal.timeout(30000) })).json()).products || [];
+      const products = (await (await fetch(`${api}/api/v1/site/products?page=1&page_size=20`, { headers: { "X-Publishable-Key": pk }, redirect: "error", signal: AbortSignal.timeout(30000) })).json()).products || [];
       const prod = products.find((p) => (p.skus || []).some((s) => s.is_active !== false && !(typeof s.stock_qty === 'number' && s.stock_qty <= 0)));
       for (const [vw, vh] of Object.entries(VIEWPORTS).map(([w, h]) => [Number(w), h])) {
         const ctx = await newContext(vw, vh), page = await ctx.newPage(); await withClock(page);

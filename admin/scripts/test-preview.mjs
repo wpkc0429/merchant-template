@@ -136,9 +136,9 @@ if (!PREVIEW) {
   reset(); { const o = g.fetch; g.fetch = async () => { throw new TypeError("Failed to fetch https://x.example/?sig=SECRET"); }; const e = await rejects(() => data.getVersionPreview(PID)); g.fetch = o;
     ok("a network failure is generic too (no raw message)", e instanceof ActionError && e.reason === "network" && !/SECRET/.test(e.message)); }
   // ── request + read ──
-  reset(); on("POST", `/admin/shops/7/design/requests/${RID}/version-preview`, { status: 202, body: apiPreview() });
+  reset(); on("POST", `/admin/sites/7/design/requests/${RID}/version-preview`, { status: 202, body: apiPreview() });
   const p = await actions.requestVersionPreview(RID);
-  ok("request: POST to the right route, shop bound by the core", calls.length === 1 && calls[0].method === "POST" && calls[0].url.endsWith(`/api/v1/admin/shops/7/design/requests/${RID}/version-preview`));
+  ok("request: POST to the right route, shop bound by the core", calls.length === 1 && calls[0].method === "POST" && calls[0].url.endsWith(`/api/v1/admin/sites/7/design/requests/${RID}/version-preview`));
   ok("request: normalized, waiting", p.state === "waiting" && p.id === PID && p.tag === "design-2026-10-01" && p.readOnly === true && p.origin === "");
   const dump = JSON.stringify(p);
   ok("no token, no shop id, no raw field in what the design layer gets", !/test-token|shop|requested_by|preview_origin/i.test(dump) && !("target_tag" in p));
@@ -241,13 +241,13 @@ if (!PREVIEW) {
   const { api } = net;
   for (const m of ["POST", "PUT", "PATCH", "DELETE"]) {
     reset();
-    const e = await rejects(() => api(m, "/admin/shops/7/products", {}));
+    const e = await rejects(() => api(m, "/admin/sites/7/products", {}));
     ok(`api ${m} refused in preview mode`, e && e.status === 403 && e.code === "read_only" && calls.length === 0);
   }
   reset(); on("GET", "/design/version-previews/", { body: apiPreview({ status: "ready", origin: "https://p.example" }) });
   ok("reads still work (getVersionPreview)", (await data.getVersionPreview(PID)).state === "ready" && calls[0].method === "GET");
-  reset(); on("GET", "/admin/shops/7/products", { body: [] });
-  ok("a plain GET still goes out", (await rejects(() => api("GET", "/admin/shops/7/products"))) === null && calls.length === 1);
+  reset(); on("GET", "/admin/sites/7/products", { body: [] });
+  ok("a plain GET still goes out", (await rejects(() => api("GET", "/admin/sites/7/products"))) === null && calls.length === 1);
   // the banner
   ok("banner installs on a preview host", banner.installPreviewBanner() === true && body.children.length === 1 && body.children[0].getAttribute("data-kind") === PREVIEW);
   ok("banner shows the tag and the preview kind", body.children[0].textContent.includes("design-2026-11-01") && body.children[0].textContent.includes(PREVIEW === "change" ? "改版預覽" : "版本預覽"));

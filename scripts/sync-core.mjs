@@ -164,7 +164,12 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
   if (!existsSync(path.join(fromRoot, 'template.json'))) throw new Refuse(`${fromRoot} has no template.json: pass a template checkout`);
   if (realpathSync(fromRoot).toLowerCase() === realpathSync(root).toLowerCase()) throw new Refuse('--from points at this repo itself');
   const theirs = readJson(path.join(fromRoot, 'template.json'));
-  if (theirs.name !== mine.name) throw new Refuse(`template name mismatch: this repo follows "${mine.name}", --from is "${theirs.name}"`);
+  // A renamed template (e.g. merchant-template -> site-template) lists its old name(s) in template.json `formerNames`; only the template's own
+  // list is trusted (never this repo's), and each entry must be a plain non-empty string. The merchant's template.json then adopts the new name.
+  const formerOk = Array.isArray(theirs.formerNames) && theirs.formerNames.every((n) => typeof n === 'string' && n.trim() !== '');
+  const renamed = theirs.name !== mine.name;
+  if (renamed && !(formerOk && theirs.formerNames.includes(mine.name))) throw new Refuse(`template name mismatch: this repo follows "${mine.name}", --from is "${theirs.name}"${Array.isArray(theirs.formerNames) && theirs.formerNames.length ? ` (its formerNames: ${JSON.stringify(theirs.formerNames)} do not include this repo's name)` : ''}`);
+  if (renamed) console.log(`template renamed: "${mine.name}" -> "${theirs.name}" (accepted through the template's formerNames)`);
   if (theirs.isTemplate !== true) throw new Refuse('--from is not a template checkout (its template.json does not say isTemplate: true)');
   let cmp;
   try { cmp = cmpSemver(theirs.version, mine.version); } catch (e) { throw new Refuse(`bad version: ${e.message}`); }
@@ -315,7 +320,7 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
 
     // version records and the path lists (merchant-specific fields stay)
     remember('template.json'); remember('.template-version');
-    const next = { ...mine, version: theirs.version, description: theirs.description ?? mine.description, sites: theirs.sites, ...(theirs.sharedDesignPaths ? { sharedDesignPaths: theirs.sharedDesignPaths } : {}), lockedPaths: theirs.lockedPaths, merchantOwnedPaths: theirs.merchantOwnedPaths, templateOnlyPaths: theirs.templateOnlyPaths, keepExtraPaths: theirs.keepExtraPaths, manifests: theirs.manifests, sync: theirs.sync };
+    const next = { ...mine, name: theirs.name, ...(theirs.formerNames ? { formerNames: theirs.formerNames } : {}), version: theirs.version, description: theirs.description ?? mine.description, sites: theirs.sites, ...(theirs.sharedDesignPaths ? { sharedDesignPaths: theirs.sharedDesignPaths } : {}), lockedPaths: theirs.lockedPaths, merchantOwnedPaths: theirs.merchantOwnedPaths, templateOnlyPaths: theirs.templateOnlyPaths, keepExtraPaths: theirs.keepExtraPaths, manifests: theirs.manifests, sync: theirs.sync };
     writeFileSync(path.join(root, 'template.json'), JSON.stringify(next, null, 2) + '\n');
     const prevVersionFile = existsSync(path.join(root, '.template-version')) ? readFileSync(path.join(root, '.template-version'), 'utf8') : '';
     writeFileSync(path.join(root, '.template-version'), withHistory(prevVersionFile, theirs.version, `${new Date().toISOString().slice(0, 10)} sync ${mine.version} -> ${theirs.version} from ${sourceNote}`));

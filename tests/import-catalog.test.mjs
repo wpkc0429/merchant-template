@@ -68,20 +68,20 @@ function mockPlatform() {
       let x;
       if (req.method === 'POST' && p === '/auth/login') return send(200, { access_token: 'tok' });
       if (req.headers.authorization !== 'Bearer tok' && !p.startsWith('/__upload')) return send(401, { error: 'no' });
-      if (req.method === 'GET' && p === '/shops/1/categories') return send(200, { categories: tree() });
-      if (req.method === 'POST' && p === '/shops/1/categories') { const c = { id: id(), ...body, parent_id: body.parent_id ?? null }; db.cats.push(c); return send(201, c); }
-      if ((x = m(/^\/shops\/1\/categories\/(\d+)$/)) && req.method === 'PUT') { Object.assign(db.cats.find((c) => c.id === +x[1]), body); return send(200, {}); }
-      if (req.method === 'GET' && p === '/shops/1/products') return send(200, { products: db.prods, page: 1, page_size: 100, total: db.prods.length });
-      if (req.method === 'POST' && p === '/shops/1/products') {
+      if (req.method === 'GET' && p === '/sites/1/categories') return send(200, { categories: tree() });
+      if (req.method === 'POST' && p === '/sites/1/categories') { const c = { id: id(), ...body, parent_id: body.parent_id ?? null }; db.cats.push(c); return send(201, c); }
+      if ((x = m(/^\/sites\/1\/categories\/(\d+)$/)) && req.method === 'PUT') { Object.assign(db.cats.find((c) => c.id === +x[1]), body); return send(200, {}); }
+      if (req.method === 'GET' && p === '/sites/1/products') return send(200, { products: db.prods, page: 1, page_size: 100, total: db.prods.length });
+      if (req.method === 'POST' && p === '/sites/1/products') {
         const prod = { id: id(), ...body, images: [], skus: body.skus.map((s) => ({ ...s, id: id() })) };
         db.prods.push(prod); return send(201, prod);
       }
-      if ((x = m(/^\/shops\/1\/products\/(\d+)$/)) && req.method === 'PUT') {
+      if ((x = m(/^\/sites\/1\/products\/(\d+)$/)) && req.method === 'PUT') {
         const prod = db.prods.find((q) => q.id === +x[1]); db.puts++;
         const skus = body.skus.map((s) => ({ ...s, id: s.id || id() }));
         Object.assign(prod, body, { skus }); return send(200, prod);
       }
-      if ((x = m(/^\/shops\/1\/categories\/(\d+)\/product-order$/))) {
+      if ((x = m(/^\/sites\/1\/categories\/(\d+)\/product-order$/))) {
         const cid = +x[1];
         const members = db.prods.filter((q) => (q.category_ids || []).includes(cid)).map((q) => q.id);
         const order = db.orders[cid] || members;
@@ -89,14 +89,14 @@ function mockPlatform() {
         db.orders[cid] = body.product_ids; return send(200, {});
       }
       if (req.method === 'GET' && p === '/media/config') return send(200, { enabled: true });
-      if (req.method === 'POST' && p === '/shops/1/media/uploads') { const uid = 'u' + id(); db.uploads[uid] = body; return send(200, { upload_id: uid, upload_url: `http://127.0.0.1:${server.address().port}/api/v1/admin/__upload/${uid}`, headers: { 'content-type': body.content_type } }); }
+      if (req.method === 'POST' && p === '/sites/1/media/uploads') { const uid = 'u' + id(); db.uploads[uid] = body; return send(200, { upload_id: uid, upload_url: `http://127.0.0.1:${server.address().port}/api/v1/admin/__upload/${uid}`, headers: { 'content-type': body.content_type } }); }
       if (req.method === 'PUT' && p.startsWith('/__upload/')) { db.log.push(`PUT ${p} ${raw.length}B ${req.headers['content-type']}`); res.writeHead(200); return res.end(); }
-      if ((x = m(/^\/shops\/1\/products\/(\d+)\/images$/)) && req.method === 'POST') { const prod = db.prods.find((q) => q.id === +x[1]); prod.images.push({ id: id(), alt: body.alt }); return send(201, {}); }
-      if (req.method === 'GET' && p === '/shops/1/shipping-methods') return send(200, { shipping_methods: db.ships });
-      if (req.method === 'POST' && p === '/shops/1/shipping-methods') { db.ships.push({ id: id(), ...body }); return send(201, {}); }
-      if ((x = m(/^\/shops\/1\/shipping-methods\/(\d+)$/)) && req.method === 'PUT') { Object.assign(db.ships.find((s) => s.id === +x[1]), body); return send(200, {}); }
-      if (req.method === 'GET' && p === '/shops/1/allowed-origins') return send(200, { origins: db.origins });
-      if (req.method === 'POST' && p === '/shops/1/allowed-origins') { db.origins.push(body); return send(201, {}); }
+      if ((x = m(/^\/sites\/1\/products\/(\d+)\/images$/)) && req.method === 'POST') { const prod = db.prods.find((q) => q.id === +x[1]); prod.images.push({ id: id(), alt: body.alt }); return send(201, {}); }
+      if (req.method === 'GET' && p === '/sites/1/shipping-methods') return send(200, { shipping_methods: db.ships });
+      if (req.method === 'POST' && p === '/sites/1/shipping-methods') { db.ships.push({ id: id(), ...body }); return send(201, {}); }
+      if ((x = m(/^\/sites\/1\/shipping-methods\/(\d+)$/)) && req.method === 'PUT') { Object.assign(db.ships.find((s) => s.id === +x[1]), body); return send(200, {}); }
+      if (req.method === 'GET' && p === '/sites/1/allowed-origins') return send(200, { origins: db.origins });
+      if (req.method === 'POST' && p === '/sites/1/allowed-origins') { db.origins.push(body); return send(201, {}); }
       send(404, { error: 'unmocked ' + req.method + ' ' + p });
     });
   });
@@ -120,7 +120,7 @@ test('import-catalog against a mock platform: creates everything, is idempotent,
     // dry run with credentials: reads only
     let r = await runImport(base, ['--dry-run']);
     assert.equal(r.status, 0, r.out);
-    assert.equal(db.calls.some((c) => c.startsWith('POST /shops') || c.startsWith('PUT')), false, 'dry run must not write');
+    assert.equal(db.calls.some((c) => c.startsWith('POST /sites') || c.startsWith('PUT')), false, 'dry run must not write');
     assert.equal(db.prods.length, 0);
 
     // real run

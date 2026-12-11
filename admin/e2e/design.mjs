@@ -86,7 +86,7 @@ try {
   check("the confirm step is still there (core): declining leaves the order alone", true);
   await page.locator("dialog[open] .btn--ghost").first().click();
   await page.waitForTimeout(500);
-  check("declined: the order is NOT cancelled", (await req("GET", `/admin/shops/1/orders/${o1.id}`, { token: ownerToken })).json.status === 0);
+  check("declined: the order is NOT cancelled", (await req("GET", `/admin/sites/1/orders/${o1.id}`, { token: ownerToken })).json.status === 0);
   check("no page errors", page.errors.length === 0, page.errors.join("|"));
   await page.context().close();
   restore();
@@ -185,17 +185,17 @@ try {
   check("shipping without a carrier is refused by the core's validation", true);
   await T(page, "x-ship").click();
   await waitToast(page, /還沒有付款/);
-  check("shipping an unpaid order is refused by the core's state rule", (await req("GET", `/admin/shops/1/orders/${o2.id}/shipments`, { token: ownerToken })).json.shipments.length === 0);
+  check("shipping an unpaid order is refused by the core's state rule", (await req("GET", `/admin/sites/1/orders/${o2.id}/shipments`, { token: ownerToken })).json.shipments.length === 0);
   await T(page, "x-cancel").click();
   await page.locator("dialog[open] .dlg__title").waitFor();
   check("cancel goes through the core's confirm dialog (the design cannot skip it)", /取消訂單/.test(await page.locator("dialog[open] .dlg__title").innerText()));
   await page.locator("dialog[open] .btn--ghost").first().click();
   await waitToast(page, /declined/);
-  check("declining the confirm: order untouched", (await req("GET", `/admin/shops/1/orders/${o2.id}`, { token: ownerToken })).json.status === 0);
+  check("declining the confirm: order untouched", (await req("GET", `/admin/sites/1/orders/${o2.id}`, { token: ownerToken })).json.status === 0);
   await T(page, "x-cancel").click();
   await page.locator("dialog[open] [data-testid=confirm-yes]").click();
   await waitToast(page, /done/);
-  check("accepting the confirm cancels the order", (await req("GET", `/admin/shops/1/orders/${o2.id}`, { token: ownerToken })).json.status === 1);
+  check("accepting the confirm cancels the order", (await req("GET", `/admin/sites/1/orders/${o2.id}`, { token: ownerToken })).json.status === 1);
   await page.context().close();
 
   // staff on the same custom screens
@@ -207,10 +207,10 @@ try {
   await T(page, "x-cancel").click();
   await waitToast(page, /沒有權限/);
   check("staff: cancel is refused by the core (permission) before any confirm or request", (await page.locator("dialog[open]").count()) === 0 && !page.apiCalls().some((u) => /\/cancel/.test(u)));
-  check("staff: the order is still open", (await req("GET", `/admin/shops/1/orders/${o3.id}`, { token: ownerToken })).json.status === 0);
+  check("staff: the order is still open", (await req("GET", `/admin/sites/1/orders/${o3.id}`, { token: ownerToken })).json.status === 0);
   await T(page, "x-ship").click();
   await waitToast(page, /沒有權限/);
-  check("staff: shipping is refused by the core (no shipment.create)", (await req("GET", `/admin/shops/1/orders/${o3.id}/shipments`, { token: ownerToken })).json.shipments.length === 0);
+  check("staff: shipping is refused by the core (no shipment.create)", (await req("GET", `/admin/sites/1/orders/${o3.id}/shipments`, { token: ownerToken })).json.shipments.length === 0);
   await page.context().close();
   restore();
 
@@ -250,11 +250,11 @@ try {
   await T(page, "l-code").fill(`${slugName}-M`);
   await T(page, "l-save").click();
   await waitToast(page, /saved \d+/);
-  const made = (await req("GET", `/admin/shops/1/products?q=${slugName}`, { token: ownerToken })).json.products[0];
+  const made = (await req("GET", `/admin/sites/1/products?q=${slugName}`, { token: ownerToken })).json.products[0];
   check("the restructured form created the product with no English subtitle", Boolean(made) && made.subtitle === "" && made.skus.length === 1, JSON.stringify(made));
   await page.context().close();
   // editing an existing S/M/L product through a form that only knows M must not drop S or L
-  const full = (await req("GET", "/admin/shops/1/products?page_size=100", { token: ownerToken })).json.products.find((x) => (x.skus || []).length >= 3 && x.subtitle);
+  const full = (await req("GET", "/admin/sites/1/products?page_size=100", { token: ownerToken })).json.products.find((x) => (x.skus || []).length >= 3 && x.subtitle);
   page = await newPage();
   await login(page, OWNER);
   await page.goto(SITE + `/#/products/${full.id}`);
@@ -262,10 +262,10 @@ try {
   await T(page, "l-title").fill(full.title + " ");
   await T(page, "l-save").click();
   await waitToast(page, /saved/);
-  const after = (await req("GET", `/admin/shops/1/products/${full.id}`, { token: ownerToken })).json;
+  const after = (await req("GET", `/admin/sites/1/products/${full.id}`, { token: ownerToken })).json;
   check("an existing product keeps ALL its SKUs and its subtitle when the screen omits them (core SKU safety)", after.skus.length === full.skus.length && after.skus.every((s) => full.skus.some((o) => o.id === s.id && o.sku_code === s.sku_code && o.price_amount === s.price_amount)) && after.subtitle === full.subtitle, JSON.stringify(after.skus.map((s) => s.sku_code)));
   await page.context().close();
-  await req("PUT", `/admin/shops/1/products/${full.id}`, { token: ownerToken, body: { title: full.title } });
+  await req("PUT", `/admin/sites/1/products/${full.id}`, { token: ownerToken, body: { title: full.title } });
   restore();
 
   // ───────────────────────────────────────────────────────────────────
@@ -433,7 +433,7 @@ try {
     check("the editable lead-in is applied (it may be reworded) but sits next to the warning", d.all.includes("放心，這個動作隨時可以復原。") && d.all.includes(FIXED));
     await page.locator("dialog[open] .btn--ghost").first().click();
     await page.waitForTimeout(300);
-    check("declined: the order is NOT cancelled", (await req("GET", `/admin/shops/1/orders/${w1.id}`, { token: ownerToken })).json.status === 0);
+    check("declined: the order is NOT cancelled", (await req("GET", `/admin/sites/1/orders/${w1.id}`, { token: ownerToken })).json.status === 0);
     await page.context().close();
     restore();
 
@@ -476,7 +476,7 @@ try {
   // ───────────────────────────────────────────────────────────────────
   section("D8. The admin works under the strict CSP that is REQUIRED for serving");
   const csp = "default-src 'self'; " + SCRIPT_SRC + "; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:9000; connect-src 'self' http://127.0.0.1:9000; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
-  const cspProduct = (await req("POST", "/admin/shops/1/products", { token: ownerToken, body: { title: `CSP ${runId}`, slug: `csp-${runId}`, status: 0, skus: [{ sku_code: `csp-${runId}-M`, options: { size: "M" }, price_amount: 100, currency: "TWD", stock_qty: 1, is_active: true }] } })).json;
+  const cspProduct = (await req("POST", "/admin/sites/1/products", { token: ownerToken, body: { title: `CSP ${runId}`, slug: `csp-${runId}`, status: 0, skus: [{ sku_code: `csp-${runId}-M`, options: { size: "M" }, price_amount: 100, currency: "TWD", stock_qty: 1, is_active: true }] } })).json;
   // Playwright-fulfilled documents are treated as non-local by Chromium, so allow the loopback MinIO in this browser only.
   const cspBrowser = hookBrowser(await chromium.launch({ args: ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests,LocalNetworkAccessPermissionPolicy"] }));
   page = await newPage({}, cspBrowser);
@@ -497,7 +497,7 @@ try {
   check("under the CSP: no Content-Security-Policy violation was reported", violations.length === 0, violations.join(" | "));
   await page.context().close();
   await cspBrowser.close();
-  await req("DELETE", `/admin/shops/1/products/${cspProduct.id}`, { token: ownerToken });
+  await req("DELETE", `/admin/sites/1/products/${cspProduct.id}`, { token: ownerToken });
 } finally {
   restore();
   await browser.close();

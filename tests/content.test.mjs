@@ -174,7 +174,7 @@ describe('loader: ETag, cache, failure', () => {
     assert.equal(C.get('story'), null); assert.equal(C.get(5), null); assert.equal(C.get('__proto__'), null); assert.equal(C.get('constructor'), null);
     assert.deepEqual(Object.keys(C.all()).sort(), ['faq', 'global']);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].path, '/api/v1/shop/content?include=content');
+    assert.equal(calls[0].path, '/api/v1/site/content?include=content');
     assert.equal(calls[0].headers['If-None-Match'], undefined);
   });
   test('ready() is one request however often it is called', async () => {
@@ -248,7 +248,7 @@ describe('loader: ETag, cache, failure', () => {
 describe('preview mode', () => {
   const PUB = docs({ global: { brand: { name: 'Published' } }, home: { hero: { title: 'P' } } });
   const apiFetch = (p, o) => {
-    if (p.startsWith('/api/v1/shop/content?')) return ok(PUB);
+    if (p.startsWith('/api/v1/site/content?')) return ok(PUB);
     const m = /^\/api\/v1\/shop\/content\/([a-z0-9-]+)\/preview$/.exec(p);
     if (m && o.headers['X-Preview-Token'] === 'tok-preview-1') return { status: 200, data: { key: m[1], type_key: m[1], title: m[1], schema_version: 1, content: { draft: m[1] }, meta: {}, status: 0, draft_rev: 2, preview: true } };
     return { status: 403, data: null };
@@ -264,7 +264,7 @@ describe('preview mode', () => {
     assert.equal(store.size, 0, 'nothing written to sessionStorage');
     assert.ok(calls.every((c) => c.headers['If-None-Match'] === undefined));
     const pv = calls.filter((c) => c.path.endsWith('/preview'));
-    assert.deepEqual(pv.map((c) => c.path).sort(), ['/api/v1/shop/content/global/preview', '/api/v1/shop/content/home/preview', '/api/v1/shop/content/story/preview']);
+    assert.deepEqual(pv.map((c) => c.path).sort(), ['/api/v1/site/content/global/preview', '/api/v1/site/content/home/preview', '/api/v1/site/content/story/preview']);
     assert.ok(pv.every((c) => c.headers['X-Preview-Token'] === 'tok-preview-1'));
     assert.ok(!calls.some((c) => c.path.includes('tok-preview-1')), 'the token is never in a URL');
     const banner = doc.getElementById('shop-preview-banner');

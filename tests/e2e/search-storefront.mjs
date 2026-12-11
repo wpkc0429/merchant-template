@@ -88,10 +88,10 @@ const fake = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(204);
   if (u.pathname === '/__set') { Object.assign(S, JSON.parse(u.searchParams.get('v'))); return send(200, {}); }
   if (req.headers['x-publishable-key'] !== KEY) return send(404, { error: 'unknown_publishable_key' });
-  if (u.pathname === '/api/v1/shop/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }] });
-  if (u.pathname === '/api/v1/shop/categories') return send(200, { categories: Object.values(CATS).map((c, i) => ({ ...c, parent_id: null, position: i, children: [] })) });
-  if (u.pathname.startsWith('/api/v1/shop/content')) return send(503, { error: 'unavailable' });
-  if (u.pathname === '/api/v1/shop/products') {
+  if (u.pathname === '/api/v1/site/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }] });
+  if (u.pathname === '/api/v1/site/categories') return send(200, { categories: Object.values(CATS).map((c, i) => ({ ...c, parent_id: null, position: i, children: [] })) });
+  if (u.pathname.startsWith('/api/v1/site/content')) return send(503, { error: 'unavailable' });
+  if (u.pathname === '/api/v1/site/products') {
     const p = u.searchParams;
     const searching = SEARCH_KEYS.some((k) => p.has(k)) || p.get('page_size') === '24';
     if (searching) S.reqs.push({ url: req.url, p: Object.fromEntries([...new Set([...p.keys()])].map((k) => [k, p.getAll(k)])), at: Date.now() });

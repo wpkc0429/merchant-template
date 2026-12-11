@@ -149,6 +149,41 @@ test('sync-core refuses a template whose locked paths reach into the design laye
   assert.equal(git(m.dir, 'status', '--porcelain').out.trim(), '');
 });
 
+const renameTpl = (name, former) => newTemplate(V2, (d) => { const tj = JSON.parse(read(d, 'template.json')); tj.name = name; if (former !== undefined) tj.formerNames = former; write(d, 'template.json', JSON.stringify(tj, null, 2) + '\n'); });
+
+test('sync-core: a renamed template is accepted only when its formerNames lists this repo\'s template name; the merchant adopts the new name', () => {
+  const m = editedMerchant();
+  const before = JSON.parse(read(m.dir, 'template.json'));
+  let r = sync(m.dir, renameTpl('site-template'), '--yes');
+  assert.equal(r.status, 2, r.out); assert.match(r.out, /name mismatch/);
+  r = sync(m.dir, renameTpl('site-template', ['something-else']), '--yes');
+  assert.equal(r.status, 2, r.out); assert.match(r.out, /name mismatch/); assert.match(r.out, /formerNames/);
+  r = sync(m.dir, renameTpl('site-template', [before.name, 7]), '--yes');
+  assert.equal(r.status, 2, r.out); assert.match(r.out, /name mismatch/);
+  r = sync(m.dir, renameTpl('site-template', 'merchant-template'), '--yes');
+  assert.equal(r.status, 2, r.out); assert.match(r.out, /name mismatch/);
+  assert.equal(JSON.parse(read(m.dir, 'template.json')).name, before.name, 'a refused sync changes nothing');
+  r = sync(m.dir, renameTpl('site-template', [before.name]), '--dry-run');
+  assert.equal(r.status, 0, r.out); assert.match(r.out, /template renamed/);
+  assert.equal(JSON.parse(read(m.dir, 'template.json')).name, before.name, 'a dry run changes nothing');
+  r = sync(m.dir, renameTpl('site-template', [before.name]), '--yes');
+  assert.equal(r.status, 0, r.out); assert.match(r.out, /template renamed: "merchant-template" -> "site-template"/);
+  const after = JSON.parse(read(m.dir, 'template.json'));
+  assert.equal(after.name, 'site-template'); assert.deepEqual(after.formerNames, [before.name]); assert.equal(after.isTemplate, false); assert.equal(after.version, V2);
+  assert.deepEqual(after.merchant, before.merchant);
+});
+
+test('sync-core: the same-name sync does not add formerNames and a merchant repo\'s own formerNames never widens the check', () => {
+  const m = editedMerchant();
+  const tj = JSON.parse(read(m.dir, 'template.json')); tj.formerNames = ['site-template']; write(m.dir, 'template.json', JSON.stringify(tj, null, 2) + '\n');
+  git(m.dir, 'add', '-A'); git(m.dir, 'commit', '-q', '-m', 'merchant lists a former name');
+  const r = sync(m.dir, renameTpl('site-template'), '--yes');
+  assert.equal(r.status, 2, r.out); assert.match(r.out, /name mismatch/);
+  const ok = sync(m.dir, newTemplate(), '--yes');
+  assert.equal(ok.status, 0, ok.out);
+  assert.equal(JSON.parse(read(m.dir, 'template.json')).name, 'merchant-template');
+});
+
 test('sync-core refuses to run in the template, from a different template name, and from a non-template', () => {
   const tpl = newTemplate();
   let r = node(['scripts/sync-core.mjs', '--from', tpl, '--yes'], TEMPLATE);

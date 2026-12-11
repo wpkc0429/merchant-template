@@ -51,7 +51,7 @@ async function confirmDialog(page, { yes = true } = {}) {
   return warning;
 }
 const publicDoc = async (key) => {
-  const r = await fetch(`${API}/api/v1/shop/content/${key}`, { headers: { "X-Publishable-Key": PUBLISHABLE_KEY, "Cache-Control": "no-cache" } });
+  const r = await fetch(`${API}/api/v1/site/content/${key}`, { headers: { "X-Publishable-Key": PUBLISHABLE_KEY, "Cache-Control": "no-cache" } });
   return { status: r.status, json: r.status === 200 ? await r.json() : null };
 };
 
@@ -66,12 +66,12 @@ section("C1. Schema screen: dry run is read-only, registration needs the owner's
   await page.goto(SITE + "/#/content-schema");
   await T(page, "schema-status").waitFor();
   await page.waitForTimeout(500);
-  const before = await req("GET", "/admin/shops/1/content/schema/versions", { token: ownerToken });
+  const before = await req("GET", "/admin/sites/1/content/schema/versions", { token: ownerToken });
   const versionsBefore = before.json?.versions?.length ?? 0;
   await T(page, "schema-dryrun").click();
   await T(page, "schema-dryrun-summary").waitFor();
   check("the dry run shows a report", (await T(page, "schema-dryrun-report").innerText()).length > 0);
-  const after = await req("GET", "/admin/shops/1/content/schema/versions", { token: ownerToken });
+  const after = await req("GET", "/admin/sites/1/content/schema/versions", { token: ownerToken });
   check("the dry run registered nothing (version count unchanged)", (after.json?.versions?.length ?? 0) === versionsBefore);
   await shot(page, "schema-1280");
 
@@ -82,7 +82,7 @@ section("C1. Schema screen: dry run is read-only, registration needs the owner's
     const warning = await confirmDialog(page, { yes: false });
     check("the registration dialog carries the core's fixed warning", /店主|AI|自動化/.test(warning), warning);
     await page.waitForTimeout(400);
-    const cancelled = await req("GET", "/admin/shops/1/content/schema/versions", { token: ownerToken });
+    const cancelled = await req("GET", "/admin/sites/1/content/schema/versions", { token: ownerToken });
     check("cancelling the dialog registers nothing", (cancelled.json?.versions?.length ?? 0) === versionsBefore);
   }
   // now confirm (a second dialog may follow when the platform wants the removals confirmed)
@@ -99,7 +99,7 @@ section("C1. Schema screen: dry run is read-only, registration needs the owner's
     }
   }
   await waitToast(page, /已註冊為|不需要註冊/);
-  const reg = await req("GET", "/admin/shops/1/content/schema", { token: ownerToken });
+  const reg = await req("GET", "/admin/sites/1/content/schema", { token: ownerToken });
   check("the shop now has the template's format-2 schema registered", reg.status === 200 && reg.json.format === 2 && !!reg.json.schema.types.home, JSON.stringify(reg.json)?.slice(0, 80));
   await page.goto(SITE + "/#/content");
   await T(page, "content-row").first().waitFor();
@@ -263,9 +263,9 @@ section("C7. Gating: editor (view + edit) and staff (nothing)");
   await ed.waitForTimeout(800);
   check("the schema screen is blocked for the editor (no dry run, no register)", (await T(ed, "schema-dryrun").count()) === 0 && (await T(ed, "schema-register").count()) === 0 && /沒有開啟這個功能|權限/.test(await ed.locator("body").innerText()));
   const edToken = await apiLogin(editorCreds);
-  const pubTry = await req("POST", "/admin/shops/1/content/documents/home/publish", { token: edToken, body: {} });
+  const pubTry = await req("POST", "/admin/sites/1/content/documents/home/publish", { token: edToken, body: {} });
   check("the API agrees: the editor cannot publish (403)", pubTry.status === 403, String(pubTry.status));
-  const regTry = await req("PUT", "/admin/shops/1/content/schema?dry_run=true", { token: edToken, body: { format: 2, types: {} } });
+  const regTry = await req("PUT", "/admin/sites/1/content/schema?dry_run=true", { token: edToken, body: { format: 2, types: {} } });
   check("the API agrees: the editor cannot register or dry-run a schema (403)", regTry.status === 403, String(regTry.status));
   await shot(ed, "editor-1280");
   await ed.context().close();

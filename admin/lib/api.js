@@ -184,7 +184,7 @@ async function api(method, path, body) { return (await apiRaw(method, path, body
  */
 async function apiRaw(method, path, body, extraHeaders) { return send(url, method, path, body, extraHeaders); }
 
-/** The same authenticated call (token, one refresh, the Access and disabled-account handling) against the AI edit intake: path is like `/shops/1/design-requests`. */
+/** The same authenticated call (token, one refresh, the Access and disabled-account handling) against the AI edit intake: path is like `/sites/1/design-requests`. */
 async function aiEdit(method, path, body, extraHeaders) { return send(aiUrl, method, path, body, extraHeaders); }
 
 async function send(toUrl, method, path, body, extraHeaders) {
@@ -216,17 +216,17 @@ async function send(toUrl, method, path, body, extraHeaders) {
   }
   // A disabled account's unexpired access token gets 403 from RBAC while /admin/me answers 401.
   // A disabled MEMBERSHIP (shop_user.status) keeps /admin/me at 200 but every shop path 403s,
-  // including GET /admin/shops/{id}/me. A plain missing-permission 403 leaves both at 200.
+  // including GET /admin/sites/{id}/me. A plain missing-permission 403 leaves both at 200.
   // A platform-enforced preview refusal is final and calm: nothing to probe (the session is fine, the preview is read-only).
   const previewDenied = res.status === 403 && (await peekCode(res)) === "preview_read_only";
   if (res.status === 403 && path !== "/admin/me" && !previewDenied) {
-    const shopMe = /^\/admin\/shops\/(\d+)\//.exec(path);
+    const shopMe = /^\/admin\/sites\/(\d+)\//.exec(path);
     let lost = "";
     try {
       const probe = await accessAwareFetch(url("/admin/me"), { headers: { Authorization: `Bearer ${accessToken}` } });
       if (probe.status === 401) lost = "account";
       else if (probe.ok && shopMe && !path.endsWith("/me")) {
-        const sp = await accessAwareFetch(url(`/admin/shops/${shopMe[1]}/me`), { headers: { Authorization: `Bearer ${accessToken}` } });
+        const sp = await accessAwareFetch(url(`/admin/sites/${shopMe[1]}/me`), { headers: { Authorization: `Bearer ${accessToken}` } });
         if (sp.status === 403) lost = "membership";
       }
     } catch { /* offline: just report the 403 */ }

@@ -9,7 +9,7 @@ const { apiRaw } = takeApi(); // boot phase only (lib/api.js)
 import { cleanText } from "./design-history.js";
 import { isId } from "./versionpreview.js";
 
-const base = (shopID, id) => `/admin/shops/${shopID}/design/requests/${id}`;
+const base = (shopID, id) => `/admin/sites/${shopID}/design/requests/${id}`;
 export const NOTE_MAX = 500;
 const SHA_RE = /^[0-9a-f]{40}$/;
 

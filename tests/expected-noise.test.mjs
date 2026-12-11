@@ -80,7 +80,7 @@ test('isHttpFailure allows exactly one status on exactly one path (the provoked 
   const T = 'Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)';
   assert.ok(isHttpFailure('error', T, O + '/api/v1/admin/me', '/api/v1/admin/me', 422));
   assert.ok(!isHttpFailure('error', T, O + '/api/v1/admin/me', '/api/v1/admin/me', 500), 'another status is a real failure');
-  assert.ok(!isHttpFailure('error', T, O + '/api/v1/admin/shops/1/me', '/api/v1/admin/me', 422), 'another path is a real failure');
+  assert.ok(!isHttpFailure('error', T, O + '/api/v1/admin/sites/1/me', '/api/v1/admin/me', 422), 'another path is a real failure');
   assert.ok(!isHttpFailure('error', T, O + '/api/v1/admin/me/x', '/api/v1/admin/me', 422));
   assert.ok(!isHttpFailure('warning', T, O + '/api/v1/admin/me', '/api/v1/admin/me', 422));
   assert.ok(!isHttpFailure('error', 'Refused to connect (status of 4220)', O + '/api/v1/admin/me', '/api/v1/admin/me', 422));

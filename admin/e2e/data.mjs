@@ -51,18 +51,18 @@ export async function payOrder(token) {
 
 /** Test catalogue lookup through the admin API: returns {sku: {size -> sku_id}, shipping: id}. */
 export async function catalog(ownerToken) {
-  const prods = (await req("GET", "/admin/shops/1/products?page_size=100&status=1", { token: ownerToken })).json.products;
+  const prods = (await req("GET", "/admin/sites/1/products?page_size=100&status=1", { token: ownerToken })).json.products;
   const skus = [];
   for (const p of prods.filter((x) => x.title.includes("｜"))) for (const s of p.skus || []) if (s.is_active && s.stock_qty > 5) skus.push({ id: s.id, product: p.title, size: s.options?.size, price: s.price_amount, code: s.sku_code });
-  const ship = (await req("GET", "/admin/shops/1/shipping-methods", { token: ownerToken })).json.shipping_methods.filter((m) => m.is_active);
+  const ship = (await req("GET", "/admin/sites/1/shipping-methods", { token: ownerToken })).json.shipping_methods.filter((m) => m.is_active);
   return { skus, ship };
 }
 
 /** Makes the test products plentiful again so reruns on the same throwaway DB behave the same. */
 export async function restockStock(ownerToken, qty = 50) {
-  const prods = (await req("GET", "/admin/shops/1/products?page_size=100&status=1", { token: ownerToken })).json.products.filter((x) => x.title.includes("｜"));
+  const prods = (await req("GET", "/admin/sites/1/products?page_size=100&status=1", { token: ownerToken })).json.products.filter((x) => x.title.includes("｜"));
   for (const p of prods) {
-    await req("PUT", `/admin/shops/1/products/${p.id}`, { token: ownerToken, body: { skus: p.skus.map((s) => ({ ...s, stock_qty: qty, is_active: true })) } });
+    await req("PUT", `/admin/sites/1/products/${p.id}`, { token: ownerToken, body: { skus: p.skus.map((s) => ({ ...s, stock_qty: qty, is_active: true })) } });
   }
   return prods.length;
 }

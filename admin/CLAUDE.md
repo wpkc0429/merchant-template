@@ -34,7 +34,7 @@ node e2e/parity.mjs capture <dir> | compare <a> <b>      # 390／1280 逐頁截�
 
 - **契約**：遵守 ecommerce `docs/admin-frontend-integration.md`。access token 只在記憶體；同源（非 localhost）用 cookie 模式（登入 `refresh_transport:"cookie"`，refresh／logout 送 `{}` ＋ `X-Admin-Refresh: 1`）；單飛 refresh；Access 過期（fetch TypeError 或 HTML 回應）整頁重載一次（30 秒防迴圈）；403 後探測 `/admin/me`。非 localhost 一律 `location.origin`，`config.local.js` 只在 localhost 載入（gitignored）。
 - **連結 token**（set-password／accept-invite）只在記憶體、讀到就 `history.replaceState` 清掉、不寫任何儲存。
-- **權限**：`can(node)` 來自 `GET /admin/shops/{id}/me`；導覽與路由依最終 view 需要的節點限制。這只是體驗層，API 才是授權。
+- **權限**：`can(node)` 來自 `GET /admin/sites/{id}/me`；導覽與路由依最終 view 需要的節點限制。這只是體驗層，API 才是授權。
 - **商品 PUT 是 SKU 全量取代**：UI 絕不提供刪除 SKU（不賣就 `is_active=false`）；`lib/catalog.js` 的 `saveProduct` 在 PUT 前重讀商品，與表單載入時的 SKU 不同即拒絕（`StaleProductError`），payload 以剛讀到的 SKU 為底，並斷言每個既有 SKU id 都在；`ctx.actions.saveProduct` 另外保證畫面省略或關掉既有尺寸時該 SKU 原封不動。不得繞過它。
 - **圖片是子資源**，走專屬端點、即時生效，不在商品 PUT 裡。重排的順序從伺服器剛讀到的列表算。HEIC 必須在瀏覽器轉 JPEG，轉檔後重驗大小。
 - **金額**是 TWD 整數（`price_amount` 3400＝NT$3,400），絕不縮放。時間用台北時區顯示。
@@ -48,7 +48,7 @@ node e2e/parity.mjs capture <dir> | compare <a> <b>      # 390／1280 逐頁截�
 - **點數不是金額**：點數用「N 點」，絕不經 `formatMoney`；折扣是百分比。訪客（`registered=false`）與註冊會員要分開顯示。
 - **報表**不重算 API 的數字；唯一的衍生是圖表的零值日（沒有符合條件的訂單 ＝ 0）。口徑與「不是現金流量表」要寫在畫面上。
 - **邀請連結**：先看 `delivery`（`manual` 才有 `invite_url`，只顯示一次；`email` 不含連結）。只能邀 `merchant_assignable` 角色。店主與自己不可停用（按鈕停用、API 回 403／409）。
-- **成員資格被停用**：`api.js` 在 403 後探測 `/admin/me`（帳號）與 `/admin/shops/{id}/me`（成員資格），任一失效就登出並顯示「帳號已被停用」；單純缺權限的 403 不登出。
+- **成員資格被停用**：`api.js` 在 403 後探測 `/admin/me`（帳號）與 `/admin/sites/{id}/me`（成員資格），任一失效就登出並顯示「帳號已被停用」；單純缺權限的 403 不登出。
 - 錯誤中文化：`ctx.errorMessage(err, {409: "…"})` 讓各動作覆寫通用訊息；核心拒絕（權限／狀態／驗證）是 `ActionError`（`isActionError`、`kind`、`fields`），訊息已本地化。
 - 首頁數字：低庫存門檻是常數 `LOW_STOCK_THRESHOLD`（`lib/dashboard.js`）；店員看不到庫存（沒有 `product.view`）。
 

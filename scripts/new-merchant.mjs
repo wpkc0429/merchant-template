@@ -234,7 +234,7 @@ Next steps (see .claude/skills/merchant-onboarding for the platform side):
                                        node scripts/check-content-schema.mjs        (offline lint only: add --lint)
           Read the report: ok / needs_attention / orphaned, removed_paths.
        b. register for real: in the merchant's admin, screen "內容結構" (dry-run report, then the core's confirmation dialog;
-          needs ADMIN_SITE_ORIGIN on the admin host), or PUT /api/v1/admin/shops/<id>/content/schema (curl recipe: platform
+          needs ADMIN_SITE_ORIGIN on the admin host), or PUT /api/v1/admin/sites/<id>/content/schema (curl recipe: platform
           docs/content-schema.md; the merchant-onboarding skill step 11a)
        c. only if the platform answers 409 removals_require_confirmation: review what would be dropped, then repeat with
           ?confirm_removals=true.

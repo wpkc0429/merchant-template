@@ -18,7 +18,7 @@
    node scripts/check-scope.mjs admin --base "$BASE"        # 後台：範圍 + admin/scripts/check-design.mjs --base
    ```
    0 通過／1 違規（照訊息修正再跑）／2 用法或環境錯誤（什麼都沒判斷）。**絕不執行任何 `--update`**（那會重寫雜湊清單，只有人類在「核心變更」時才能做；AI 不論理由都不做），**絕不執行 `scripts/sync-core.mjs`、`scripts/new-merchant.mjs`**。
-   **內容 schema（`public/content.schema.json`）：註冊是「只有人類」的步驟。** 改這個檔案不會註冊任何東西；AI、CI、部署 hook、無人值守的腳本**絕不**呼叫平台的註冊端點（`PUT /api/v1/admin/shops/{id}/content/schema`），也不持有、不要求 `content.manage` 的帳密。AI 最多改檔、跑 `node scripts/check-content-schema.mjs --lint`（離線），再交給人類做 dry run 與註冊（`.claude/skills/merchant-onboarding`）。schema 的每個字串要有 `default` 與 `maxLength`、每個陣列要有 `maxItems`、每個物件 `additionalProperties:false`；欄位要與 `content.js` 對得上。
+   **內容 schema（`public/content.schema.json`）：註冊是「只有人類」的步驟。** 改這個檔案不會註冊任何東西；AI、CI、部署 hook、無人值守的腳本**絕不**呼叫平台的註冊端點（`PUT /api/v1/admin/sites/{id}/content/schema`），也不持有、不要求 `content.manage` 的帳密。AI 最多改檔、跑 `node scripts/check-content-schema.mjs --lint`（離線），再交給人類做 dry run 與註冊（`.claude/skills/merchant-onboarding`）。schema 的每個字串要有 `default` 與 `maxLength`、每個陣列要有 `maxItems`、每個物件 `additionalProperties:false`；欄位要與 `content.js` 對得上。
    **嚴格 CSP 是部署的硬性要求**（`public/_headers`、`admin/deploy/`，皆鎖定）：設計層不得需要內嵌 `<script>`、`on*=` 屬性、`eval` 或第三方腳本／字型；`index.html` 不可加行內 script。
    **不可逆動作的確認對話框，其警告文字固定在核心**（`admin/core/warnings.js`），後台設計層只能改標題、前導文字與按鈕字樣（`confirm.<id>.title/.text/.yes`），不能定義、改寫或隱藏警告；任何想這麼做的需求都是升級事項。
 4. **不推送、不部署、不合併、不開 PR**：推上 `main` 會自動部署店面。完成後**停在商家核可這一步**：回報變更檔案、白話摘要、守門員輸出、預覽方式與做不到的部分，等人核可。
@@ -145,12 +145,12 @@ hash 路由。`applyHash()` 從 `location.hash` 推導 `state.route` / `state.ca
 
 `state.submit`（`{ status, key, error, order, paymentIssue }`）曾經是全站唯一的非同步狀態；現在多了 `state.catalog`（商品／SKU／配送方式，見「商品目錄是平台資料，不是本地陣列」）——這是本站刻意等到「第二個非同步需求出現」才做的抽象化，而且做法仍是各自一組獨立的 state，不是共用的請求層。兩者都經由商務層的 `apiFetch()` 包裝（注入 `X-Publishable-Key`、選用的 `Authorization` / 自訂標頭、15 秒逾時；設計層看不到它，只呼叫 `Commerce.loadCatalog()` / `Commerce.checkout.*`），但狀態形狀各自維護。
 
-- **`submit.key` 兼作回應歸屬判斷**：進入 `checkout` 路由時（`resetCheckout()`）產生新的冪等鍵，送出訂單時以 `Idempotency-Key` 請求標頭送給 `POST /api/v1/shop/guest/checkout`（平台 API，不是本站自己的端點）。回應抵達時比對 `key !== state.submit.key`；不等代表訪客已經離開這次結帳（換頁或已重試），該回應 MUST NOT 觸發重繪切換或改路由。唯一例外：過期但**成立**的訂單仍要清空購物袋並用 `flash()` 提示——訂單真的已經在伺服器成立了，購物袋留著才是錯的。離開 `checkout` 路由時 `submit.key` 重置為 `''`，這就是「已離開」的判斷依據。
+- **`submit.key` 兼作回應歸屬判斷**：進入 `checkout` 路由時（`resetCheckout()`）產生新的冪等鍵，送出訂單時以 `Idempotency-Key` 請求標頭送給 `POST /api/v1/site/guest/checkout`（平台 API，不是本站自己的端點）。回應抵達時比對 `key !== state.submit.key`；不等代表訪客已經離開這次結帳（換頁或已重試），該回應 MUST NOT 觸發重繪切換或改路由。唯一例外：過期但**成立**的訂單仍要清空購物袋並用 `flash()` 提示——訂單真的已經在伺服器成立了，購物袋留著才是錯的。離開 `checkout` 路由時 `submit.key` 重置為 `''`，這就是「已離開」的判斷依據。
 - **`Idempotency-Key`**：標頭由商務層送出，平台對同一把鍵的處理以平台的 `docs/storefront-integration.md` 為準（不要在這裡假設保護程度）。
 - **`submit.status === 'pending'` 或 `'redirecting'` 期間鎖表單**（`submitLocked()`）：送出按鈕、`prevStep`、所有欄位都要 `disabled`，避免飛行途中改動的內容與已送出的請求不一致。新增結帳步驟或輸入元素時記得接上這個狀態（`field()` 已處理既有欄位）。`redirecting` 是新狀態：guest checkout 成立、正要導向付款頁那段過渡期。
 - **價格完全由伺服器計算，用戶端不送出、不主張任何金額**——這與舊版（`worker.js` 時期的 `agreedTotal` / 409 `PRICE_CHANGED` 重新確認流程）不同，那整套機制已經刪除，沒有替代品。結帳畫面顯示的小計／運費只是送出前的**估計值**（本機算的，用 `state.catalog` 的 SKU 價格與配送方式運費），送出後一律改用伺服器回應（`order.subtotal_amount` / `shipping_fee` / `total_amount`）。
-- **付款是結帳之後的第二個請求**：`POST /api/v1/shop/guest/checkout` 成立後，若回應帶 `order_access_token`，接著呼叫 `POST /api/v1/shop/guest/order/payments` 取得 `redirect_url` 並導頁；沒有卡號欄位，本站從不收集任何卡片資訊。`order_access_token` 可能在成立的訂單上缺席（平台文件明載的已知邊界情況）——此時 UI 要能呈現「訂單已成立、付款需要另外處理」，不能說訂單失敗。`state.submit.paymentIssue`（`'no-token'` / `'init-failed'`）記錄這兩種情形，見 `checkoutView()` 的 `done` 分支。
-- **`#/order-status`（`DESKTOP_ONLY`）是付款返回頁**：從 `sessionStorage` 讀回下單時存的 order-access token，重新查 `GET /api/v1/shop/guest/order` 看 `payment_status`。平台的付款轉導沒有 `return_url` 可控，所以這是盡力而為的設計，不是驗證過的整合。
+- **付款是結帳之後的第二個請求**：`POST /api/v1/site/guest/checkout` 成立後，若回應帶 `order_access_token`，接著呼叫 `POST /api/v1/site/guest/order/payments` 取得 `redirect_url` 並導頁；沒有卡號欄位，本站從不收集任何卡片資訊。`order_access_token` 可能在成立的訂單上缺席（平台文件明載的已知邊界情況）——此時 UI 要能呈現「訂單已成立、付款需要另外處理」，不能說訂單失敗。`state.submit.paymentIssue`（`'no-token'` / `'init-failed'`）記錄這兩種情形，見 `checkoutView()` 的 `done` 分支。
+- **`#/order-status`（`DESKTOP_ONLY`）是付款返回頁**：從 `sessionStorage` 讀回下單時存的 order-access token，重新查 `GET /api/v1/site/guest/order` 看 `payment_status`。平台的付款轉導沒有 `return_url` 可控，所以這是盡力而為的設計，不是驗證過的整合。
 
 ### 其他約定
 

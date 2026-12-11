@@ -33,10 +33,10 @@ async function loadSession(preferredShopID) {
     return session;
   }
   state.shopID = ids.includes(preferredShopID) ? preferredShopID : ids[0];
-  const perms = await api("GET", `/admin/shops/${state.shopID}/me`);
+  const perms = await api("GET", `/admin/sites/${state.shopID}/me`);
   setPermissions(perms.permissions);
   try {
-    const b = await api("GET", `/admin/shops/${state.shopID}/branding`);
+    const b = await api("GET", `/admin/sites/${state.shopID}/branding`);
     state.shopName = b.name || "";
     state.branding = b.branding || null;
   } catch {

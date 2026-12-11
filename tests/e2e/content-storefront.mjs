@@ -54,10 +54,10 @@ const fake = http.createServer(async (req, res) => {
   }
   S.log.push({ path: u.pathname + u.search, inm: req.headers['if-none-match'] || null, preview: req.headers['x-preview-token'] || null, key: req.headers['x-publishable-key'] || null });
   if (req.headers['x-publishable-key'] !== KEY) return send(404, { error: 'unknown_publishable_key' });
-  if (u.pathname === '/api/v1/shop/products') return send(200, { products: [], total: 0 });
-  if (u.pathname === '/api/v1/shop/shipping-methods') return send(200, { shipping_methods: [] });
-  if (u.pathname === '/api/v1/shop/categories') return send(200, { categories: [] });
-  if (u.pathname.startsWith('/api/v1/shop/content')) {
+  if (u.pathname === '/api/v1/site/products') return send(200, { products: [], total: 0 });
+  if (u.pathname === '/api/v1/site/shipping-methods') return send(200, { shipping_methods: [] });
+  if (u.pathname === '/api/v1/site/categories') return send(200, { categories: [] });
+  if (u.pathname.startsWith('/api/v1/site/content')) {
     if (S.delay) await new Promise((r) => setTimeout(r, S.delay));
     if (S.mode === 'down') return send(503, { error: 'unavailable' });
     if (S.mode === 'limited') return send(429, { error: 'rate_limited' }, { 'retry-after': '1' });
@@ -120,9 +120,9 @@ try {
   check('no page or CSP errors', page.errors.length === 0, page.errors.join(' | '));
 
   section('2. ETag revalidation and the session cache');
-  const before = (await log()).filter((l) => l.path.startsWith('/api/v1/shop/content')).length;
+  const before = (await log()).filter((l) => l.path.startsWith('/api/v1/site/content')).length;
   await page.reload(); await page.waitForSelector('.brand, .app-header__brand'); await settle(page, 600);
-  const entries = (await log()).filter((l) => l.path.startsWith('/api/v1/shop/content'));
+  const entries = (await log()).filter((l) => l.path.startsWith('/api/v1/site/content'));
   const last = entries[entries.length - 1];
   check('the reload revalidated with If-None-Match "v1" (and the API answered 304)', entries.length > before && last.inm === '"v1"', JSON.stringify(last));
   check('the brand is the platform value right after the reload (served from the session cache)', (await brand(page)) === '平台品牌');

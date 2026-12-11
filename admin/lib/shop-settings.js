@@ -1,7 +1,7 @@
 // The shop's own settings (CORE, docs/DECISIONS.md D31): time zone, the admin branding and the customer order cancel policy.
-//   GET /admin/shops/{id}/settings   (shop.view)    -> {shop_id, timezone: string|null, effective_timezone: {name, source}, admin_branding: {logo_url, primary_color, accent_color},
+//   GET /admin/sites/{id}/settings   (site.view)    -> {site_id, timezone: string|null, effective_timezone: {name, source}, admin_branding: {logo_url, primary_color, accent_color},
 //                                                       customer_cancel_policy: {mode: "off"|"unpaid_only"|"unpaid_and_unshipped", cutoff_hours_before_delivery?: 0..1440}}
-//   PUT /admin/shops/{id}/settings   (shop.update)  {timezone}  OR  {admin_branding}  OR  {customer_cancel_policy}   (three separate saves: each leaves the others untouched;
+//   PUT /admin/sites/{id}/settings   (site.update)  {timezone}  OR  {admin_branding}  OR  {customer_cancel_policy}   (three separate saves: each leaves the others untouched;
 //                                                    an omitted key means "unchanged", and the policy object REPLACES the stored one, so the save re-reads it to carry the optional cutoff over)
 // Like lib/profile.js the API calls are NOT exported by name: they sit behind a boot-phase capability (takeShopSettingsApi), so no module imported after
 // sealApi() (a design module) can call them. This file also holds the one function every settings API module uses to turn a failure into the ONLY
@@ -72,7 +72,7 @@ export function validateBranding(raw) {
 }
 
 // ── the API calls ──
-const base = (shopID) => `/admin/shops/${encodeURIComponent(shopID)}/settings`;
+const base = (shopID) => `/admin/sites/${encodeURIComponent(shopID)}/settings`;
 const str = (v) => (typeof v === "string" ? v : "");
 function pick(d) {
   const o = d && typeof d === "object" ? d : {};
