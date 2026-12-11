@@ -9,10 +9,14 @@ import { check } from '../scripts/check-design-md.mjs';
 import { parseRules, decls } from '../scripts/check-uiux.mjs';
 
 after(cleanup);
+// The DESIGN.md mutations below are written against the legacy format 1 (json block, 11 sections): tests/fixtures/design-md-v1.md.
+// The format 2 file the template ships (YAML front matter, 9 sections) is covered by tests/design-md-v2.test.mjs.
+const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
+const legacyMerchant = () => { const m = makeMerchant(); write(m.dir, 'DESIGN.md', LEGACY); git(m.dir, 'commit', '-qam', 'legacy brand base (format 1)'); return m; };
 const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 function tree(mut = {}) {
   const d = tmp('mt-dmd2-');
-  for (const f of FILES) write(d, f, readFileSync(path.join(TEMPLATE, f), 'utf8'));
+  for (const f of FILES) write(d, f, f === 'DESIGN.md' ? LEGACY : readFileSync(path.join(TEMPLATE, f), 'utf8'));
   for (const [f, v] of Object.entries(mut)) write(d, f, typeof v === 'function' ? v(read(d, f)) : v);
   return d;
 }
@@ -68,7 +72,7 @@ test('prose: markdown links, HTML entities and bare domain names are refused; or
 });
 
 test('--base: deleting DESIGN.md fails, a base without one is a no-op, an invalid base is loud but a valid replacement may fix it', () => {
-  const m = makeMerchant(); const d = m.dir;
+  const m = legacyMerchant(); const d = m.dir;
   const base = git(d, 'rev-parse', 'HEAD').out.trim();
   assert.deepEqual(check(d, { base }).fails, []);
   // 1. deleted
@@ -101,7 +105,7 @@ test('--base: deleting DESIGN.md fails, a base without one is a no-op, an invali
 });
 
 test('check-scope bundle: a shared brand file that exists at the base cannot be deleted; with --base the brand mirrors are held in every mode', () => {
-  const m = makeMerchant(); const d = m.dir;
+  const m = legacyMerchant(); const d = m.dir;
   const base = git(d, 'rev-parse', 'HEAD').out.trim();
   git(d, 'switch', '-c', 'design/bundle-del');
   const sc = (site) => node(['scripts/check-scope.mjs', site, '--base', base], d);
@@ -148,7 +152,7 @@ test('the button shape token reaches the rules that draw buttons (cascade proof,
 });
 
 test('--base fails closed: an empty or unresolvable ref is exit 2 and never "a new brand base"; guards.yml stops on an empty merge-base', () => {
-  const m = makeMerchant(); const d = m.dir;
+  const m = legacyMerchant(); const d = m.dir;
   for (const bad of ['', 'no-such-ref', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', '--x']) {
     const o = check(d, { base: bad });
     assert.ok(o.badBase && has(o.fails, /does not resolve to a commit/), JSON.stringify(bad));

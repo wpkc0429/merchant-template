@@ -7,11 +7,15 @@ import path from 'node:path';
 import { TEMPLATE, cleanup, node, git, read, write, makeMerchant } from './helpers.mjs';
 
 after(cleanup);
+// The DESIGN.md mutations below are written against the legacy format 1 (json block, 11 sections): tests/fixtures/design-md-v1.md.
+// The format 2 file the template ships (YAML front matter, 9 sections) is brand-synced in tests/design-md-v2.test.mjs.
+const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
+const legacyMerchant = () => { const m = makeMerchant(); write(m.dir, 'DESIGN.md', LEGACY); git(m.dir, 'commit', '-qam', 'legacy brand base (format 1)'); return m; };
 
 const A = '#b0413e', P = '#202020'; // the platform's values (the template defaults are #2f5d8a / #1c1c1e)
 const sync = (d, base, extra = ['--brand-accent', A, '--brand-primary', P]) => node(['scripts/check-scope.mjs', 'brand-sync', '--base', base, ...extra], d);
 const strict = (d, site, base) => node(['scripts/check-scope.mjs', site, '--base', base], d);
-const setup = () => { const d = makeMerchant().dir; return { d, base: git(d, 'rev-parse', 'HEAD').out.trim() }; };
+const setup = () => { const d = legacyMerchant().dir; return { d, base: git(d, 'rev-parse', 'HEAD').out.trim() }; };
 const sub = (d, f, from, to) => { const t = read(d, f); assert.ok(t.includes(from), `${f} has ${from}`); write(d, f, t.replace(from, to)); };
 // the mechanical patch
 const applySync = (d, a = A, p = P) => {

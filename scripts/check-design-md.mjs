@@ -5,12 +5,24 @@
      node scripts/check-design-md.mjs [--root DIR] [--base <git ref>] [--brand-accent #RRGGBB] [--brand-primary #RRGGBB]
 
    No DESIGN.md in the repo: nothing to check, exit 0 (a merchant that has not adopted it, or an older repo).
+   Two formats are accepted (v0.15): the DESIGN.md standard (format 2, the template default) and the legacy format 1, so a repo
+   whose DESIGN.md predates the switch keeps passing after a core sync (sync-core never rewrites DESIGN.md).
+     format 2: the file STARTS with a YAML front matter (a "---" line, the tokens, a "---" line), at most 4 KB, in a strict YAML subset
+        (block mappings with 2-space indent, "key: value" with a "double-quoted" string, an integer or a plain word; no comment after a
+        value, no flow style, no anchor, no duplicate key) with exactly the keys
+          version 2; colors = the 10 fixed roles as "#RRGGBB"; typography {heading, body}; spacing {xs<sm<md<lg<xl} px;
+          radius {sm<md<lg} px; button {shape, style}; dials {variance, motion, density} 1..10.
+        After it: one "# " title and the nine fixed sections, in order (a heading may add text after the fixed name):
+          Visual Theme & Atmosphere / Color Palette & Roles / Typography Rules / Component Stylings / Layout Principles /
+          Depth & Elevation / Do's and Don'ts / Responsive Behavior / Agent Prompt Guide. No ```json block.
+     format 1 (legacy): one "# " title, the eleven sections 一 to 十一, exactly one ```json block inside section 一 (keys version 1,
+        palette, fonts, radius, button, knobs). Below, palette / fonts / knobs mean colors / typography / dials in format 2.
    With a DESIGN.md it must:
      1. be at most 16 KB, hold no external URL (http(s), protocol-relative, data:, javascript:, url(), @import), no HTML tag or comment,
         no control or bidi-override character: it is brand DATA, never instructions, and never a place to hide a link or a prompt;
-     2. start with one "# " title, then the eleven sections 一 to 十一 in order (headings only count outside code fences);
-     3. hold exactly one ```json block, inside section 一, at most 4 KB, strict JSON with no duplicate key, exactly the known keys
-        (version 1; palette = 10 fixed roles as #RRGGBB; fonts {heading, body}; radius {sm<md<lg}; button {shape, style}; knobs 1..10);
+     2. have the title and the sections of its format, in order (headings only count outside code fences);
+     3. hold its token block (format 2 front matter or format 1 json block), at most 4 KB, strict, no duplicate key, exactly the known
+        keys (palette = 10 fixed roles as #RRGGBB; fonts {heading, body}; radius {sm<md<lg}; button {shape, style}; knobs 1..10);
      4. fonts.body = "system"; fonts.heading = "system" or the id of a pack in fonts/packs.json whose two woff2 copies are installed
         and match the recorded sha256 / size, and whose @font-face exists on both sites;
      5. agree with the two sites' :root tokens: palette roles (admin skips accent and brand-primary, which "品牌設定" owns at run time;
@@ -22,7 +34,7 @@
    it checks that the mirror agrees with the storefront --accent, and
      --brand-accent / --brand-primary   (passed by the platform's trust validator) the mirror and the storefront --accent must equal it;
      --base <ref>                       the mirrors, the storefront --accent and the admin --accent / --brand-primary must not differ
-                                        from <ref>, the version must not change, and DESIGN.md must not be deleted when <ref> has one
+                                        from <ref>, the version must not go back (1 to 2 is the format upgrade), and DESIGN.md must not be deleted when <ref> has one
                                         (a session may not touch them). A <ref> without DESIGN.md = a new brand base, nothing to compare.
                                         A <ref> whose DESIGN.md is itself invalid is reported (WARN) and the branch may replace it with a valid
                                         file; its mirrors are then compared with the <ref> TOKENS. check-scope.mjs and guards.yml pass --base on
@@ -43,6 +55,8 @@ import { readTokens, stripComments, decls, parseRules } from './check-uiux.mjs';
 export const SYSTEM_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif';
 export const MAX_FILE = 16 * 1024, MAX_BLOCK = 4 * 1024, MAX_FONT_BYTES = 512 * 1024, MAX_PACKS = 8;
 export const SECTIONS = ['一、機器可讀的品牌底', '二、品牌定位與受眾', '三、風格原型', '四、設計旋鈕', '五、色彩的使用規則', '六、字體與層級', '七、幾何與深度', '八、商品圖與版型', '九、前台版面備註', '十、後台版面備註', '十一、變更紀錄'];
+export const SECTIONS_V2 = ['Visual Theme & Atmosphere', 'Color Palette & Roles', 'Typography Rules', 'Component Stylings', 'Layout Principles', 'Depth & Elevation', "Do's and Don'ts", 'Responsive Behavior', 'Agent Prompt Guide'];
+export const SPACING = ['xs', 'sm', 'md', 'lg', 'xl'];
 export const ROLES = ['paper', 'card', 'ink', 'ink-soft', 'muted', 'accent', 'brand-primary', 'error', 'ok', 'warn'];
 export const BRAND_ROLES = ['accent', 'brand-primary'];
 const SITES = {
@@ -54,6 +68,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const norm = (s) => String(s).replace(/\s+/g, ' ').replace(/'/g, '"').replace(/\s*,\s*/g, ', ').trim();
 const hexLow = (h) => h.toLowerCase();
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const P = (b) => (b && b.format === 2 ? 'colors' : 'palette'); // the palette key as the file names it
 
 /* Strict JSON: like JSON.parse but a duplicate key (a later "accent" hiding an earlier one) and "__proto__" are errors. */
 export function parseStrictJson(src) {
@@ -98,6 +113,56 @@ export function parseStrictJson(src) {
   return v;
 }
 
+/* Strict YAML subset for the DESIGN.md front matter (format 2). Only what the brand tokens need: nested block mappings (2-space indent,
+   at most 3 levels), "key: value" where value is a "double-quoted" string without escapes, an integer, or a plain word. Anything else
+   (flow style, anchors, tags, multi-line or block scalars, a comment after a value, tabs, duplicate keys, yes/no/true/null words) is an
+   error, so the file means exactly one thing to every reader. Whole-line "#" comments and blank lines are ignored. */
+const YAML_RESERVED = /^(?:y|n|yes|no|on|off|true|false|null|~)$/i;
+export function parseYamlSubset(src) {
+  const root = {}, stack = [{ indent: -2, obj: root }];
+  let pendingKey = null;
+  const lines = src.replace(/\r\n/g, '\n').split('\n');
+  lines.forEach((raw, n) => {
+    const at = (m) => { throw new Error(`front matter line ${n + 2}: ${m}`); };
+    if (!raw.trim() || /^\s*#/.test(raw)) return;
+    if (/\t/.test(raw)) at('a tab character (indent with spaces)');
+    const indent = raw.length - raw.trimStart().length;
+    if (indent % 2) at('the indent must be a multiple of 2 spaces');
+    const m = /^([A-Za-z][A-Za-z0-9_-]{0,31}):(?:[ ]+(.*?))?[ ]*$/.exec(raw.slice(indent));
+    if (!m) at('expected "key:" or "key: value"');
+    if (pendingKey) {
+      if (indent !== pendingKey.indent + 2) at(`"${pendingKey.key}:" needs its entries indented by 2 more spaces`);
+      const o = {}; pendingKey.parent[pendingKey.key] = o; stack.push({ indent: pendingKey.indent, obj: o }); pendingKey = null;
+    }
+    while (stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+    const top = stack[stack.length - 1];
+    if (indent !== top.indent + 2) at('unexpected indent');
+    if (stack.length > 3) at('nested too deeply');
+    const [, key, val] = m;
+    if (Object.hasOwn(top.obj, key)) at(`duplicate key "${key}"`);
+    if (val === undefined || val === '') { top.obj[key] = null; pendingKey = { key, indent, parent: top.obj }; return; }
+    let v;
+    if (/^"[^"\\]*"$/.test(val)) v = val.slice(1, -1);
+    else if (/^-?(?:0|[1-9]\d{0,8})$/.test(val)) v = Number(val);
+    else if (/^[A-Za-z][A-Za-z0-9_-]*$/.test(val) && !YAML_RESERVED.test(val)) v = val;
+    else at(`"${val.slice(0, 40)}" is not a plain value (use a "double-quoted" string, an integer or a plain word; no comment after a value)`);
+    top.obj[key] = v;
+  });
+  if (pendingKey) throw new Error(`front matter: "${pendingKey.key}:" has no entries`);
+  return root;
+}
+const V2_KEYS = ['version', 'colors', 'typography', 'spacing', 'radius', 'button', 'dials'];
+/* format 2 front matter -> the internal brand object (palette / fonts / knobs as in format 1, plus spacing); the names of the file are kept
+   in `names` for the error messages */
+function fromV2(y, out) {
+  if (!y || typeof y !== 'object') { out.fail('the front matter must be a mapping'); return null; }
+  for (const k of Object.keys(y)) if (!V2_KEYS.includes(k)) out.fail(`front matter: unknown key "${k}"`);
+  for (const k of V2_KEYS) if (!Object.hasOwn(y, k)) out.fail(`front matter: missing key "${k}"`);
+  const b = { version: y.version, palette: y.colors, fonts: y.typography, spacing: y.spacing, radius: y.radius, button: y.button, knobs: y.dials };
+  Object.defineProperty(b, 'format', { value: 2 });
+  return b;
+}
+
 const onlyKeys = (o, keys, where, out) => {
   if (!o || typeof o !== 'object' || Array.isArray(o)) { out.fail(`${where} must be an object`); return false; }
   for (const k of Object.keys(o)) if (!keys.includes(k)) out.fail(`${where}: unknown key "${k}"`);
@@ -120,7 +185,15 @@ export function parseDesignMd(text, out) {
     [/<!--/, 'an HTML comment'], [/<\/?[A-Za-z]/, 'an HTML tag'],
   ];
   for (const [re, what] of bad) if (re.test(text)) out.fail(`DESIGN.md must hold no external reference or markup: found ${what}`);
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  let lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  let front = null;
+  if (lines[0] === '---') {
+    const close = lines.indexOf('---', 1);
+    if (close < 0) { out.fail('the YAML front matter has no closing "---" line'); return null; }
+    front = lines.slice(1, close).join('\n');
+    lines = lines.slice(close + 1);
+  }
+  const SEC = front === null ? SECTIONS : SECTIONS_V2;
   let fence = null, title = 0, cur = -1, jsonBlocks = [], blockStart = -1;
   const heads = [];
   lines.forEach((ln, n) => {
@@ -135,8 +208,14 @@ export function parseDesignMd(text, out) {
     if (h) { heads.push(h[1].trim()); cur = heads.length - 1; }
   });
   if (fence) out.fail('an unclosed code fence');
-  if (title !== 1 || !/^# \S/.test(lines.find((l) => l.trim()) || '')) out.fail('DESIGN.md must start with exactly one "# " title');
-  if (heads.length !== SECTIONS.length || SECTIONS.some((s, k) => !(heads[k] || '').startsWith(s))) out.fail(`DESIGN.md must have exactly these sections in order: ${SECTIONS.map((s) => `## ${s}`).join(' / ')}`);
+  if (title !== 1 || !/^# \S/.test(lines.find((l) => l.trim()) || '')) out.fail(`DESIGN.md must ${front === null ? 'start with' : 'have, after the front matter,'} exactly one "# " title`);
+  if (heads.length !== SEC.length || SEC.some((s, k) => !(heads[k] || '').startsWith(s))) out.fail(`DESIGN.md must have exactly these sections in order: ${SEC.map((s) => `## ${s}`).join(' / ')}`);
+  if (front !== null) {
+    if (jsonBlocks.length) out.fail('a DESIGN.md with a YAML front matter keeps its tokens there: no ```json block');
+    const fb = Buffer.byteLength(front, 'utf8');
+    if (fb > MAX_BLOCK) out.fail(`the front matter is ${fb} bytes, the limit is ${MAX_BLOCK}`);
+    try { return fromV2(parseYamlSubset(front), out); } catch (e) { out.fail(`the front matter is not valid: ${e.message}`); return null; }
+  }
   if (jsonBlocks.length !== 1) { out.fail(`DESIGN.md must hold exactly one \`\`\`json block (found ${jsonBlocks.length})`); return null; }
   if (jsonBlocks[0].section !== 0) out.fail('the json block must be inside section 一');
   const jb = Buffer.byteLength(jsonBlocks[0].text, 'utf8');
@@ -145,13 +224,20 @@ export function parseDesignMd(text, out) {
 }
 
 export function validateBrand(b, out) {
-  if (!onlyKeys(b, ['version', 'palette', 'fonts', 'radius', 'button', 'knobs'], 'json block', out)) return false;
+  const v2 = b && b.format === 2;
+  const N = v2 ? { block: 'front matter', palette: 'colors', fonts: 'typography', knobs: 'dials' } : { block: 'json block', palette: 'palette', fonts: 'fonts', knobs: 'knobs' };
+  if (!v2 && !onlyKeys(b, ['version', 'palette', 'fonts', 'radius', 'button', 'knobs'], 'json block', out)) return false;
+  if (v2 && V2_KEYS.some((k) => b[{ colors: 'palette', typography: 'fonts', dials: 'knobs' }[k] || k] === undefined)) return false;
   const n0 = out.fails.length;
-  if (b.version !== 1) out.fail('json block: version must be 1');
-  if (onlyKeys(b.palette, ROLES, 'palette', out)) for (const r of ROLES) if (typeof b.palette[r] !== 'string' || !HEX.test(b.palette[r])) out.fail(`palette.${r} must be a #RRGGBB colour`);
-  if (onlyKeys(b.fonts, ['heading', 'body'], 'fonts', out)) {
-    if (typeof b.fonts.heading !== 'string' || !/^(?:system|[a-z][a-z0-9-]{1,31})$/.test(b.fonts.heading)) out.fail('fonts.heading must be "system" or a font pack id');
-    if (b.fonts.body !== 'system') out.fail('fonts.body must be "system" (body text always uses the system font)');
+  if (b.version !== (v2 ? 2 : 1)) out.fail(`${N.block}: version must be ${v2 ? 2 : 1}`);
+  if (onlyKeys(b.palette, ROLES, N.palette, out)) for (const r of ROLES) if (typeof b.palette[r] !== 'string' || !HEX.test(b.palette[r])) out.fail(`${N.palette}.${r} must be a #RRGGBB colour`);
+  if (onlyKeys(b.fonts, ['heading', 'body'], N.fonts, out)) {
+    if (typeof b.fonts.heading !== 'string' || !/^(?:system|[a-z][a-z0-9-]{1,31})$/.test(b.fonts.heading)) out.fail(`${N.fonts}.heading must be "system" or a font pack id`);
+    if (b.fonts.body !== 'system') out.fail(`${N.fonts}.body must be "system" (body text always uses the system font)`);
+  }
+  if (v2 && onlyKeys(b.spacing, SPACING, 'spacing', out)) {
+    for (const k of SPACING) if (!isInt(b.spacing[k], 0, 256)) out.fail(`spacing.${k} must be an integer 0..256 (px)`);
+    if (SPACING.some((k, i) => i && !(b.spacing[SPACING[i - 1]] < b.spacing[k]))) out.fail('spacing must satisfy xs < sm < md < lg < xl');
   }
   if (onlyKeys(b.radius, ['sm', 'md', 'lg'], 'radius', out)) {
     for (const k of ['sm', 'md', 'lg']) if (!isInt(b.radius[k], 0, 64)) out.fail(`radius.${k} must be an integer 0..64 (px)`);
@@ -161,7 +247,7 @@ export function validateBrand(b, out) {
     if (!['square', 'soft', 'pill'].includes(b.button.shape)) out.fail('button.shape must be square, soft or pill');
     if (!['solid', 'outline'].includes(b.button.style)) out.fail('button.style must be solid or outline');
   }
-  if (onlyKeys(b.knobs, ['variance', 'motion', 'density'], 'knobs', out)) for (const k of ['variance', 'motion', 'density']) if (!isInt(b.knobs[k], 1, 10)) out.fail(`knobs.${k} must be an integer 1..10`);
+  if (onlyKeys(b.knobs, ['variance', 'motion', 'density'], N.knobs, out)) for (const k of ['variance', 'motion', 'density']) if (!isInt(b.knobs[k], 1, 10)) out.fail(`${N.knobs}.${k} must be an integer 1..10`);
   return out.fails.length === n0;
 }
 
@@ -278,7 +364,7 @@ function compareTokens(root, brand, packs, out) {
       if (!Object.hasOwn(t, role)) { if (def.required.includes(role)) out.fail(at(role, 'is missing (DESIGN.md palette role)')); continue; }
       const v = t[role];
       if (!HEX.test(v)) out.fail(at(role, `must be a #RRGGBB literal to be compared with DESIGN.md (found "${v}")`));
-      else if (hexLow(v) !== hexLow(brand.palette[role])) out.fail(at(role, `is ${hexLow(v)} but DESIGN.md palette.${role} is ${hexLow(brand.palette[role])}`));
+      else if (hexLow(v) !== hexLow(brand.palette[role])) out.fail(at(role, `is ${hexLow(v)} but DESIGN.md ${P(brand)}.${role} is ${hexLow(brand.palette[role])}`));
     }
     for (const k of ['sm', 'md', 'lg']) {
       const v = t[`r-${k}`], m = /^(\d+)px$/.exec(v || '');
@@ -345,10 +431,10 @@ function gitShow(root, ref, rel) {
 function checkBrand(root, brand, toks, opts, out) {
   const { base } = opts, brandAccent = opts.brandAccent && hexLow(opts.brandAccent), brandPrimary = opts.brandPrimary && hexLow(opts.brandPrimary);
   if (brandAccent) {
-    if (hexLow(brand.palette.accent) !== brandAccent) out.fail(`DESIGN.md palette.accent is ${hexLow(brand.palette.accent)} but the shop's 品牌設定 accent is ${brandAccent} (the mirror is read-only)`);
+    if (hexLow(brand.palette.accent) !== brandAccent) out.fail(`DESIGN.md ${P(brand)}.accent is ${hexLow(brand.palette.accent)} but the shop's 品牌設定 accent is ${brandAccent} (the mirror is read-only)`);
     if (toks.storefront && toks.storefront.accent && hexLow(toks.storefront.accent) !== brandAccent) out.fail(`public/styles.css --accent is ${hexLow(toks.storefront.accent)} but the shop's 品牌設定 accent is ${brandAccent}`);
   }
-  if (brandPrimary && hexLow(brand.palette['brand-primary']) !== brandPrimary) out.fail(`DESIGN.md palette.brand-primary is ${hexLow(brand.palette['brand-primary'])} but the shop's 品牌設定 primary is ${brandPrimary} (the mirror is read-only)`);
+  if (brandPrimary && hexLow(brand.palette['brand-primary']) !== brandPrimary) out.fail(`DESIGN.md ${P(brand)}.brand-primary is ${hexLow(brand.palette['brand-primary'])} but the shop's 品牌設定 primary is ${brandPrimary} (the mirror is read-only)`);
   if (!base) return;
   const old = gitShow(root, base, 'DESIGN.md');
   if (old === null) { out.note(`no DESIGN.md at ${base}: a new brand base, nothing to compare the brand mirrors with`); return; }
@@ -359,16 +445,16 @@ function checkBrand(root, brand, toks, opts, out) {
     // allowed, but loud (a reviewer must read the whole change), and the mirrors are still held to the base TOKENS below.
     out.warn(`DESIGN.md at ${base} is not a valid brand base (${quiet.fails[0] || 'unreadable'}); this branch replaces it with a valid one, which cannot be compared with the old mirrors: review the whole file`);
   } else {
-    if (ob.version !== brand.version) out.fail('DESIGN.md version must not change');
-    for (const k of BRAND_ROLES) if (hexLow(ob.palette[k]) !== hexLow(brand.palette[k])) out.fail(`DESIGN.md palette.${k} changed from ${hexLow(ob.palette[k])} to ${hexLow(brand.palette[k])}: brand colours are set only in 品牌設定`);
+    if (brand.version < ob.version) out.fail(`DESIGN.md version must not go back (${ob.version} at the base, ${brand.version} here)`);
+    for (const k of BRAND_ROLES) if (hexLow(ob.palette[k]) !== hexLow(brand.palette[k])) out.fail(`DESIGN.md ${P(brand)}.${k} changed from ${hexLow(ob.palette[k])} to ${hexLow(brand.palette[k])}: brand colours are set only in 品牌設定`);
   }
   const tokOld = (site) => { const t = gitShow(root, base, SITES[site].tokens); return t === null ? null : readTokens(t).light; };
   const so = tokOld('storefront'), ao = tokOld('admin');
   if (so && toks.storefront && so.accent !== undefined && so.accent !== toks.storefront.accent) out.fail(`public/styles.css --accent changed (${so.accent} to ${toks.storefront.accent}): the storefront accent is set only by 品牌設定`);
   for (const k of BRAND_ROLES) if (ao && toks.admin && ao[k] !== toks.admin[k]) out.fail(`admin/design/tokens.css --${k} changed (${ao[k]} to ${toks.admin[k]}): brand colours are set only in 品牌設定`);
   if (!ob) { // the mirrors still have to agree with the base tokens
-    if (so && HEX.test(so.accent || '') && hexLow(so.accent) !== hexLow(brand.palette.accent)) out.fail(`DESIGN.md palette.accent (${hexLow(brand.palette.accent)}) differs from the storefront --accent at ${base} (${hexLow(so.accent)})`);
-    if (ao && HEX.test(ao['brand-primary'] || '') && hexLow(ao['brand-primary']) !== hexLow(brand.palette['brand-primary'])) out.fail(`DESIGN.md palette.brand-primary differs from the admin --brand-primary at ${base}`);
+    if (so && HEX.test(so.accent || '') && hexLow(so.accent) !== hexLow(brand.palette.accent)) out.fail(`DESIGN.md ${P(brand)}.accent (${hexLow(brand.palette.accent)}) differs from the storefront --accent at ${base} (${hexLow(so.accent)})`);
+    if (ao && HEX.test(ao['brand-primary'] || '') && hexLow(ao['brand-primary']) !== hexLow(brand.palette['brand-primary'])) out.fail(`DESIGN.md ${P(brand)}.brand-primary differs from the admin --brand-primary at ${base}`);
   }
 }
 
