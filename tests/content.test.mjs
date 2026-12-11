@@ -249,7 +249,7 @@ describe('preview mode', () => {
   const PUB = docs({ global: { brand: { name: 'Published' } }, home: { hero: { title: 'P' } } });
   const apiFetch = (p, o) => {
     if (p.startsWith('/api/v1/site/content?')) return ok(PUB);
-    const m = /^\/api\/v1\/shop\/content\/([a-z0-9-]+)\/preview$/.exec(p);
+    const m = /^\/api\/v1\/site\/content\/([a-z0-9-]+)\/preview$/.exec(p);
     if (m && o.headers['X-Preview-Token'] === 'tok-preview-1') return { status: 200, data: { key: m[1], type_key: m[1], title: m[1], schema_version: 1, content: { draft: m[1] }, meta: {}, status: 0, draft_rev: 2, preview: true } };
     return { status: 403, data: null };
   };

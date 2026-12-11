@@ -65,7 +65,7 @@
   }
 
   // Flat list of categories derived from the products themselves; used only
-  // when GET /shop/categories is unavailable.
+  // when GET /site/categories is unavailable.
   function categoriesFromProducts(products) {
     var seen = {}, out = [];
     products.forEach(function (p) {

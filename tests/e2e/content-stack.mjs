@@ -5,7 +5,7 @@
 //   E2E_OUT=<screenshot dir> node tests/e2e/content-stack.mjs
 //
 // Expected values are read from the platform's own public API at the start, so the test follows whatever content is published.
-// Covers: platform content on first paint without a flash of the defaults, fallback to content.js when /shop/content is unavailable
+// Covers: platform content on first paint without a flash of the defaults, fallback to content.js when /site/content is unavailable
 // (route abort / 503 / 429, the API is not touched), If-None-Match -> real 304 and the real ETag exposure through CORS, preview with a
 // real token (draft + banner, token out of the URL, never in a request URL, nothing in storage), screenshots at 390 and 1280.
 // Writes ONLY a draft edit of the `home` document (and puts the previous draft back); it never publishes, registers or changes the schema.
@@ -108,7 +108,7 @@ try {
   check('no page errors', page.errors.length === 0, page.errors.join(' | '));
   await ctx.close();
 
-  section('3. /shop/content unavailable: the content.js defaults, the page keeps working');
+  section('3. /site/content unavailable: the content.js defaults, the page keeps working');
   for (const mode of ['abort', '503', '429']) {
     ({ ctx, page } = await open(390, 800));
     await page.route('**/api/v1/site/content**', (route) => (mode === 'abort' ? route.abort() : route.fulfill({ status: Number(mode), contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"x"}' })));

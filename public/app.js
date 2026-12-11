@@ -270,7 +270,7 @@
   function thumbOf(p) { return imgUrl(productImages(p)[0], 'thumb'); }
   function largeOf(p) { return imgUrl(productImages(p)[0], 'large'); }
 
-  // ---- categories: tree from GET /shop/categories, membership from product.categories
+  // ---- categories: tree from GET /site/categories, membership from product.categories
   function findCat(nodes, slug) {
     for (var i = 0; i < nodes.length; i++) {
       if (nodes[i].slug === slug) return nodes[i];

@@ -24,7 +24,7 @@ test('the changelog has a v0.11.0 section above v0.10.0 with the API contract an
   const i = log.search(/^## v0\.11\.0 \((UNRELEASED|\d{4}-\d{2}-\d{2})\)/m);
   assert.ok(i >= 0 && i < log.indexOf('## v0.10.0'));
   const body = log.slice(i, log.indexOf('\n## v0.10.0'));
-  for (const n of ['customer_cancel_policy', 'unpaid_and_unshipped', 'site.update', 'cutoff_hours_before_delivery', 'no confirmation', 'no `ctx` function', 'core.manifest.json']) assert.ok(body.includes(n), n);
+  for (const n of ['customer_cancel_policy', 'unpaid_and_unshipped', 'shop.update', 'cutoff_hours_before_delivery', 'no confirmation', 'no `ctx` function', 'core.manifest.json']) assert.ok(body.includes(n), n);
   assert.match(body, /^Design-layer action: none/m);
   assert.equal(JSON.parse(f('template.json')).version, '0.14.3', 'template.json carries the release version');
 });
@@ -36,7 +36,7 @@ test('the policy card is wired in the core: lib (enum, sealed capability), contr
   assert.match(lib, /api\("PUT", base\(shopID\), \{ customer_cancel_policy: policy \}\)/);
   assert.doesNotMatch(lib, /export (async )?function saveCancelPolicy|export const saveCancelPolicy/);
   const core = f('admin/core/settings.js');
-  assert.match(core, /saveCancelPolicy: async \(mode\) => \{\n\s+need\("shop\.update"\); mustWrite\(\);/);
+  assert.match(core, /saveCancelPolicy: async \(mode\) => \{\n\s+need\("site\.update"\); mustWrite\(\);/);
   assert.doesNotMatch(core.slice(core.indexOf('saveCancelPolicy: async'), core.indexOf('// ── /settings/payments')), /ask\(/);
   const ui = f('admin/ui/settings.js');
   assert.match(ui, /await busy\(save, async \(\) => \{\n\s+try \{\n\s+const r = await ctl\.saveCancelPolicy/);

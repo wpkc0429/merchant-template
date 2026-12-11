@@ -13,14 +13,14 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 const json = (status, data) => ({ status, json: () => Promise.resolve(data), headers: { get: () => null } });
 const f = (p) => readFileSync(path.join(TEMPLATE, p), 'utf8').replace(/\r\n/g, '\n');
 
-// Core in a sandbox with a scripted platform. `answer(path, init, body)` returns the answer to every call except sign-in and /shop/me.
+// Core in a sandbox with a scripted platform. `answer(path, init, body)` returns the answer to every call except sign-in and /site/me.
 function setup(answer, { token = '' } = {}) {
   const { sb, C } = loadCore();
   const log = [];
   const sess = new Map(token ? [['shopcommerce:orderAccessToken', token]] : []);
   sb.sessionStorage = { getItem: (k) => (sess.has(k) ? sess.get(k) : null), setItem: (k, v) => { sess.set(k, String(v)); }, removeItem: (k) => { sess.delete(k); } };
   sb.fetch = (url, init = {}) => {
-    const p = new URL(url).pathname.replace('/api/v1/shop', '');
+    const p = new URL(url).pathname.replace('/api/v1/site', '');
     const body = init.body ? JSON.parse(init.body) : undefined;
     const h = init.headers || {};
     log.push({ method: init.method || 'GET', path: p, body, auth: h.Authorization, key: h['X-Publishable-Key'], ct: h['content-type'] });
@@ -34,7 +34,7 @@ const order = (extra = {}) => ({ id: 5, status: 2, can_cancel: false, ...extra }
 const conflict = (code) => json(409, { error: { code: 'conflict', message: 'cannot cancel', details: { code } } });
 const cancelCalls = (t) => t.log.filter((x) => x.path.endsWith('/cancel'));
 
-test('member.cancelOrder: POST /shop/orders/{id}/cancel with the bearer token, no body when nothing is given', async () => {
+test('member.cancelOrder: POST /site/orders/{id}/cancel with the bearer token, no body when nothing is given', async () => {
   const t = setup(() => json(200, order()));
   await t.signIn();
   const r = await t.C.member.cancelOrder(5);
@@ -111,7 +111,7 @@ test('a repeat cancel that the platform answers with the 200 replay is again {ki
   assert.equal(a.kind, 'cancelled');
 });
 
-test('checkout.cancelOrder: POST /shop/guest/order/cancel with the stored order access token, no order id anywhere', async () => {
+test('checkout.cancelOrder: POST /site/guest/order/cancel with the stored order access token, no order id anywhere', async () => {
   const t = setup(() => json(200, order()), { token: 'oat-secret' });
   const r = await t.C.checkout.cancelOrder({ reasonCode: 'other', reason: ' hi ' });
   assert.deepEqual(plain(r), { kind: 'cancelled', order: order() });
@@ -155,7 +155,7 @@ test('public surface: both functions are listed in public-api.json and exported;
 
 test('the commerce-api reference documents both functions', () => {
   const doc = f('.claude/skills/storefront-design/references/commerce-api.md');
-  assert.match(doc, /^\| `cancelOrder\(id, ?\{ ?reasonCode\?, ?reason\? ?\}\)` \| POST \/shop\/orders\/\{id\}\/cancel/m);
+  assert.match(doc, /^\| `cancelOrder\(id, ?\{ ?reasonCode\?, ?reason\? ?\}\)` \| POST \/site\/orders\/\{id\}\/cancel/m);
   assert.match(doc, /`cancelOrder\(\{ ?reasonCode\?, ?reason\? ?\}\)`/);
   assert.match(doc, /error\.details\.code|`reason`/);
 });

@@ -25,7 +25,7 @@ export function taipeiDate(days = 0) {
 
 /** items: [{sku_id, quantity, gift_message?}]. Returns {order, token}. */
 export async function placeOrder({ email, items, name = "測試收件人", phone = "0912345678", addr = "台北市大安區復興南路一段 100 號 5 樓", date = null, shipId = null }) {
-  const r = await shop("POST", "/shop/guest/checkout", {
+  const r = await shop("POST", "/site/guest/checkout", {
     headers: { "Idempotency-Key": randomUUID() },
     body: {
       email, items,
@@ -39,13 +39,13 @@ export async function placeOrder({ email, items, name = "測試收件人", phone
 
 /** Starts a mock payment and delivers the signed "succeeded" webhook. */
 export async function payOrder(token) {
-  const p = await shop("POST", "/shop/guest/order/payments", { token, body: {} });
+  const p = await shop("POST", "/site/guest/order/payments", { token, body: {} });
   if (p.status !== 201) throw new Error(`initiate payment failed: ${p.status} ${JSON.stringify(p.json)}`);
   const body = JSON.stringify({ provider_reference: p.json.provider_reference, status: "succeeded" });
   const sig = createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
   const res = await fetch(`${API}/api/v1/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "X-Payment-Signature": sig }, body });
   if (res.status >= 300) throw new Error(`webhook failed: ${res.status} ${await res.text()}`);
-  const o = await shop("GET", "/shop/guest/order", { token });
+  const o = await shop("GET", "/site/guest/order", { token });
   return o.json;
 }
 

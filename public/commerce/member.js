@@ -379,7 +379,7 @@
     return { kind: 'error', status: r.status, code: err.code || '', reason: typeof d.code === 'string' ? d.code : '', message: err.message || '' };
   }
 
-  // POST /shop/orders/{id}/cancel (customer-order-cancel). Optional {reasonCode, reason}. A repeat cancel of the caller's own order is a
+  // POST /site/orders/{id}/cancel (customer-order-cancel). Optional {reasonCode, reason}. A repeat cancel of the caller's own order is a
   // 200 replay, so retrying after a dropped connection is safe. The platform decides eligibility (order.can_cancel).
   // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; reason = error.details.code of a 409)
   function cancelOrder(id, o) {

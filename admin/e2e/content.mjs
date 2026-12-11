@@ -135,7 +135,7 @@ const TITLE = `標題 ${runId}`;
   check("publishing asks for confirmation with a fixed warning", /店面/.test(warning), warning);
   await waitToast(page, /已發佈/);
   const pub = await publicDoc("home");
-  check("the public /shop/content/home now serves the edited title", pub.status === 200 && pub.json.content.hero.title === TITLE, JSON.stringify(pub.json?.content?.hero));
+  check("the public /site/content/home now serves the edited title", pub.status === 200 && pub.json.content.hero.title === TITLE, JSON.stringify(pub.json?.content?.hero));
   await shot(page, "editor-home-1280");
   check("no page errors while editing", page.errors.length === 0, page.errors.join("|"));
   await page.context().close();
