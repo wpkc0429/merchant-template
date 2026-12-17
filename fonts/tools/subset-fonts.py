@@ -7,17 +7,18 @@ Usage (the sources are untrusted downloads: keep them in their own directories, 
   (each source is optional; only the packs whose source is given are built)
 Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
 
-Character set: hanzi from heading-chars.txt (see build-charlist.py for how it is derived), plus ASCII, Latin-1,
+Character set: hanzi from heading-chars.txt (see build-charlist.py for how it is derived), plus the per-pack extras of
+pack-extra-chars.json, plus ASCII, Latin-1,
 general and CJK punctuation, full-width forms and Bopomofo.
 Subsets are modified versions under OFL 1.1: the internal font names are replaced (Reserved Font Names, see README)
 while the copyright / licence / designer name records are kept.
 """
-import argparse, hashlib, io, os, sys
+import argparse, hashlib, io, json, os, sys
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from fontTools import subset
 
-def charset():
+def charset(pack=None):
     here = os.path.dirname(os.path.abspath(__file__))
     hanzi = open(os.path.join(here, "heading-chars.txt"), encoding="utf-8").read().strip()
     cs = set(map(ord, hanzi))
@@ -26,6 +27,9 @@ def charset():
     cs |= set(range(0x3000, 0x3040))   # CJK symbols and punctuation (includes the zh-TW corner brackets)
     cs |= set(range(0xFF01, 0xFF5F))   # full-width forms
     cs |= set(range(0x3105, 0x312A)) | {0x02C7, 0x02C9, 0x02CA, 0x02CB, 0x02D9}   # Bopomofo and tone marks
+    if pack:   # per-pack extras (subset version h3), see pack-extra-chars.json
+        extra = json.load(open(os.path.join(here, "pack-extra-chars.json"), encoding="utf-8"))["packs"].get(pack, "")
+        cs |= set(map(ord, extra))
     return sorted(cs)
 
 def rename(font, family, style, ps):
@@ -37,7 +41,7 @@ def rename(font, family, style, ps):
         name.setName(family, 1, pid, eid, lid); name.setName(style, 2, pid, eid, lid)
         name.setName(f"{ps};subset", 3, pid, eid, lid); name.setName(full, 4, pid, eid, lid); name.setName(ps, 6, pid, eid, lid)
 
-def make(src, out, family, style, ps, weight=None):
+def make(src, out, family, style, ps, weight=None, pack=None):
     f = TTFont(src)
     if "fvar" in f:
         f = instancer.instantiateVariableFont(f, {"wght": weight}, inplace=False)
@@ -46,7 +50,7 @@ def make(src, out, family, style, ps, weight=None):
     opt.layout_features = ["*"]; opt.flavor = "woff2"; opt.hinting = False
     opt.notdef_outline = True; opt.name_IDs = ["*"]; opt.name_legacy = True; opt.name_languages = ["*"]
     opt.drop_tables += ["DSIG", "STAT"]  # STAT: the static instance needs none, and its name ids (257/272/276) are not in the kept name table
-    s = subset.Subsetter(opt); s.populate(unicodes=charset()); s.subset(f)
+    s = subset.Subsetter(opt); s.populate(unicodes=charset(pack)); s.subset(f)
     rename(f, family, style, ps)
     f.flavor = "woff2"; f.save(out)
     b = open(out, "rb").read()
@@ -58,11 +62,11 @@ if __name__ == "__main__":
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     if not (a.noto or a.huninn or a.sans or a.mono): ap.error("give at least one source font")
     if a.noto:
-        make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500)
-        make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700)
+        make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500, "serif-tc-500")
+        make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700, "serif-tc-700")
     if a.huninn:
-        make(a.huninn, os.path.join(a.out, "heading-round-400.woff2"), "Heading Round", "Regular", "HeadingRound-Regular")
+        make(a.huninn, os.path.join(a.out, "heading-round-400.woff2"), "Heading Round", "Regular", "HeadingRound-Regular", None, "round-tc")
     if a.sans:  # heavy display sans: Noto Sans TC instanced at wght 900 (renamed: the OFL header reserves "Source")
-        make(a.sans, os.path.join(a.out, "heading-sans-900.woff2"), "Heading Sans Black", "Black", "HeadingSansBlack-Black", 900)
+        make(a.sans, os.path.join(a.out, "heading-sans-900.woff2"), "Heading Sans Black", "Black", "HeadingSansBlack-Black", 900, "sans-tc-900")
     if a.mono:  # monospace figures for codes, amounts and tables: JetBrains Mono at wght 500 (Latin only; hanzi fall back)
         make(a.mono, os.path.join(a.out, "heading-mono-500.woff2"), "Heading Mono", "Medium", "HeadingMono-Medium", 500)

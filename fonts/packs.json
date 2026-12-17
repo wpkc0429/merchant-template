@@ -6,7 +6,7 @@
       "id": "serif-tc-500",
       "family": "Heading Serif",
       "role": "heading",
-      "subsetVersion": "h2",
+      "subsetVersion": "h3",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSerifTC.txt"
@@ -15,14 +15,14 @@
         "storefront": "public/assets/fonts/heading-serif-500.woff2",
         "admin": "admin/design/assets/fonts/heading-serif-500.woff2"
       },
-      "bytes": 508404,
-      "sha256": "65b28595e00ab060ad5a458ffd1db89566661a0fc5f2eef473968ef10870ef1d"
+      "bytes": 513640,
+      "sha256": "68188573d25803cc87c688553f56c6ff51fe4444ba57522b1d79b88f6fed2c40"
     },
     {
       "id": "serif-tc-700",
       "family": "Heading Serif Bold",
       "role": "heading",
-      "subsetVersion": "h2",
+      "subsetVersion": "h3",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSerifTC.txt"
@@ -31,14 +31,14 @@
         "storefront": "public/assets/fonts/heading-serif-700.woff2",
         "admin": "admin/design/assets/fonts/heading-serif-700.woff2"
       },
-      "bytes": 517920,
-      "sha256": "df80ee7d2039c5a4be9436cfc5681b9ceef705e6ade8df5381785c421f0b8357"
+      "bytes": 523584,
+      "sha256": "1e067cc7c55bd5de1f1d639fdd27c66f6da70fdafa65de0f6fd08cf2473b0175"
     },
     {
       "id": "round-tc",
       "family": "Heading Round",
       "role": "heading",
-      "subsetVersion": "h2",
+      "subsetVersion": "h3",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-jf-open-huninn.txt"
@@ -47,14 +47,14 @@
         "storefront": "public/assets/fonts/heading-round-400.woff2",
         "admin": "admin/design/assets/fonts/heading-round-400.woff2"
       },
-      "bytes": 467800,
-      "sha256": "8972e830ba1dee4972231b7ccd8364a211128fe05192d50d8756e806a4373bbc"
+      "bytes": 469080,
+      "sha256": "e2a5cc2580b2d7b0e93db507c7c996ebe8f271bf919bfce8fe831b6490b69996"
     },
     {
       "id": "sans-tc-900",
       "family": "Heading Sans Black",
       "role": "heading",
-      "subsetVersion": "h2",
+      "subsetVersion": "h3",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSansTC.txt"
@@ -63,8 +63,8 @@
         "storefront": "public/assets/fonts/heading-sans-900.woff2",
         "admin": "admin/design/assets/fonts/heading-sans-900.woff2"
       },
-      "bytes": 376776,
-      "sha256": "ad06b345335f0ead980d8acf12802b7a8ef8caccf1dbeaf0124d8b6fc290f865"
+      "bytes": 378908,
+      "sha256": "aab42688800aab17bc7824e4cce45c78ca64c844e37020a32a8e90e8a58c86fc"
     },
     {
       "id": "mono-500",
