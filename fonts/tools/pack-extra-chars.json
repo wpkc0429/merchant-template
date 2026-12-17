@@ -1,0 +1,9 @@
+{
+  "_doc": "Per-pack extra characters added in subset version h3 (hanzi and symbols that the nine library themes use in their heading face but the shared list heading-chars.txt lacks). Added on top of the shared charset by subset-fonts.py; the shared list is unchanged. Most of the 512 KiB budget of serif-tc-700 is used: adding here means dropping elsewhere.",
+  "packs": {
+    "serif-tc-500": "臥勘聊簷託礁溪坪札拆恩沛儒彤劉寧蔡納卡箋鈕皂檔罐苡・→",
+    "serif-tc-700": "捷巷申滷汁薑炒坯斑柏涵皿碟翰轆轤釉陶卓郁鋐岳丙墩逾聊催寧卡鈕・→−",
+    "sans-tc-900": "吳翰郁婷冠邱妤檔伺聊碟叡柏卡鈕・→",
+    "round-tc": "玄薪納卡託鈕・"
+  }
+}

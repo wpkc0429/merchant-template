@@ -50,17 +50,17 @@ The template ships five subset packs (below) but selects none: every shop uses s
 
 `sync-core` copies `README.md`, `packs.json` and `licenses/` to every shop (`fonts/tools/` is a template-only path in `templateOnlyPaths`: not synced, not copied by `new-merchant`), but the woff2 files live under the design paths (`public/assets/`, `admin/design/assets/`), which a sync never overwrites: a pack added after a shop was created needs the files copied by a human.
 
-## Shipped packs (subset version h2, all woff2 subsets, all SIL OFL 1.1)
+## Shipped packs (subset version h3 for the four CJK packs, h2 for mono-500, all woff2 subsets, all SIL OFL 1.1)
 
 | id | family alias (CSS) | upstream | weight | bytes (each copy) | sha256 |
 | --- | --- | --- | --- | --- | --- |
-| `serif-tc-500` | `Heading Serif` | Noto Serif TC 2.003 (variable font instanced at wght 500) | 500 | 508,404 | `65b28595e00ab060ad5a458ffd1db89566661a0fc5f2eef473968ef10870ef1d` |
-| `serif-tc-700` | `Heading Serif Bold` | Noto Serif TC 2.003 (instanced at wght 700) | 700 | 517,920 | `df80ee7d2039c5a4be9436cfc5681b9ceef705e6ade8df5381785c421f0b8357` |
-| `round-tc` | `Heading Round` | jf open-huninn 2.1 | 400 (single weight) | 467,800 | `8972e830ba1dee4972231b7ccd8364a211128fe05192d50d8756e806a4373bbc` |
-| `sans-tc-900` | `Heading Sans Black` | Noto Sans TC 2.004 (variable font instanced at wght 900) | 900 | 376,776 | `ad06b345335f0ead980d8acf12802b7a8ef8caccf1dbeaf0124d8b6fc290f865` |
+| `serif-tc-500` | `Heading Serif` | Noto Serif TC 2.003 (variable font instanced at wght 500) | 500 | 513,640 | `68188573d25803cc87c688553f56c6ff51fe4444ba57522b1d79b88f6fed2c40` |
+| `serif-tc-700` | `Heading Serif Bold` | Noto Serif TC 2.003 (instanced at wght 700) | 700 | 523,584 | `1e067cc7c55bd5de1f1d639fdd27c66f6da70fdafa65de0f6fd08cf2473b0175` |
+| `round-tc` | `Heading Round` | jf open-huninn 2.1 | 400 (single weight) | 469,080 | `e2a5cc2580b2d7b0e93db507c7c996ebe8f271bf919bfce8fe831b6490b69996` |
+| `sans-tc-900` | `Heading Sans Black` | Noto Sans TC 2.004 (variable font instanced at wght 900) | 900 | 378,908 | `aab42688800aab17bc7824e4cce45c78ca64c844e37020a32a8e90e8a58c86fc` |
 | `mono-500` | `Heading Mono` | JetBrains Mono 2.211 (instanced at wght 500), Latin and punctuation only | 500 | 20,736 | `a8ab061e9b4c5e414c8ca534a3350ab830a2515cb14b3bc07cf8f3074f9a3988` |
 
-Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 1,891,636 = 3,783,272 bytes of fonts. Against the 524,288-byte guard the files use 97.0% (`serif-tc-500`), 98.8% (`serif-tc-700`), 89.2% (`round-tc`), 71.9% (`sans-tc-900`) and 4.0% (`mono-500`): only about 6 KiB are left on the bold serif, so adding characters there means dropping others. Headings only; body text is the system font.
+Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 1,905,948 = 3,811,896 bytes of fonts. Against the 524,288-byte guard the files use 98.0% (`serif-tc-500`), 99.9% (`serif-tc-700`), 89.5% (`round-tc`), 72.3% (`sans-tc-900`) and 4.0% (`mono-500`): only 704 bytes are left on the bold serif (and about 10 KiB on the medium serif), so adding characters to those two means dropping others. Headings only; body text is the system font.
 
 Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-openhuninn-2.1.ttf` 4,911,464 bytes; `NotoSansTC[wght].ttf` 11,941,968 bytes; `JetBrainsMono[wght].ttf` 187,208 bytes.
 
@@ -86,7 +86,9 @@ Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-op
 
 ### Character set (a deliberate subset, NOT the MOE 4,808)
 
-2,112 hanzi + Latin/punctuation (the 2,100 ranked hanzi plus 12 Taiwan shop and address characters added in h2: 餐 址 週 閱 薦 賀 玫 瑰 蘭 烘 焙 冊). The 512 KiB per-file limit of the guard cannot hold the 4,808 MOE characters (a test subset of the 5,401 Big5 level-1 hanzi was 1.2 MB per weight), and the MOE list was not available from an official source in this session. The list `fonts/tools/heading-chars.txt` is derived by `fonts/tools/build-charlist.py` from Unicode `Unihan.zip` (candidates: Big5 level-1 hanzi that are in level I of the 3,500 common characters of the 2013 General Standard Chinese Characters table; ranked by Unihan kHanyuPinlu usage count; plus the fixed extras 灣臺惠贈線咖啡糕). Frequency data is mainland-corpus based, so some common Taiwan characters can be missing; the h2 additions above were found that way, and others may still be. Also in each file: ASCII, Latin-1, general punctuation (dashes, curly quotes, ellipsis, the hyphenation point U+2027), CJK symbols and punctuation U+3000-303F (including corner brackets), full-width forms U+FF01-FF5E, Bopomofo U+3105-3129 and tone marks. OpenType layout features are kept (`*`), hinting is dropped. Characters outside the set fall back to the system font; check a heading's text with the check below before choosing a pack. 4,808 characters would need a split into two unicode-range files, which the guard (one file per pack, 512 KiB) does not allow today: a core change.
+2,112 hanzi + Latin/punctuation (the 2,100 ranked hanzi plus 12 Taiwan shop and address characters added in h2: 餐 址 週 閱 薦 賀 玫 瑰 蘭 烘 焙 冊). The 512 KiB per-file limit of the guard cannot hold the 4,808 MOE characters (a test subset of the 5,401 Big5 level-1 hanzi was 1.2 MB per weight), and the MOE list was not available from an official source in this session. The list `fonts/tools/heading-chars.txt` is derived by `fonts/tools/build-charlist.py` from Unicode `Unihan.zip` (candidates: Big5 level-1 hanzi that are in level I of the 3,500 common characters of the 2013 General Standard Chinese Characters table; ranked by Unihan kHanyuPinlu usage count; plus the fixed extras 灣臺惠贈線咖啡糕). Frequency data is mainland-corpus based, so some common Taiwan characters can be missing; the h2 additions above were found that way, and others may still be. Each CJK pack also carries a few extra characters of its own (`fonts/tools/pack-extra-chars.json`, subset version h3, see below). Also in each file: ASCII, Latin-1, general punctuation (dashes, curly quotes, ellipsis, the hyphenation point U+2027), CJK symbols and punctuation U+3000-303F (including corner brackets), full-width forms U+FF01-FF5E, Bopomofo U+3105-3129 and tone marks. OpenType layout features are kept (`*`), hinting is dropped. Characters outside the set fall back to the system font; check a heading's text with the check below before choosing a pack. 4,808 characters would need a split into two unicode-range files, which the guard (one file per pack, 512 KiB) does not allow today: a core change.
+
+Subset version h3 (2026-12-17) adds per-pack extras listed in `fonts/tools/pack-extra-chars.json`: the hanzi and symbols (the katakana middle dot U+30FB, the arrow U+2192, the minus sign U+2212) that the nine theme-library themes set in their heading face but h2 lacked, plus the shop words 卡 and 鈕. The shared list `heading-chars.txt` is unchanged and no h2 character was removed (checked by comparing the cmaps). Extra counts per pack: `serif-tc-500` 27, `serif-tc-700` 33, `round-tc` 7, `sans-tc-900` 17. The glyph shapes of the added characters now come from the pack instead of the system font, so a heading that used them looks different on a shop that selects the pack. Rebuilt from the same upstream files recorded below (sha256 verified before use). A site that already selected a pack must copy the new woff2 files by hand (both `public/assets/fonts/` and `admin/design/assets/fonts/`), otherwise `check-design-md` fails because `bytes` and `sha256` in `packs.json` no longer match; `sync-core` syncs `packs.json` but never overwrites the woff2 files.
 
 ### Using a pack
 
@@ -96,12 +98,12 @@ Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-op
 
 ### Rebuilding (human maintainer)
 
-Download the two originals into their own new directories outside the repo (never inside it), then, with `pip install fonttools brotli` (maintainer machine only):
+Download the originals (Noto Serif TC, jf open-huninn, Noto Sans TC, JetBrains Mono) into their own new directories outside the repo (never inside it), then, with `pip install fonttools brotli` (maintainer machine only):
 
 ```
-python -I fonts/tools/subset-fonts.py --noto <dir1>/NotoSerifTC[wght].ttf --huninn <dir2>/jf-openhuninn-2.1.ttf --out <new empty dir>
+python -I fonts/tools/subset-fonts.py --noto <dir1>/NotoSerifTC[wght].ttf --huninn <dir2>/jf-openhuninn-2.1.ttf --sans <dir3>/NotoSansTC[wght].ttf --mono <dir4>/JetBrainsMono[wght].ttf --out <new empty dir>
 ```
 
-then copy the three woff2 files to both asset paths and update `bytes` and `sha256` in `packs.json` (the script prints them). Keep each file at 512 KiB (524,288 bytes) or less.
+then copy the five woff2 files to both asset paths and update `bytes` and `sha256` in `packs.json` (the script prints them). Keep each file at 512 KiB (524,288 bytes) or less.
 
 Reproducibility: the woff2 output is NOT bit-reproducible. The same inputs and script can give different bytes and sha256 on another machine or fonttools/brotli build, so `packs.json` records the sha256 of the committed files, not of a rebuild; the glyph set, not the hash, is what a rebuild must preserve. The files in this repo were built with fonttools 4.69.1 (Python 3.12, brotli 1.2.1). The serif subsets are static instances, so the tool drops the `STAT` table (its name ids 257/272/276 referred to name records the subset removes). `heading-chars.txt` was extended by hand with the 12 h2 characters; `EXTRA_TW` in `build-charlist.py` appends them after the ranking cut, so a regeneration keeps them.

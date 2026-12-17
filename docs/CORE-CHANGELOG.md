@@ -34,6 +34,13 @@ Font packs (folded into this unreleased section; human-reviewed core change: `fo
 
 Design-layer action: none
 
+Font pack subset h3 (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): the four CJK packs (`serif-tc-500`, `serif-tc-700`, `round-tc`, `sans-tc-900`) gain per-pack extra characters (`fonts/tools/pack-extra-chars.json`: 27, 33, 7 and 17 characters) that the nine theme-library themes use in their heading face but h2 lacked; no h2 character is removed. `subsetVersion` is `h3`, and `bytes` and `sha256` in `packs.json` are new (the files stay within 512 KiB; `serif-tc-700` is 523,584 bytes). `mono-500` is unchanged.
+
+* A site that already selected a font pack must copy the new woff2 files by hand (both `public/assets/fonts/` and `admin/design/assets/fonts/`), otherwise `check-design-md` fails because `bytes` and `sha256` in `packs.json` no longer match. `sync-core` syncs `packs.json` but never overwrites the woff2 files.
+* Files: `fonts/packs.json`, `fonts/README.md`, `fonts/tools/subset-fonts.py`, `fonts/tools/pack-extra-chars.json` (new), the eight woff2 copies.
+
+Design-layer action: none
+
 DESIGN.md standard format (folded in from the format 2 change; human-reviewed core change: two guards change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). Nothing is tagged or released by this entry.
 
 * `DESIGN.md` adopts the DESIGN.md standard (format 2): a YAML front matter with the tokens `colors` (the same 10 roles), `typography` (`heading`, `body`), `spacing` (`xs` to `xl`, px, a reference scale not compared with CSS), `radius`, `button` and the dials `dials: { variance, motion, density }` (was `knobs`), followed by nine fixed sections (Visual Theme & Atmosphere, Color Palette & Roles, Typography Rules, Component Stylings, Layout Principles, Depth & Elevation, Do's and Don'ts, Responsive Behavior, Agent Prompt Guide). The template's own `DESIGN.md` is now format 2 with the same values as before, so a new site renders exactly as before.
