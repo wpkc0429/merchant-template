@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>你的商店</title>
 <meta name="description" content="你的商店 — 這是商店的簡短介紹，請換成自己的文字。">
+<!-- Booking management credentials travel in request paths: never send a Referer from this page to any other site. -->
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#fafafa">
 
 <!-- og:url 與 og:image 必須是絕對網址：相對路徑在 LINE / Facebook 的抓取器常失效。
@@ -26,6 +28,7 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
 <!-- Layers (see CLAUDE.md):
      config.js + commerce/**  = LOCKED commerce layer (never edited for design work)
      content.js + app.js + styles.css = design layer -->
@@ -40,6 +43,8 @@
 <!-- member.js (v0.6.0) MUST load before checkout.js too: it holds the customer session and blocks every native form submit. -->
 <script src="commerce/member.js"></script>
 <!-- content-allowlist.js and content.js MUST load before checkout.js (checkout.js freezes ShopCommerce). -->
+<!-- booking.js (v0.15.0) loads after member.js (it uses the member session) and before checkout.js (which freezes ShopCommerce). -->
+<script src="commerce/booking.js"></script>
 <script src="commerce/content-allowlist.js"></script>
 <script src="commerce/content.js"></script>
 <script src="commerce/checkout.js"></script>
