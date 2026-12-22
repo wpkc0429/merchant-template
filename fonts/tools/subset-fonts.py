@@ -5,7 +5,7 @@ Usage (the sources are untrusted downloads: keep them in their own directories, 
   python -I fonts/tools/subset-fonts.py --noto <NotoSerifTC[wght].ttf> --huninn <jf-openhuninn-2.1.ttf> --out <empty dir>
   python -I fonts/tools/subset-fonts.py --sans <NotoSansTC[wght].ttf> --mono <JetBrainsMono[wght].ttf> --out <empty dir>
   python -I fonts/tools/subset-fonts.py --goround <ChironGoRoundTC[wght].ttf> --hei <ChironHeiHK[wght].ttf> --out <empty dir>
-  python -I fonts/tools/subset-fonts.py --sung <ChironSungHK[wght].ttf> --out <empty dir>
+  python -I fonts/tools/subset-fonts.py --sung <ChironSungHK[wght].ttf> --kai <LXGWWenKaiTC-Bold.ttf> --out <empty dir>
   (each source is optional; only the packs whose source is given are built)
 Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
 
@@ -23,7 +23,8 @@ from fontTools import subset
 
 def charset(pack=None):
     here = os.path.dirname(os.path.abspath(__file__))
-    hanzi = open(os.path.join(here, "heading-chars.txt"), encoding="utf-8").read().strip()
+    own = os.path.join(here, "heading-chars-kai.txt")  # the brush outlines are heavy: a shorter list keeps this pack under the guard
+    hanzi = open(own if pack == "kai-tc-700" else os.path.join(here, "heading-chars.txt"), encoding="utf-8").read().strip()
     cs = set(map(ord, hanzi))
     cs |= set(range(0x20, 0x7F)) | set(range(0xA0, 0x100))
     cs |= {0x2013, 0x2014, 0x2027, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x20AC, 0x2103}
@@ -63,9 +64,9 @@ def make(src, out, family, style, ps, weight=None, pack=None, features=("*",), u
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--goround"); ap.add_argument("--hei"); ap.add_argument("--sung"); ap.add_argument("--out", required=True)
+    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--goround"); ap.add_argument("--hei"); ap.add_argument("--sung"); ap.add_argument("--kai"); ap.add_argument("--out", required=True)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    if not (a.noto or a.huninn or a.sans or a.mono or a.goround or a.hei or a.sung): ap.error("give at least one source font")
+    if not (a.noto or a.huninn or a.sans or a.mono or a.goround or a.hei or a.sung or a.kai): ap.error("give at least one source font")
     if a.noto:
         make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500, "serif-tc-500")
         make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700, "serif-tc-700")
@@ -82,3 +83,5 @@ if __name__ == "__main__":
         make(a.hei, os.path.join(a.out, "heading-hei-600.woff2"), "Heading Hei", "SemiBold", "HeadingHei-SemiBold", 600, "hei-hk-600", TEXT_FEATURES)
     if a.sung:  # serif at a semibold weight: Chiron Sung HK at wght 600
         make(a.sung, os.path.join(a.out, "heading-sung-600.woff2"), "Heading Sung", "SemiBold", "HeadingSung-SemiBold", 600, "sung-hk-600", TEXT_FEATURES, 500)
+    if a.kai:  # handwritten regular script, bold: LXGW WenKai TC Bold
+        make(a.kai, os.path.join(a.out, "heading-kai-700.woff2"), "Heading Kai", "Bold", "HeadingKai-Bold", None, "kai-tc-700", TEXT_FEATURES, 500)

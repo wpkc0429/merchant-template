@@ -53,7 +53,7 @@ import path from 'node:path';
 import { readTokens, stripComments, decls, parseRules } from './check-uiux.mjs';
 
 export const SYSTEM_STACK = 'system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif';
-export const MAX_FILE = 16 * 1024, MAX_BLOCK = 4 * 1024, MAX_FONT_BYTES = 512 * 1024, MAX_PACKS = 8;
+export const MAX_FILE = 16 * 1024, MAX_BLOCK = 4 * 1024, MAX_FONT_BYTES = 512 * 1024, MAX_PACKS = 12;
 export const SECTIONS = ['一、機器可讀的品牌底', '二、品牌定位與受眾', '三、風格原型', '四、設計旋鈕', '五、色彩的使用規則', '六、字體與層級', '七、幾何與深度', '八、商品圖與版型', '九、前台版面備註', '十、後台版面備註', '十一、變更紀錄'];
 export const SECTIONS_V2 = ['Visual Theme & Atmosphere', 'Color Palette & Roles', 'Typography Rules', 'Component Stylings', 'Layout Principles', 'Depth & Elevation', "Do's and Don'ts", 'Responsive Behavior', 'Agent Prompt Guide'];
 export const SPACING = ['xs', 'sm', 'md', 'lg', 'xl'];

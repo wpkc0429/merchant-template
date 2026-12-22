@@ -13,7 +13,7 @@ after(cleanup);
 // The format 2 file the template ships (YAML front matter, 9 sections) is covered by tests/design-md-v2.test.mjs.
 const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
 const legacyMerchant = () => { const m = makeMerchant(); write(m.dir, 'DESIGN.md', LEGACY); git(m.dir, 'commit', '-qam', 'legacy brand base (format 1)'); return m; };
-const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'fonts/licenses/OFL-ChironGoRoundTC.txt', 'fonts/licenses/OFL-ChironHeiHK.txt', 'fonts/licenses/OFL-ChironSungHK.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
+const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'fonts/licenses/OFL-ChironGoRoundTC.txt', 'fonts/licenses/OFL-ChironHeiHK.txt', 'fonts/licenses/OFL-ChironSungHK.txt', 'fonts/licenses/OFL-LXGWWenKaiTC.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 function tree(mut = {}) {
   const d = tmp('mt-dmd2-');
   for (const f of FILES) write(d, f, f === 'DESIGN.md' ? LEGACY : readFileSync(path.join(TEMPLATE, f), 'utf8'));
