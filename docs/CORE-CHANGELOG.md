@@ -41,6 +41,15 @@ Font pack subset h3 (folded into this unreleased section; human-reviewed core ch
 
 Design-layer action: none
 
+Font packs, two more (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry), both SIL OFL 1.1, installed but not selected:
+
+- `goround-tc-500`, family alias `Heading GoRound`: Chiron GoRound TC instanced at wght 500; 513,144 bytes per copy.
+- `hei-hk-600`, family alias `Heading Hei`: Chiron Hei HK instanced at wght 600; 454,008 bytes per copy.
+- Both hold the shared character list plus 144 extra characters (`fonts/tools/pack-extra-chars.json`): everything the theme library sets in its heading face. The five existing packs are unchanged. `fonts/tools/subset-fonts.py` takes `--goround` and `--hei`; the design-md tests pin the seven pack ids.
+- An existing site that wants one of them must copy the woff2 files by hand (`sync-core` never overwrites design paths).
+
+Design-layer action: none
+
 DESIGN.md standard format (folded in from the format 2 change; human-reviewed core change: two guards change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). Nothing is tagged or released by this entry.
 
 * `DESIGN.md` adopts the DESIGN.md standard (format 2): a YAML front matter with the tokens `colors` (the same 10 roles), `typography` (`heading`, `body`), `spacing` (`xs` to `xl`, px, a reference scale not compared with CSS), `radius`, `button` and the dials `dials: { variance, motion, density }` (was `knobs`), followed by nine fixed sections (Visual Theme & Atmosphere, Color Palette & Roles, Typography Rules, Component Stylings, Layout Principles, Depth & Elevation, Do's and Don'ts, Responsive Behavior, Agent Prompt Guide). The template's own `DESIGN.md` is now format 2 with the same values as before, so a new site renders exactly as before.
