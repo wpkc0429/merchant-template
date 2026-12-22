@@ -4,7 +4,7 @@ Locked core (a human maintains it; an AI session or the AI edit service never ed
 
 `fonts/packs.json` is the ONLY list of font files a shop may use. The brand base `DESIGN.md` (`fonts.heading`) can only name an `id` from this list, or `"system"`. Body text is always the system font. Nothing here is fetched, generated or referenced from another origin: the CSP allows only the shop's own `assets/` files, and a patch cannot carry a binary file, so only a human can put a woff2 in place.
 
-The template ships seven subset packs (below) but selects none: every shop uses system fonts (`fonts.heading: "system"`) until a human chooses a pack id in `DESIGN.md` and writes its `@font-face` (steps in "Adding a pack").
+The template ships eight subset packs (below) but selects none: every shop uses system fonts (`fonts.heading: "system"`) until a human chooses a pack id in `DESIGN.md` and writes its `@font-face` (steps in "Adding a pack").
 
 ## Schema (`fonts/packs.json`, checked by `node scripts/check-design-md.mjs`)
 
@@ -61,8 +61,9 @@ The template ships seven subset packs (below) but selects none: every shop uses 
 | `mono-500` | `Heading Mono` | JetBrains Mono 2.211 (instanced at wght 500), Latin and punctuation only | 500 | 20,736 | `a8ab061e9b4c5e414c8ca534a3350ab830a2515cb14b3bc07cf8f3074f9a3988` |
 | `goround-tc-500` | `Heading GoRound` | Chiron GoRound TC (variable font instanced at wght 500, outlines on a 500-unit grid) | 500 | 513,144 | `ffd0c1a080a20bdd37b5fff8400f8a7ae6982ec4348e51d061dd442d4cd81d5b` |
 | `hei-hk-600` | `Heading Hei` | Chiron Hei HK (instanced at wght 600; Hong Kong glyph forms) | 600 | 454,008 | `7c5d434828467c82efc95cd5c3cd81b0bde5d1b9df9a734171e9443fd914f6b3` |
+| `sung-hk-600` | `Heading Sung` | Chiron Sung HK (instanced at wght 600, outlines on a 500-unit grid; Hong Kong glyph forms) | 600 | 504,152 | `1ae579351c4161e76a62d12243cffe3a99a123d8b2f2a584b7fec89a1f996323` |
 
-Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 2,873,100 = 5,746,200 bytes of fonts. Against the 524,288-byte guard the files use 98.0% (`serif-tc-500`), 99.9% (`serif-tc-700`), 89.5% (`round-tc`), 72.3% (`sans-tc-900`) 4.0% (`mono-500`), 97.9% (`goround-tc-500`) and 86.6% (`hei-hk-600`): only 704 bytes are left on the bold serif (and about 10 KiB on the medium serif), so adding characters to those two means dropping others. Headings only; body text is the system font.
+Each woff2 exists twice (`public/assets/fonts/` and `admin/design/assets/fonts/`), so the repo carries 2 x 3,377,252 = 6,754,504 bytes of fonts. Against the 524,288-byte guard the files use 98.0% (`serif-tc-500`), 99.9% (`serif-tc-700`), 89.5% (`round-tc`), 72.3% (`sans-tc-900`) 4.0% (`mono-500`), 97.9% (`goround-tc-500`) 86.6% (`hei-hk-600`) and 96.2% (`sung-hk-600`): only 704 bytes are left on the bold serif (and about 10 KiB on the medium serif), so adding characters to those two means dropping others. Headings only; body text is the system font.
 
 Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-openhuninn-2.1.ttf` 4,911,464 bytes; `NotoSansTC[wght].ttf` 11,941,968 bytes; `JetBrainsMono[wght].ttf` 187,208 bytes.
 
@@ -78,6 +79,7 @@ Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-op
 - JetBrains Mono (added 2026-12-11): `https://github.com/google/fonts/tree/main/ofl/jetbrainsmono` (google/fonts commit 5b2a790a0441798066e4271b1052c4aa2237eeee). File `JetBrainsMono[wght].ttf`, version 2.211, sha256 `48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda`. Licence `OFL.txt` (sha256 `b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d`) is committed as `fonts/licenses/OFL-JetBrainsMono.txt`.
 - Chiron GoRound TC (added 2026-12-22, owner-approved): `https://github.com/google/fonts/tree/main/ofl/chirongoroundtc` (google/fonts commit c57a8e82945a6b983ee21e35c1c5360fa71c7fd7 for that directory; upstream `chiron-fonts/chiron-go-round-tc` commit 803fb2f0423d5ce9683859cdaa19942896abaf74). File `ChironGoRoundTC[wght].ttf`, 51,170,304 bytes, sha256 `47cd5ff5153799d4c0d05bcc64da849e13b8eb842e46728a66bf2d52c480231f`. Licence `OFL.txt` is committed as `fonts/licenses/OFL-ChironGoRoundTC.txt`.
 - Chiron Hei HK (added 2026-12-22, owner-approved): `https://github.com/google/fonts/tree/main/ofl/chironheihk` (google/fonts commit 830b6bdd818c766b3e9fa2fb54416a01dedcab37; upstream `chiron-fonts/chiron-hei-hk` commit 5d80c2cecb7d0d702c23b4caa71e524b030d99d5). File `ChironHeiHK[wght].ttf`, 31,144,580 bytes, sha256 `0d788ded72dc88f478818182179af4c7cd143df0bf86557d29729ab132333930`. Licence `OFL.txt` is committed as `fonts/licenses/OFL-ChironHeiHK.txt`.
+- Chiron Sung HK (added 2026-12-22, owner-approved): `https://github.com/google/fonts/tree/main/ofl/chironsunghk` (google/fonts commit ebe67020b048d790a70bb69beb5a69fafda96121). File `ChironSungHK[wght].ttf`, 50,652,520 bytes, sha256 `c88d5db947f4aad3399105d2c1c808a64580ab65e8cb26e58bb81cd96843d130`. Licence `OFL.txt` is committed as `fonts/licenses/OFL-ChironSungHK.txt`.
 
 ### Licence and naming (OFL 1.1 obligations)
 
@@ -87,6 +89,7 @@ Original (NOT committed) sizes: `NotoSerifTC[wght].ttf` 16,851,596 bytes; `jf-op
 - Noto Sans TC: copyright "(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'", "Source is a trademark of Adobe". The subset is a Modified Version, so it may not be named "Source": it is `Heading Sans Black` / `HeadingSansBlack-Black` (file `heading-sans-900.woff2`); the copyright, trademark and licence records stay.
 - JetBrains Mono: copyright "2020 The JetBrains Mono Project Authors", "JetBrains Mono is a trademark of JetBrains s.r.o."; the OFL header declares no Reserved Font Name. The subset is still renamed `Heading Mono` / `HeadingMono-Medium` (file `heading-mono-500.woff2`) to avoid confusion with the original and its trademark.
 - Chiron GoRound TC and Chiron Hei HK: copyright "2025 The Chiron GoRound TC Project Authors" and "2025 The Chiron Hei HK Project Authors"; the OFL headers declare no Reserved Font Name. The subsets are still renamed `Heading GoRound` / `HeadingGoRound-Medium` and `Heading Hei` / `HeadingHei-SemiBold`. Both keep only the layout features a horizontal heading needs (`kern liga ccmp locl mark mkmk`), and the outlines of `goround-tc-500` are scaled from 1000 to 500 units per em so that the file fits the 512 KiB guard.
+- Chiron Sung HK: copyright "2025 The Chiron Sung HK Project Authors"; the OFL header declares no Reserved Font Name. The subset is still renamed `Heading Sung` / `HeadingSung-SemiBold`, keeps the same six layout features and uses a 500-unit grid.
 - Noto subset names: `Heading Serif` / `HeadingSerif-Medium` / `HeadingSerif-Bold`; the second pack uses the CSS alias `Heading Serif Bold` because each pack needs its own family alias.
 
 ### Character set (a deliberate subset, NOT the MOE 4,808)
@@ -106,9 +109,9 @@ Subset version h3 (2026-12-17) adds per-pack extras listed in `fonts/tools/pack-
 Download the originals (Noto Serif TC, jf open-huninn, Noto Sans TC, JetBrains Mono) into their own new directories outside the repo (never inside it), then, with `pip install fonttools brotli` (maintainer machine only):
 
 ```
-python -I fonts/tools/subset-fonts.py --noto <dir1>/NotoSerifTC[wght].ttf --huninn <dir2>/jf-openhuninn-2.1.ttf --sans <dir3>/NotoSansTC[wght].ttf --mono <dir4>/JetBrainsMono[wght].ttf --goround <dir5>/ChironGoRoundTC[wght].ttf --hei <dir6>/ChironHeiHK[wght].ttf --out <new empty dir>
+python -I fonts/tools/subset-fonts.py --noto <dir1>/NotoSerifTC[wght].ttf --huninn <dir2>/jf-openhuninn-2.1.ttf --sans <dir3>/NotoSansTC[wght].ttf --mono <dir4>/JetBrainsMono[wght].ttf --goround <dir5>/ChironGoRoundTC[wght].ttf --hei <dir6>/ChironHeiHK[wght].ttf --sung <dir7>/ChironSungHK[wght].ttf --out <new empty dir>
 ```
 
-then copy the seven woff2 files to both asset paths and update `bytes` and `sha256` in `packs.json` (the script prints them). Keep each file at 512 KiB (524,288 bytes) or less.
+then copy the eight woff2 files to both asset paths and update `bytes` and `sha256` in `packs.json` (the script prints them). Keep each file at 512 KiB (524,288 bytes) or less.
 
 Reproducibility: the woff2 output is NOT bit-reproducible. The same inputs and script can give different bytes and sha256 on another machine or fonttools/brotli build, so `packs.json` records the sha256 of the committed files, not of a rebuild; the glyph set, not the hash, is what a rebuild must preserve. The files in this repo were built with fonttools 4.69.1 (Python 3.12, brotli 1.2.1). The serif subsets are static instances, so the tool drops the `STAT` table (its name ids 257/272/276 referred to name records the subset removes). `heading-chars.txt` was extended by hand with the 12 h2 characters; `EXTRA_TW` in `build-charlist.py` appends them after the ranking cut, so a regeneration keeps them.

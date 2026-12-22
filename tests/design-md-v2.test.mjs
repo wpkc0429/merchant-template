@@ -9,7 +9,7 @@ import { check, parseYamlSubset, SECTIONS_V2, MAX_BLOCK } from '../scripts/check
 
 after(cleanup);
 const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
-const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'fonts/licenses/OFL-ChironGoRoundTC.txt', 'fonts/licenses/OFL-ChironHeiHK.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
+const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'fonts/licenses/OFL-ChironGoRoundTC.txt', 'fonts/licenses/OFL-ChironHeiHK.txt', 'fonts/licenses/OFL-ChironSungHK.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 function tree(mut = {}) {
   const d = tmp('mt-dmd3-');
   for (const f of FILES) write(d, f, readFileSync(path.join(TEMPLATE, f), 'utf8'));
