@@ -53,7 +53,7 @@ Design-layer action: none
 Font packs, two more again (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry), both SIL OFL 1.1, installed but not selected:
 
 - `sung-hk-600`, family alias `Heading Sung`: Chiron Sung HK instanced at wght 600; 504,152 bytes per copy; the shared character list plus 236 extras.
-- `kai-tc-700`, family alias `Heading Kai`: LXGW WenKai TC Bold; 521,648 bytes per copy; a shorter list of its own (`fonts/tools/heading-chars-kai.txt`, 1,481 characters) plus the same 236 extras, because of the 512 KiB guard.
+- `kai-tc-700`, family alias `Heading Kai`: LXGW WenKai TC Bold; 521,344 bytes per copy; a shorter list of its own (`fonts/tools/heading-chars-kai.txt`, 1,481 characters) plus the same 236 extras, because of the 512 KiB guard.
 - `scripts/check-design-md.mjs`: `MAX_PACKS` goes from 8 to 12, because `kai-tc-700` is the ninth pack. The limit only bounds the size of the repository (about 1 MB per pack, two copies); a page loads the pack its site selected and no other. The 512 KiB limit per file is unchanged. To undo: remove the ninth pack and set the constant back to 8.
 - The seven existing packs are unchanged. `fonts/tools/subset-fonts.py` takes `--sung` and `--kai`; the design-md tests pin the nine pack ids.
 - An existing site that wants one of them must copy the woff2 files by hand (`sync-core` never overwrites design paths).
