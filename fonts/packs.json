@@ -129,6 +129,22 @@
       },
       "bytes": 504152,
       "sha256": "1ae579351c4161e76a62d12243cffe3a99a123d8b2f2a584b7fec89a1f996323"
+    },
+    {
+      "id": "kai-tc-700",
+      "family": "Heading Kai",
+      "role": "heading",
+      "subsetVersion": "h3",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-LXGWWenKaiTC.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-kai-700.woff2",
+        "admin": "admin/design/assets/fonts/heading-kai-700.woff2"
+      },
+      "bytes": 521648,
+      "sha256": "48ec763f76aeffcbb1e3e5752250654c6015da9b2322ceb7ec68c80146125c2c"
     }
   ]
 }
