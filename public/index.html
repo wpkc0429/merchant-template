@@ -26,6 +26,7 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
 <!-- Layers (see CLAUDE.md):
      config.js + commerce/**  = LOCKED commerce layer (never edited for design work)
      content.js + app.js + styles.css = design layer -->
@@ -40,6 +41,8 @@
 <!-- member.js (v0.6.0) MUST load before checkout.js too: it holds the customer session and blocks every native form submit. -->
 <script src="commerce/member.js"></script>
 <!-- content-allowlist.js and content.js MUST load before checkout.js (checkout.js freezes ShopCommerce). -->
+<!-- booking.js (v0.15.0) loads after member.js (it uses the member session) and before checkout.js (which freezes ShopCommerce). -->
+<script src="commerce/booking.js"></script>
 <script src="commerce/content-allowlist.js"></script>
 <script src="commerce/content.js"></script>
 <script src="commerce/checkout.js"></script>

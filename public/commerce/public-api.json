@@ -25,6 +25,13 @@
     "newKey", "getOrderToken", "placeOrder",
     "startPayment", "redirectToPayment", "loadOrderStatus", "cancelOrder"
   ],
+  "ShopCommerce.booking": [
+    "rules", "services", "staff", "availability",
+    "create", "lookup", "cancel", "reschedule",
+    "listMine", "cancelMine", "rescheduleMine",
+    "money", "zone", "zoneName", "dayKey", "timeLabel", "offsetLabel", "todayKey",
+    "dateTime", "range", "dayLabel", "dayLabelLong", "addDays", "diffDays"
+  ],
   "ShopCommerce.content": [
     "ready", "all", "get", "onChange", "isPreview",
     "text", "richText", "link", "image", "safeHref", "safeImageSrc"

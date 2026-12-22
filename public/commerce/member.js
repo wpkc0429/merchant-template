@@ -444,6 +444,8 @@
     root.document.addEventListener('submit', function (e) { e.preventDefault(); }, true);
   }
 
+  C._internal.memberAuthed = authed;   // for commerce/booking.js (removed with C._internal by checkout.js); never reaches the design layer
+
   C.member = {
     ready: function () { return readyPromise; },
     status: status,
