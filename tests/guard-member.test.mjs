@@ -86,7 +86,11 @@ test('check-layers: index.html must load commerce/member.js after api.js and bef
   r = layers(m); assert.equal(r.status, 1); assert.match(r.out, /member\.js after commerce\/checkout\.js/);
   write(m, 'public/index.html', stripTag(read(m, 'public/index.html')).replace('<script src="commerce/api.js"></script>', tag + '<script src="commerce/api.js"></script>'));
   r = layers(m); assert.equal(r.status, 1); assert.match(r.out, /before commerce\/api\.js/);
+  // booking.js uses the member session, so between booking.js and checkout.js is too late; right before booking.js is fine
   write(m, 'public/index.html', stripTag(read(m, 'public/index.html')).replace(co, tag + co));
+  r = layers(m); assert.equal(r.status, 1); assert.match(r.out, /booking\.js before commerce\/member\.js/);
+  const bk = '<script src="commerce/booking.js"></script>';
+  write(m, 'public/index.html', stripTag(read(m, 'public/index.html')).replace(bk, tag + bk));
   r = layers(m); assert.equal(r.status, 0, r.out); assert.doesNotMatch(r.out, /does not load commerce[/]member/);
   for (const attr of ['async', 'defer', 'type="module"']) {
     write(m, 'public/index.html', read(m, 'public/index.html').replace('<script src="commerce/member.js">', `<script ${attr} src="commerce/member.js">`));
