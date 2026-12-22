@@ -5,6 +5,7 @@ Usage (the sources are untrusted downloads: keep them in their own directories, 
   python -I fonts/tools/subset-fonts.py --noto <NotoSerifTC[wght].ttf> --huninn <jf-openhuninn-2.1.ttf> --out <empty dir>
   python -I fonts/tools/subset-fonts.py --sans <NotoSansTC[wght].ttf> --mono <JetBrainsMono[wght].ttf> --out <empty dir>
   python -I fonts/tools/subset-fonts.py --goround <ChironGoRoundTC[wght].ttf> --hei <ChironHeiHK[wght].ttf> --out <empty dir>
+  python -I fonts/tools/subset-fonts.py --sung <ChironSungHK[wght].ttf> --out <empty dir>
   (each source is optional; only the packs whose source is given are built)
 Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
 
@@ -62,9 +63,9 @@ def make(src, out, family, style, ps, weight=None, pack=None, features=("*",), u
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--goround"); ap.add_argument("--hei"); ap.add_argument("--out", required=True)
+    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--goround"); ap.add_argument("--hei"); ap.add_argument("--sung"); ap.add_argument("--out", required=True)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    if not (a.noto or a.huninn or a.sans or a.mono or a.goround or a.hei): ap.error("give at least one source font")
+    if not (a.noto or a.huninn or a.sans or a.mono or a.goround or a.hei or a.sung): ap.error("give at least one source font")
     if a.noto:
         make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500, "serif-tc-500")
         make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700, "serif-tc-700")
@@ -79,3 +80,5 @@ if __name__ == "__main__":
         make(a.goround, os.path.join(a.out, "heading-goround-500.woff2"), "Heading GoRound", "Medium", "HeadingGoRound-Medium", 500, "goround-tc-500", TEXT_FEATURES, 500)
     if a.hei:  # plain sans at a semibold weight: Chiron Hei HK at wght 600
         make(a.hei, os.path.join(a.out, "heading-hei-600.woff2"), "Heading Hei", "SemiBold", "HeadingHei-SemiBold", 600, "hei-hk-600", TEXT_FEATURES)
+    if a.sung:  # serif at a semibold weight: Chiron Sung HK at wght 600
+        make(a.sung, os.path.join(a.out, "heading-sung-600.woff2"), "Heading Sung", "SemiBold", "HeadingSung-SemiBold", 600, "sung-hk-600", TEXT_FEATURES, 500)
