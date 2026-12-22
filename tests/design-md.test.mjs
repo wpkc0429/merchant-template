@@ -12,7 +12,7 @@ after(cleanup);
 // The format 2 file the template ships (YAML front matter, 9 sections) is covered by tests/design-md-v2.test.mjs.
 const LEGACY = readFileSync(path.join(TEMPLATE, 'tests/fixtures/design-md-v1.md'), 'utf8');
 const legacyMerchant = () => { const m = makeMerchant(); write(m.dir, 'DESIGN.md', LEGACY); git(m.dir, 'commit', '-qam', 'legacy brand base (format 1)'); return m; };
-const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
+const FILES = ['DESIGN.md', 'fonts/packs.json', 'fonts/licenses/OFL-NotoSerifTC.txt', 'fonts/licenses/OFL-jf-open-huninn.txt', 'fonts/licenses/OFL-NotoSansTC.txt', 'fonts/licenses/OFL-JetBrainsMono.txt', 'fonts/licenses/OFL-ChironGoRoundTC.txt', 'fonts/licenses/OFL-ChironHeiHK.txt', 'public/styles.css', 'admin/design/tokens.css', 'admin/design/theme.css'];
 /** A scratch tree with the files the guard reads, copied from the real template. */
 function tree(mut = {}) {
   const d = tmp('mt-dmd-');
@@ -57,9 +57,9 @@ test('no DESIGN.md: nothing to check (an older repo or a shop that has not adopt
   const o = check(d); assert.deepEqual(o.fails, []); assert.ok(o.skipped);
 });
 
-test('the template ships a valid allow-list (five subset packs, none selected) and system-only fonts', () => {
+test('the template ships a valid allow-list (seven subset packs, none selected) and system-only fonts', () => {
   const m = JSON.parse(read(TEMPLATE, 'fonts/packs.json'));
-  assert.deepEqual(m.packs.map((p) => p.id), ["serif-tc-500", "serif-tc-700", "round-tc", "sans-tc-900", "mono-500"]);
+  assert.deepEqual(m.packs.map((p) => p.id), ["serif-tc-500", "serif-tc-700", "round-tc", "sans-tc-900", "mono-500", "goround-tc-500", "hei-hk-600"]);
   assert.match(read(TEMPLATE, 'DESIGN.md'), /\ntypography:\n  heading: system\n  body: system\n/);
 });
 

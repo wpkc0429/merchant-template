@@ -81,6 +81,38 @@
       },
       "bytes": 20736,
       "sha256": "a8ab061e9b4c5e414c8ca534a3350ab830a2515cb14b3bc07cf8f3074f9a3988"
+    },
+    {
+      "id": "goround-tc-500",
+      "family": "Heading GoRound",
+      "role": "heading",
+      "subsetVersion": "h3",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-ChironGoRoundTC.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-goround-500.woff2",
+        "admin": "admin/design/assets/fonts/heading-goround-500.woff2"
+      },
+      "bytes": 513144,
+      "sha256": "ffd0c1a080a20bdd37b5fff8400f8a7ae6982ec4348e51d061dd442d4cd81d5b"
+    },
+    {
+      "id": "hei-hk-600",
+      "family": "Heading Hei",
+      "role": "heading",
+      "subsetVersion": "h3",
+      "license": {
+        "id": "OFL-1.1",
+        "file": "fonts/licenses/OFL-ChironHeiHK.txt"
+      },
+      "files": {
+        "storefront": "public/assets/fonts/heading-hei-600.woff2",
+        "admin": "admin/design/assets/fonts/heading-hei-600.woff2"
+      },
+      "bytes": 454008,
+      "sha256": "7c5d434828467c82efc95cd5c3cd81b0bde5d1b9df9a734171e9443fd914f6b3"
     }
   ]
 }

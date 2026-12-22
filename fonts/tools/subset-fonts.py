@@ -4,6 +4,7 @@
 Usage (the sources are untrusted downloads: keep them in their own directories, run with -I):
   python -I fonts/tools/subset-fonts.py --noto <NotoSerifTC[wght].ttf> --huninn <jf-openhuninn-2.1.ttf> --out <empty dir>
   python -I fonts/tools/subset-fonts.py --sans <NotoSansTC[wght].ttf> --mono <JetBrainsMono[wght].ttf> --out <empty dir>
+  python -I fonts/tools/subset-fonts.py --goround <ChironGoRoundTC[wght].ttf> --hei <ChironHeiHK[wght].ttf> --out <empty dir>
   (each source is optional; only the packs whose source is given are built)
 Needs: pip install fonttools brotli   (not a dependency of the template; only this tool uses it)
 
@@ -15,6 +16,7 @@ while the copyright / licence / designer name records are kept.
 """
 import argparse, hashlib, io, json, os, sys
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.varLib import instancer
 from fontTools import subset
 
@@ -41,16 +43,18 @@ def rename(font, family, style, ps):
         name.setName(family, 1, pid, eid, lid); name.setName(style, 2, pid, eid, lid)
         name.setName(f"{ps};subset", 3, pid, eid, lid); name.setName(full, 4, pid, eid, lid); name.setName(ps, 6, pid, eid, lid)
 
-def make(src, out, family, style, ps, weight=None, pack=None):
+def make(src, out, family, style, ps, weight=None, pack=None, features=("*",), upem=None):
     f = TTFont(src)
     if "fvar" in f:
         f = instancer.instantiateVariableFont(f, {"wght": weight}, inplace=False)
         f["OS/2"].usWeightClass = weight
     opt = subset.Options()
-    opt.layout_features = ["*"]; opt.flavor = "woff2"; opt.hinting = False
+    opt.layout_features = list(features); opt.flavor = "woff2"; opt.hinting = False
     opt.notdef_outline = True; opt.name_IDs = ["*"]; opt.name_legacy = True; opt.name_languages = ["*"]
     opt.drop_tables += ["DSIG", "STAT"]  # STAT: the static instance needs none, and its name ids (257/272/276) are not in the kept name table
     s = subset.Subsetter(opt); s.populate(unicodes=charset(pack)); s.subset(f)
+    if upem:  # coarser grid (1000 to 500 units: 0.1 px at 60 px): the rounded outlines have many points and must fit the 512 KiB guard
+        scale_upem(f, upem)
     rename(f, family, style, ps)
     f.flavor = "woff2"; f.save(out)
     b = open(out, "rb").read()
@@ -58,9 +62,9 @@ def make(src, out, family, style, ps, weight=None, pack=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--out", required=True)
+    ap.add_argument("--noto"); ap.add_argument("--huninn"); ap.add_argument("--sans"); ap.add_argument("--mono"); ap.add_argument("--goround"); ap.add_argument("--hei"); ap.add_argument("--out", required=True)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    if not (a.noto or a.huninn or a.sans or a.mono): ap.error("give at least one source font")
+    if not (a.noto or a.huninn or a.sans or a.mono or a.goround or a.hei): ap.error("give at least one source font")
     if a.noto:
         make(a.noto, os.path.join(a.out, "heading-serif-500.woff2"), "Heading Serif", "Medium", "HeadingSerif-Medium", 500, "serif-tc-500")
         make(a.noto, os.path.join(a.out, "heading-serif-700.woff2"), "Heading Serif", "Bold", "HeadingSerif-Bold", 700, "serif-tc-700")
@@ -70,3 +74,8 @@ if __name__ == "__main__":
         make(a.sans, os.path.join(a.out, "heading-sans-900.woff2"), "Heading Sans Black", "Black", "HeadingSansBlack-Black", 900, "sans-tc-900")
     if a.mono:  # monospace figures for codes, amounts and tables: JetBrains Mono at wght 500 (Latin only; hanzi fall back)
         make(a.mono, os.path.join(a.out, "heading-mono-500.woff2"), "Heading Mono", "Medium", "HeadingMono-Medium", 500)
+    TEXT_FEATURES = ("kern", "liga", "ccmp", "locl", "mark", "mkmk")  # horizontal headings only: no vertical, historical or stylistic alternates
+    if a.goround:  # rounded sans at a medium weight: Chiron GoRound TC at wght 500
+        make(a.goround, os.path.join(a.out, "heading-goround-500.woff2"), "Heading GoRound", "Medium", "HeadingGoRound-Medium", 500, "goround-tc-500", TEXT_FEATURES, 500)
+    if a.hei:  # plain sans at a semibold weight: Chiron Hei HK at wght 600
+        make(a.hei, os.path.join(a.out, "heading-hei-600.woff2"), "Heading Hei", "SemiBold", "HeadingHei-SemiBold", 600, "hei-hk-600", TEXT_FEATURES)
