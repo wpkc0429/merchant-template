@@ -2501,7 +2501,7 @@
       return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-k="bk_act_h" data-bkfocus-act>改期：選新的時段</h3>' +
         '<p class="bk-hint">目前：' + esc(Commerce.booking.dateTime(a.startsAt, tz, true)) + '。改期會保留同一位人員（' + esc(a.staffName) + '）。你目前佔用的時段不會出現在清單裡。</p>' +
         pkView('a') + (act.error ? '<div class="field-error" role="alert">' + esc(act.error) + '</div>' : '') +
-        '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="actToConfirm">下一步：確認改期</button>' +
+        '<div class="auth-actions">' + (pkHolder('a').av.status === 'error' ? '' : '<button class="btn-primary auth-btn" type="button" data-act="actToConfirm">下一步：確認改期</button>') +
         '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="actClose">先不要改期</button></div></section>';
     }
     var left = r.maxReschedules ? Math.max(0, r.maxReschedules - a.rescheduleCount - 1) : 0;

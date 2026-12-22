@@ -58,6 +58,8 @@ test('B1: reschedule while bookings are paused (availability 404, the credential
   assert.doesNotMatch(t.ui.text(), /載入可預約時段中/);
   assert.match(t.ui.text(), /目前無法線上改期，請聯絡網站擁有者/);
   assert.match(t.ui.html(), /data-act="pkRetry"/);
+  assert.doesNotMatch(t.ui.html(), /data-act="actToConfirm"/);   // no "next" while there is nothing to choose
+  assert.match(t.ui.html(), /data-act="actClose"/);
 });
 
 test('B1: wizard slots 404 while the site still accepts (service disabled): an error with a retry, not endless loading', async () => {
