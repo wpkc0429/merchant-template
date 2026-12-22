@@ -1567,7 +1567,8 @@ button { cursor: pointer; }
 .bk-choice__meta { font-family: var(--f-mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bk-winnav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0 12px; flex-wrap: wrap; }
 .bk-winnav .mono { font-size: 14px; color: var(--ink-soft); }
-.bk-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.bk-winnav [aria-disabled="true"], .bk-more [aria-disabled="true"] { opacity: .45; cursor: default; }
+.bk-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(124px, 100%), 1fr)); gap: 8px; margin-bottom: 18px; }
 .bk-day, .bk-slot { border: 1px solid var(--line-7); background: var(--paper); color: var(--ink); border-radius: var(--r-sm); min-height: 56px; padding: 8px 10px; font-family: var(--f-sans); font-size: 15px; display: grid; gap: 2px; text-align: center; align-content: center; cursor: pointer; }
 .bk-day > span:first-child { white-space: nowrap; }
 .bk-day__n, .bk-slot__end { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1576,7 +1577,7 @@ button { cursor: pointer; }
 .bk-day.is-on .bk-day__n, .bk-slot.is-on .bk-slot__end { color: var(--paper); }
 .bk-day.is-on::before, .bk-slot.is-on::before { content: '\2713 \5DF2\9078'; font-size: 12px; }
 .bk-day:disabled { opacity: .5; cursor: not-allowed; background: var(--placeholder); }
-.bk-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.bk-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 8px; }
 .bk-slotbox { min-height: 72px; }
 .bk-more { margin: 14px 0; }
 .bk-list { margin: 0 0 12px; padding-left: 1.2em; font-family: var(--f-sans); font-size: 15px; line-height: 1.8; color: var(--ink-soft); }
@@ -1596,8 +1597,9 @@ button { cursor: pointer; }
 .bk-page .submit-status { font-size: 15px; }
 @media (max-width: 720px) {
   .bk-page { padding-left: 18px; padding-right: 18px; }
-  .bk-days { grid-template-columns: repeat(3, 1fr); }
-  .bk-slots { grid-template-columns: repeat(2, 1fr); }
+  .bk-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bk-panel .bk-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* the panel is narrower than the page */
+  .bk-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bk-h2 { font-size: 21px; }
   .bk-page .auth-actions .btn-primary { flex: 1 1 100%; }
 }

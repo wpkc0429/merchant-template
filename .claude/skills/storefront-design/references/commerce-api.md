@@ -50,7 +50,7 @@ Rules for a design: handle forms with a delegated `submit` listener (`data-submi
 
 ## `Commerce.booking` (v0.15.0, appointment booking; never throws, never returns a token other than create's one-time credential)
 
-Every call resolves `{ok:true, ...}` or `{ok:false, reason, status, fields?, maybeSent?}`; reasons: `unavailable` (module off or not accepting: 404), `not_found`, `auth`, `offline`, `server`, `rate_limited`, `limit_reached`, `invalid` (`fields` maps /name, /email, /phone, /starts_at), `slot_taken`, `within_cutoff`, `reschedule_limit`, `not_active`, `expired`, `offering_gone`, `conflict`, `bad_input`. `maybeSent:true` on a write means the outcome is unknown (no answer, timeout, 5xx): say "may have been sent", never resend by yourself (the contract has no idempotency key for creating a booking).
+Every call resolves `{ok:true, ...}` or `{ok:false, reason, status, fields?, maybeSent?}`; reasons: `unavailable` (module off or not accepting: 404), `not_found`, `auth`, `offline`, `server`, `forbidden` (403, not a network problem), `rate_limited` (may carry `retryAfter` in seconds: show the wait, up to a day), `limit_reached`, `invalid` (`fields` maps /name, /email, /phone, /starts_at), `slot_taken`, `within_cutoff`, `reschedule_limit`, `not_active`, `expired`, `offering_gone`, `conflict`, `bad_input`. `listMine()` returns `{appointments (at most 50), total}`: say so when `total` is larger. `maybeSent:true` on a write means the outcome is unknown (no answer, timeout, 5xx): say "may have been sent", never resend by yourself (the contract has no idempotency key for creating a booking).
 
 | Function | Notes |
 | --- | --- |

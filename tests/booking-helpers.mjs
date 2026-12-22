@@ -30,10 +30,12 @@ export function platform() {
     const u = new URL(url), p = u.pathname.replace('/api/v1/site', '') + u.search;
     const body = init.body ? JSON.parse(init.body) : undefined;
     const headers = init.headers || {};
-    fx.log.push({ method: init.method || 'GET', path: p, pathname: u.pathname, search: u.search, url, body, auth: headers.Authorization, headers });
+    fx.log.push({ method: init.method || 'GET', path: p, pathname: u.pathname, search: u.search, url, body, auth: headers.Authorization, headers, cache: init.cache });
     if (fx.down) return Promise.reject(new Error('offline'));
-    for (const [re, fn] of fx.routes) { const m = re.exec(p); if (m) return Promise.resolve(fn({ m, body, init, auth: headers.Authorization, u })); }
-    return Promise.resolve(json(404, { error: { code: 'not_found' } }));
+    // fx.macrotask: answers arrive in a later task, like a real network (a browser event queued meanwhile, e.g. hashchange, runs first)
+    const later = (v) => (fx.macrotask ? new Promise((r) => setTimeout(() => r(v), 0)) : Promise.resolve(v));
+    for (const [re, fn] of fx.routes) { const m = re.exec(p); if (m) return later(fn({ m, body, init, auth: headers.Authorization, u })); }
+    return later(json(404, { error: { code: 'not_found' } }));
   };
   fx.count = (re) => fx.log.filter((r) => re.test(r.path)).length;
   return fx;
@@ -69,7 +71,16 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
   const listeners = {}, docListeners = {};
   const appEl = { innerHTML: '', listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, querySelector: () => null, querySelectorAll: () => [] };
   const live = { textContent: '' };
-  const location = { href: 'http://127.0.0.1:8791/', hostname: '127.0.0.1', search: '', hash: '', pathname: '/', replace(h) { this.hash = h; } };
+  // Like a browser: changing the hash fires `hashchange` (asynchronously); history.replaceState changes it silently.
+  let hashV = '';
+  const fireHash = () => setTimeout(() => (listeners.hashchange || []).forEach((f) => f({})), 0);
+  const location = {
+    href: 'http://127.0.0.1:8791/', hostname: '127.0.0.1', search: '', pathname: '/',
+    get hash() { return hashV; },
+    set hash(v) { v = String(v); v = v.startsWith('#') ? v : '#' + v; if (v !== hashV) { hashV = v; fireHash(); } },
+    replace(h) { this.hash = h; },
+    __set(v) { hashV = v; }
+  };
   const replaced = [];
   const sb = {
     console: { log: cap('log'), warn: cap('warn'), error: cap('error'), info: cap('info'), debug: cap('debug') },
@@ -83,13 +94,14 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
       getElementById: (id) => (id === 'app' ? appEl : id === 'live' ? live : null),
       documentElement: { style: { setProperty() {} } }
     },
-    crypto: {}, location, history: { state: null, replaceState(s, t, url) { replaced.push(String(url)); const i = String(url).indexOf('#'); location.hash = i >= 0 ? String(url).slice(i) : ''; } },
+    crypto: {}, location, history: { state: null, replaceState(s, t, url) { replaced.push(String(url)); const i = String(url).indexOf('#'); location.__set(i >= 0 ? String(url).slice(i) : ''); } },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] } }; } },
     addEventListener(t, f) { (listeners[t] ||= []).push(f); },
     innerWidth: 1280, scrollTo() {}, SHOP_CONFIG: { apiBase: 'https://api.example.test', publishableKey: PK, showPrices: true, featuredCategory: 'x' },
     navigator: {}
   };
-  if (now) { const RD = Date; const T = Date.parse(now); sb.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(T); } static now() { return T; } }; }
+  let T = now ? Date.parse(now) : 0;   // `now` freezes the clock; sb.__setNow(iso) moves it
+  if (now) { const RD = Date; sb.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(T); } static now() { return T; } }; sb.__setNow = (v) => { T = Date.parse(v); }; }
   sb.window = sb;
   vm.createContext(sb);
   for (const n of scripts) vm.runInContext(readFileSync(path.join(root, 'public/commerce', n), 'utf8'), sb, { filename: n });
@@ -106,7 +118,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     click(act, a) { const e = { target: target({ act, ...(a !== undefined ? { a: String(a) } : {}) }), preventDefault() {} }; L('click').forEach((f) => f(e)); },
     submit(name) { const e = { target: target({ submit: name }), preventDefault() {} }; L('submit').forEach((f) => f(e)); },
     input(act, value, extra = {}) { const e = { target: target({ act }, { type: extra.type || 'text', value, checked: !!extra.checked }) }; L('input').forEach((f) => f(e)); },
-    hash(h) { location.hash = h; (listeners.hashchange || []).forEach((f) => f({})); },
+    hash(h) { location.hash = h; },
     flush: async (n = 8) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); },
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     beforeUnload() { const e = { prevented: false, preventDefault() { this.prevented = true; }, returnValue: undefined }; (listeners.beforeunload || []).forEach((f) => f(e)); return e; }
@@ -117,7 +129,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
 /** Boot app.js against the fake platform and wait for the first paint. */
 export async function bootApp(fx, opts = {}) {
   const s = sandbox({ fx, app: true, ...opts });
-  if (opts.hash !== undefined) s.location.hash = opts.hash;
+  if (opts.hash !== undefined) s.location.__set(opts.hash);
   for (let i = 0; i < 80 && !s.ui.html(); i++) await s.ui.sleep(20);   // first paint waits at most 600 ms for the content request
   await s.ui.flush();
   return s;

@@ -295,3 +295,43 @@ test('time does not depend on the visitor\'s computer zone', () => {
   assert.equal(a, b);
   assert.equal(b, c);
 });
+
+// ---- review round 2: text cleaning, 403, Retry-After, no-store, member list total ----
+test('names: tabs, newlines and invisible format characters are removed, zero-width joiners that spell real words stay', async () => {
+  const t = setup();
+  t.fx.handle(/^\/booking\/appointments$/, () => json(201, { ...appt(), manage_token: TOKEN }));
+  const mk = (name, phone) => t.B.create({ serviceId: 1, staffId: 2, startsAt: '2027-01-12T02:00:00Z', name, phone: phone || '0912345678' });
+  await mk('王\t小\n明\u2028\u2060\u00ad\ufeff\u202e');
+  assert.equal(t.fx.log.at(-1).body.name, '王 小 明');
+  await mk('\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1F468}\u200D\u{1F469}');
+  assert.ok(t.fx.log.at(-1).body.name.includes('\u200c') && t.fx.log.at(-1).body.name.includes('\u200d'), 'ZWNJ / ZWJ are kept');
+});
+
+test('403 is its own reason (not "offline"); 429 carries Retry-After in seconds, capped; credential requests are no-store', async () => {
+  const t = setup();
+  t.fx.handle(/^\/booking\/settings/, () => errBody(403, 'forbidden'));
+  assert.equal((await t.B.rules()).reason, 'forbidden');
+  t.fx.handle(/^\/booking\/settings/, () => json(429, { error: { code: 'rate_limited' } }, { 'Retry-After': '86400' }));
+  const r = await t.B.rules();
+  assert.equal(r.reason, 'rate_limited'); assert.equal(r.retryAfter, 86400);
+  t.fx.handle(/^\/booking\/settings/, () => json(429, { error: { code: 'rate_limited' } }, { 'Retry-After': '99999999' }));
+  assert.equal((await t.B.rules()).retryAfter, 7 * 86400);
+  t.fx.handle(/^\/booking\/settings/, () => json(429, { error: { code: 'rate_limited' } }));
+  assert.ok(!(await t.B.rules()).retryAfter);
+  t.fx.handle(/^\/booking\/appointments\//, () => json(200, appt()));
+  await t.B.lookup(TOKEN); await t.B.cancel(TOKEN); await t.B.reschedule(TOKEN, '2027-01-12T02:00:00Z');
+  t.fx.handle(/^\/booking\/appointments$/, () => json(201, { ...appt(), manage_token: TOKEN }));
+  await t.B.create({ serviceId: 1, staffId: 2, startsAt: '2027-01-12T02:00:00Z', name: 'A', phone: '0912345678' });
+  const creds = t.fx.log.filter((x) => /\/booking\/appointments/.test(x.path));
+  assert.equal(creds.length, 4);
+  for (const x of creds) assert.equal(x.cache, 'no-store', x.method + ' ' + x.pathname.replace(TOKEN, '<credential>'));
+});
+
+test('member list: total is kept (and never smaller than what came back)', async () => {
+  const t = setup();
+  await t.C.member.login({ email: 'amy@example.com', password: 'password1' });
+  t.fx.handle(/^\/me\/booking\/appointments$/, () => json(200, { appointments: [appt({ id: 1 }), appt({ id: 2 })], total: 70 }));
+  assert.equal((await t.B.listMine()).total, 70);
+  t.fx.handle(/^\/me\/booking\/appointments$/, () => json(200, { appointments: [appt({ id: 1 }), appt({ id: 2 })] }));
+  assert.equal((await t.B.listMine()).total, 2);
+});

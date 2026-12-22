@@ -28,9 +28,9 @@ async function toTime(t, staff = 0) {
   const u = t.ui;
   await u.flush(); radio(u, 'svc', 1); u.submit('bkNext'); await u.flush(); radio(u, 'staff', staff); u.submit('bkNext'); await u.flush();
 }
-async function toReview(t, fill = true) {
+async function toReview(t, fill = true, staff = 0) {
   const u = t.ui;
-  await toTime(t);
+  await toTime(t, staff);
   u.click('pkDay', 'w|' + dayKey(2)); u.click('pkSlot', 'w|' + slotAt(2).starts_at); u.submit('bkNext'); await u.flush();
   if (fill) { type(u, 'name', '王小明'); type(u, 'email', 'a@example.com'); }
   u.submit('bkNext'); await u.flush();
@@ -136,9 +136,9 @@ test('stale answers: the newest request owns the screen, an older one arriving l
   await t.ui.flush();
   radio(t.ui, 'svc', 1); t.ui.submit('bkNext'); await t.ui.flush(); radio(t.ui, 'staff', 0); t.ui.submit('bkNext'); await t.ui.flush();
   assert.equal(pending.length, 1);
-  t.ui.click('pkWin', 'w|next'); await t.ui.flush();   // the visitor moves on before the first answer
+  t.ui.click('pkRetry', 'w'); await t.ui.flush();   // a second request for the window while the first is still out
   assert.equal(pending.length, 2);
-  const later = { staff_id: 2, starts_at: `${dayKey(9)}T02:00:00Z`, ends_at: `${dayKey(9)}T03:00:00Z` };
+  const later = { staff_id: 2, starts_at: `${dayKey(5)}T02:00:00Z`, ends_at: `${dayKey(5)}T03:00:00Z` };
   pending[1].res(slots(later)); await t.ui.flush();
   pending[0].res(slots(slotAt(2), slotAt(3))); await t.ui.flush();
   const x = t.ui.html();
@@ -210,9 +210,9 @@ test('double submit: a second press while sending sends nothing', async () => {
   assert.match(t.ui.text(), /預約已送出/);
 });
 
-test('409 slot taken: back to the time step with an explanation, what was typed is kept', async () => {
+test('409 slot taken (a chosen person): back to the time step with an explanation, what was typed is kept', async () => {
   const t = await app({ setup: (fx) => fx.handle(/^\/booking\/appointments$/, () => conflict('slot_unavailable')) });
-  await toReview(t);
+  await toReview(t, true, 2);
   t.ui.input('input:bk:agree', '', { type: 'checkbox', checked: true }); t.ui.submit('bkNext'); await t.ui.flush();
   assert.match(t.ui.text(), /這個時段剛被預約走了/);
   assert.match(t.ui.text(), /選擇日期與時段/);

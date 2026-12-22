@@ -164,6 +164,13 @@
   var FIELD_OF = { '/name': 'name', '/email': 'email', '/phone': 'phone', '/note': 'note', '/starts_at': 'starts_at', '/service_id': 'service_id', '/staff_id': 'staff_id', '/from': 'from', '/to': 'to' };
   var CONFLICT = { slot_unavailable: 'slot_taken', within_cutoff: 'within_cutoff', reschedule_limit: 'reschedule_limit', not_active: 'not_active', expired: 'expired', unavailable: 'offering_gone' };
 
+  // Retry-After: whole seconds, or an HTTP date. -> seconds (0 when absent or unusable; at most 7 days).
+  function retryAfterSeconds(v) {
+    if (typeof v !== 'string' || !v.trim()) return 0;
+    var t = v.trim(), n = /^\d+$/.test(t) ? parseInt(t, 10) : Math.ceil((Date.parse(t) - Date.now()) / 1000);
+    return isFinite(n) && n > 0 ? Math.min(n, 7 * 86400) : 0;
+  }
+
   // r: the apiFetch answer. notFound: the reason a 404 means on this route. write: true when the call changes something.
   function failure(r, notFound, write) {
     var s = r.status, err = errOf(r), out = { ok: false, reason: 'api', status: s };
@@ -171,7 +178,8 @@
     else if (s >= 500) { out.reason = 'server'; if (write) out.maybeSent = true; }
     else if (s === 404) out.reason = notFound;
     else if (s === 401) out.reason = 'auth';
-    else if (s === 429) out.reason = err.code === 'booking_limit_reached' ? 'limit_reached' : 'rate_limited';
+    else if (s === 403) out.reason = 'forbidden';
+    else if (s === 429) { out.reason = err.code === 'booking_limit_reached' ? 'limit_reached' : 'rate_limited'; var ra = retryAfterSeconds(r.retryAfter); if (ra > 0) out.retryAfter = ra; }
     else if (s === 409) out.reason = CONFLICT[detailCode(err)] || 'conflict';
     else if (s === 400 || s === 422) {
       out.reason = 'invalid';
@@ -271,8 +279,15 @@
 
   /* ---------- booking ---------- */
 
-  function cleanText(v, max) {
-    return Array.from(str(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')).slice(0, max).join('').trim();
+  // Visitor text for the platform. Control characters and invisible Unicode format characters (bidi overrides, zero-width space, BOM...)
+  // are dropped; U+200C and U+200D stay (they are part of real names in several scripts). A single-line field (name, email, phone) also
+  // loses tabs and line breaks (they become one space); the note keeps its line breaks.
+  var FORMAT_CHARS = /[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]/g;
+  var CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+  function cleanText(v, max, multiline) {
+    var t = str(v).replace(CONTROL_CHARS, '').replace(FORMAT_CHARS, '');
+    t = multiline ? t.replace(/\r\n?|[\u2028\u2029]/g, '\n') : t.replace(/[\t\r\n\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ');
+    return Array.from(t).slice(0, max).join('').trim();
   }
 
   // o: { serviceId, staffId, startsAt, name, email?, phone?, note? }. A signed-in member books as that member (the platform uses the
@@ -281,7 +296,7 @@
     o = o || {};
     if (!posInt(o.serviceId) || !posInt(o.staffId) || !isFinite(Date.parse(o.startsAt))) return Promise.resolve({ ok: false, reason: 'bad_input' });
     var body = { service_id: o.serviceId, staff_id: o.staffId, starts_at: o.startsAt, name: cleanText(o.name, 100) };
-    var email = cleanText(o.email, 254), phone = cleanText(o.phone, 30), note = cleanText(o.note, 500);
+    var email = cleanText(o.email, 254), phone = cleanText(o.phone, 30), note = cleanText(o.note, 500, true);
     if (!body.name) return Promise.resolve({ ok: false, reason: 'invalid', status: 0, fields: { name: true } });
     var member = C.member && C.member.status().signedIn && memberAuthed;
     if (!member && !email && !phone) return Promise.resolve({ ok: false, reason: 'invalid', status: 0, fields: { email: true, phone: true } });
@@ -300,7 +315,7 @@
         return done(x.r);
       });
     }
-    return apiFetch(BASE + '/appointments', { method: 'POST', body: body }).then(done);
+    return apiFetch(BASE + '/appointments', { method: 'POST', body: body, cache: 'no-store' }).then(done);
   }
 
   function tokenPath(token) {
@@ -321,7 +336,7 @@
   function lookup(token) {
     var t = tokenPath(token);
     if (!t) return Promise.resolve({ ok: false, reason: 'bad_input' });
-    return apiFetch(BASE + '/appointments/' + t).then(function (r) { return oneAppt(r) || failure(r, 'not_found', false); });
+    return apiFetch(BASE + '/appointments/' + t, { cache: 'no-store' }).then(function (r) { return oneAppt(r) || failure(r, 'not_found', false); });
   }
   function cancelWith(r) {
     return oneAppt(r, function (out) { out.depositRefundable = r.data.deposit_refundable === true; }) || failure(r, 'not_found', true);
@@ -329,12 +344,12 @@
   function cancel(token) {
     var t = tokenPath(token);
     if (!t) return Promise.resolve({ ok: false, reason: 'bad_input' });
-    return apiFetch(BASE + '/appointments/' + t + '/cancel', { method: 'POST' }).then(cancelWith);
+    return apiFetch(BASE + '/appointments/' + t + '/cancel', { method: 'POST', cache: 'no-store' }).then(cancelWith);
   }
   function reschedule(token, startsAt) {
     var t = tokenPath(token);
     if (!t || !isFinite(Date.parse(startsAt))) return Promise.resolve({ ok: false, reason: 'bad_input' });
-    return apiFetch(BASE + '/appointments/' + t + '/reschedule', { method: 'POST', body: { starts_at: startsAt } }).then(function (r) { return oneAppt(r) || failure(r, 'not_found', true); });
+    return apiFetch(BASE + '/appointments/' + t + '/reschedule', { method: 'POST', body: { starts_at: startsAt }, cache: 'no-store' }).then(function (r) { return oneAppt(r) || failure(r, 'not_found', true); });
   }
 
   /* ---------- the signed-in member's own bookings ---------- */
@@ -349,7 +364,9 @@
   function listMine() {
     return viaMember(ME, {}, false).then(function (r) {
       if (r.ok === false) return r;
-      return named(listResult(r, 'appointments', appt, 'not_found'), 'appointments');
+      var x = named(listResult(r, 'appointments', appt, 'not_found'), 'appointments');
+      if (x.ok) x.total = r.data && isInt(r.data.total) && r.data.total >= x.appointments.length ? r.data.total : x.appointments.length;
+      return x;
     });
   }
   function cancelMine(id) {

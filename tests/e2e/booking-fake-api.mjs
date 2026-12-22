@@ -13,7 +13,7 @@ const PORT = Number(process.argv[2] || 8791);
 
 const defaults = () => ({
   tz: 'Asia/Taipei', rulesStatus: 200, accepting: true, autoConfirm: true, noServices: false, noSlots: false, pageSize: 1500,
-  failCreate: '', failAction: '', currency: 'TWD', depositService: true, latencyMs: 0, today: ''
+  failCreate: '', failAction: '', currency: 'TWD', depositService: true, latencyMs: 0, today: '', retryAfter: 0
 });
 let S = defaults();
 let appts = new Map();      // token -> appointment
@@ -84,7 +84,7 @@ function makeAppt(body) {
     cancelled_by: null, reschedule_count: 0, created_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z')
   };
 }
-const err = (res, status, code, extra = {}) => send(res, status, { error: { code, message: code, ...extra } });
+const err = (res, status, code, extra = {}, headers = {}) => send(res, status, { error: { code, message: code, ...extra } }, headers);
 function send(res, status, data, headers = {}) {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
   res.end(data === null ? '' : JSON.stringify(data));
@@ -118,7 +118,9 @@ async function api(req, res, u) {
   if (p === '/booking/settings') {
     return send(res, 200, { accepting: S.accepting, auto_confirm: S.autoConfirm, min_notice_minutes: 60, max_advance_days: 60, slot_step_minutes: 60, cancel_cutoff_hours: 24, reschedule_cutoff_hours: 24, max_reschedules: 2, deposit_refundable: false, policy_text: '預約開始前 24 小時內不能自行取消或改期。\n如需變更請來電聯絡。', ...(S.tz ? { timezone: S.tz } : {}) });
   }
-  if (!S.accepting) return err(res, 404, 'not_found');
+  // Like the real platform: while bookings are paused, only what a new booking needs answers 404; looking up, cancelling and
+  // rescheduling an existing booking (credential or member) keep working.
+  if (!S.accepting && (p === '/booking/services' || p === '/booking/staff' || p === '/booking/availability' || (p === '/booking/appointments' && req.method === 'POST'))) return err(res, 404, 'not_found');
   if (p === '/booking/services') return send(res, 200, { services: services() });
   if (p === '/booking/staff') return send(res, 200, { staff });
   if (p === '/booking/availability') {
@@ -137,7 +139,8 @@ async function api(req, res, u) {
   if (p === '/booking/appointments' && req.method === 'POST') {
     if (S.failCreate === 'drop') { req.socket.destroy(); return; }
     if (S.failCreate === '500') return err(res, 500, 'internal');
-    if (S.failCreate === '429') return err(res, 429, 'rate_limited');
+    if (S.failCreate === '429') return err(res, 429, 'rate_limited', {}, S.retryAfter ? { 'retry-after': String(S.retryAfter) } : {});
+    if (S.failCreate === '404') return err(res, 404, 'not_found');   // the service or person was removed meanwhile
     if (S.failCreate === 'slot') { S.failCreate = ''; return err(res, 409, 'conflict', { details: { code: 'slot_unavailable' } }); }
     if (S.failCreate === 'invalid') { S.failCreate = ''; return err(res, 422, 'validation_failed', { details: [{ pointer: '/name', message: 'bad' }] }); }
     if (!b.name) return err(res, 422, 'validation_failed', { details: [{ pointer: '/name', message: 'required' }] });
@@ -157,7 +160,7 @@ async function api(req, res, u) {
   if (m) { a = appts.get(decodeURIComponent(m[1])) || null; which = m[2] || ''; if (!a) return err(res, 404, 'not_found'); }
   else if (mm) {
     if (!member) return err(res, 401, 'unauthorized');
-    if (!mm[1]) return send(res, 200, { appointments: mine });
+    if (!mm[1]) return send(res, 200, { appointments: mine.slice(0, 50), total: mine.length });
     a = mine.find((x) => String(x.id) === mm[1]) || null; which = mm[2];
     if (!a) return err(res, 404, 'not_found');
   } else return err(res, 404, 'not_found');

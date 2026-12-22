@@ -32,13 +32,14 @@
       method: opts.method || 'GET',
       headers: headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      cache: opts.cache,
       signal: controller ? controller.signal : undefined
     }).then(function (res) {
       // 304 and other bodiless answers have no JSON: data stays null. `etag` lets the content loader revalidate.
       return res.json().catch(function () { return null; }).then(function (data) {
         // `searchApplied`: the platform's confirmation that it used the search parameters (see searchProducts).
         var applied = res.headers && res.headers.get ? res.headers.get('X-Search-Applied') : null;
-        return { status: res.status, data: data, etag: res.headers && res.headers.get ? res.headers.get('ETag') : null, searchApplied: applied === '1' };
+        return { status: res.status, data: data, etag: res.headers && res.headers.get ? res.headers.get('ETag') : null, searchApplied: applied === '1', retryAfter: res.headers && res.headers.get ? res.headers.get('Retry-After') : null };
       });
     }).catch(function () {
       return { status: 0, data: null };

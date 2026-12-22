@@ -567,6 +567,7 @@
       state.submit = { status: 'idle', key: '', error: '', order: null, paymentIssue: '' };
     }
     if (state.route === 'order-status' && prevRoute !== 'order-status') loadOrderStatus();
+    if (state.bk.keepFlow && BK_AUTH_ROUTES.indexOf(state.route) < 0) state.bk.keepFlow = false;   // wandered off instead of signing in
     if (state.route === 'booking') bkEnter(prevRoute);
     if (prevRoute === 'booking-manage' && state.route !== 'booking-manage') bkClearToken();
     if (state.route === 'booking-manage') { var ft = bkFrag; bkFrag = ''; if (prevRoute !== 'booking-manage' || ft) bkManageEnter(ft); }
@@ -722,11 +723,11 @@
     if (!s.signedIn) {
       resetAcctData();
       // nothing of the previous customer stays prefilled for the next person at this device
-      if (was) { state.form.email = ''; state.auth.email = ''; state.reset.email = ''; }
+      if (was) { state.form.email = ''; state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
     }
     // another customer signed in from another tab: drop the previous one's cached data and reload the screen
     var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
-    if (switched) resetAcctData();
+    if (switched) { resetAcctData(); bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }   // a guest signing in (was false) keeps the flow; a different member never inherits it
     if (was !== s.signedIn || switched) acctRouteEffects();
     render();
   }
@@ -1795,7 +1796,7 @@
       '<div class="auth-links">' +
         '<a class="rule-link" href="#/account/orders">全部訂單</a>' +
         '<a class="rule-link" href="#/account/points">點數明細</a>' +
-        (bkEnabled() ? '<a class="rule-link" href="#/account/bookings">我的預約</a>' : '') +
+        (bkModuleOn() ? '<a class="rule-link" href="#/account/bookings">我的預約</a>' : '') +
       '</div>' +
     '</div>' +
     '<div class="account-card" style="margin-top:20px">' +
@@ -1900,7 +1901,8 @@
      Routes: #/booking (the flow), #/booking/manage (look up, change or cancel with the management credential),
      #/account/bookings (a signed-in member's own bookings).
      The management credential is a bearer key: it lives only in state.bk.done.token / state.bk.man.token (memory), is never put in
-     a query string, storage, console or message, and a credential arriving in the fragment is removed from the address bar at once.
+     a query string, storage, our own console output or any message we show, and a credential arriving in the fragment is removed from the
+     address bar at once. (A browser logs a failed request's address itself, e.g. a 404 on a lookup, which this file cannot prevent.)
      Times are always shown in the SITE's time zone (the rules' `timezone`), never the visitor's. Amounts are the platform's
      smallest-unit integers in the platform's currency. Every string from the platform or the visitor reaches the page through esc().
      ============================================================ */
@@ -1919,8 +1921,9 @@
   var BK_ERR = {
     offline: '網路連線失敗，請檢查網路後再試。',
     server: '伺服器暫時無法處理，請稍後再試。',
-    rate_limited: '操作太頻繁，請稍候一分鐘再試。',
+    rate_limited: '操作太頻繁，請稍後再試。',
     limit_reached: '目前的預約已達上限，請稍後再試，或聯絡網站擁有者。',
+    forbidden: '這個操作目前不被允許，請聯絡網站擁有者。',
     unavailable: '目前無法使用線上預約。',
     not_found: '找不到這筆預約。憑證可能有誤，或網站目前沒有開放預約管理，請聯絡網站擁有者。',
     auth: '登入已逾時，請重新登入。',
@@ -1937,7 +1940,7 @@
   };
   var bkSeq = { rules: 0, svc: 0, staff: 0, w: 0, a: 0, man: 0, mine: 0, submit: 0, act: 0 };
   var BK_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
-  var BK_PHONE = /^[0-9+\-()\s#]{6,30}$/;
+  var BK_PHONE = /^[0-9+\-()\s]{6,30}$/;
 
   function bkAv() { return { status: 'idle', key: '', from: '', to: '', maxDay: '', slots: [], truncated: false, next: '', canContinue: false, moreBusy: false, moreError: '', error: '', beyond: false }; }
   function bkInit() {
@@ -1954,16 +1957,32 @@
       mine: { status: 'idle', list: [], error: '' },
       act: null,                                      // the one open change on a booking
       outcome: null,                                  // { key, text }: the last finished change, shown on that booking
-      focus: '', selectToken: false
+      focus: '', selectToken: false, keepFlow: false, wantStart: '', logoutAsked: false
     };
   }
   state.bk = bkInit();
 
-  function bkEnabled() { return state.bk.rules.status === 'ready'; }
+  // Main navigation entries show only while settings answer 200 AND the site accepts bookings (a flag turned on must not put a
+  // "booking" link on every site that has not set it up). The manage page stays reachable by its address, and the member's own list
+  // is linked whenever the module answers (an existing booking stays reachable while new ones are paused).
+  function bkEnabled() { return state.bk.rules.status === 'ready' && !!state.bk.rules.data.accepting; }
+  function bkModuleOn() { return state.bk.rules.status === 'ready'; }
   function bkRules() { return state.bk.rules.data || {}; }
   function bkTz() { return bkRules().timezone || ''; }
   function bkToday() { return Commerce.booking.todayKey(bkTz()); }
-  function bkErrText(r) { return BK_ERR[r && r.reason] || BK_ERR.api; }
+  // How long to wait, in plain words, from a Retry-After in seconds (the platform may ask for anything up to a day or more).
+  function bkWait(sec) {
+    if (!(sec > 0)) return '';
+    if (sec < 90) return sec + ' 秒';
+    if (sec < 5400) return Math.ceil(sec / 60) + ' 分鐘';
+    if (sec < 129600) return '約 ' + Math.ceil(sec / 3600) + ' 小時';
+    return '約 ' + Math.ceil(sec / 86400) + ' 天';
+  }
+  function bkErrText(r) {
+    var t = BK_ERR[r && r.reason] || BK_ERR.api;
+    if (r && (r.reason === 'rate_limited' || r.reason === 'limit_reached') && r.retryAfter > 0) t += '建議等待 ' + bkWait(r.retryAfter) + '後再試。';
+    return t;
+  }
   function bkAnnounce(text) {
     var el = document.getElementById('live');
     if (!el) return;
@@ -1993,18 +2012,29 @@
       if (n !== bkSeq.rules) return;
       if (r.ok) { b.rules = { status: 'ready', data: r.rules }; }
       else if (r.reason === 'unavailable') { b.rules = { status: 'off', data: null }; }
-      else if (b.rules.status !== 'ready') { b.rules = { status: 'error', data: null }; }
+      else if (b.rules.status !== 'ready') { b.rules = { status: 'error', data: null, reason: r.reason }; }
       render();
     });
   }
+  // The rules came back usable and the site accepts bookings: a 404 on a sub-resource then means that item is unavailable, not the whole module.
+  function bkOpen() { var r = state.bk.rules; return r.status === 'ready' && !!r.data.accepting; }
 
   function bkLoadServices() {
     var b = state.bk, n = ++bkSeq.svc;
-    b.svc = { status: 'loading', list: [], error: '' };
+    if (b.svc.status !== 'ready') b.svc = { status: 'loading', list: [], error: '' };   // a list already shown stays while it refreshes
     Commerce.booking.services().then(function (r) {
       if (n !== bkSeq.svc) return;
       if (r.ok) b.svc = { status: 'ready', list: r.services, error: '' };
-      else if (r.reason === 'unavailable') { b.svc = { status: 'idle', list: [], error: '' }; bkLoadRules(); return; }
+      else if (r.reason === 'unavailable') {
+        // 404: the module is off or not accepting (the gate then shows) - or just no service is offered right now (retry + owner contact)
+        b.svc = { status: 'loading', list: [], error: '' };
+        bkLoadRules().then(function () {
+          if (n !== bkSeq.svc) return;
+          b.svc = bkOpen() ? { status: 'error', list: [], error: '目前無法載入服務，請稍後再試，或聯絡網站擁有者。' } : { status: 'idle', list: [], error: '' };
+          render();
+        });
+        return;
+      }
       else b.svc = { status: 'error', list: [], error: bkErrText(r) };
       render();
     });
@@ -2021,6 +2051,16 @@
     });
   }
 
+  // Another person at this screen (sign-out, or a different member): nothing of the previous visitor's flow, credential or bookings stays.
+  // The site's rules are not personal and stay. Every in-flight answer is dropped by its sequence number.
+  function bkResetAll() {
+    var rules = state.bk.rules;
+    for (var k in bkSeq) bkSeq[k]++;
+    state.bk = bkInit();
+    state.bk.rules = rules;
+    bkFrag = '';
+  }
+
   function bkReset() {
     var b = state.bk;
     bkSeq.svc++; bkSeq.staff++; bkSeq.w++; bkSeq.submit++;
@@ -2029,10 +2069,14 @@
     b.staff = { status: 'idle', list: [], error: '' };
   }
 
+  // `keepFlow` is set when the visitor leaves the flow on purpose to sign in or register (bkLogin, or a sign-in that timed out on
+  // sending) and consumed here: coming back keeps what was chosen and typed. Any other way in starts a fresh flow.
+  var BK_AUTH_ROUTES = ['login', 'register', 'forgot', 'reset', 'account', 'booking'];
   function bkEnter(prevRoute) {
-    var b = state.bk;
-    if (!b.done && prevRoute !== 'login' && prevRoute !== 'register' && prevRoute !== 'booking') bkReset();
-    if (b.rules.status !== 'ready') bkLoadRules();
+    var b = state.bk, keep = b.keepFlow;
+    b.keepFlow = false;
+    if (!b.done && !keep && prevRoute !== 'booking') bkReset();
+    bkLoadRules();   // always refresh: the owner may have paused bookings since the last visit
     if (!b.done) bkLoadServices();
   }
 
@@ -2051,11 +2095,16 @@
     var h = pkHolder(scope), p = pkParams(scope);
     if (!h) return;
     var today = bkToday(), maxDay = Commerce.booking.addDays(today, bkRules().maxAdvanceDays || 30);
-    if (!from || Commerce.booking.diffDays(today, from) < 0) from = today;
-    var to = Commerce.booking.addDays(from, pkLen(p) - 1);
-    if (Commerce.booking.diffDays(to, maxDay) < 0) to = maxDay;
+    var to, sig;
+    if (append) {   // "load more" continues the SAME window, whatever today is by now (the site's midnight may have passed)
+      from = h.av.from; to = h.av.to; sig = h.av.key;
+    } else {
+      if (!from || Commerce.booking.diffDays(today, from) < 0) from = today;
+      to = Commerce.booking.addDays(from, pkLen(p) - 1);
+      if (Commerce.booking.diffDays(to, maxDay) < 0) to = maxDay;
+      sig = [p.serviceId, p.staffId, from, to].join('|');
+    }
     var n = ++bkSeq[scope];
-    var sig = [p.serviceId, p.staffId, from, to].join('|');
     if (!append) {
       h.av = bkAv(); h.av.from = from; h.av.to = to; h.av.maxDay = maxDay; h.av.key = sig; h.day = ''; h.slot = null;
       if (Commerce.booking.diffDays(from, to) < 0) { h.av.status = 'ready'; h.av.beyond = true; render(); return; }
@@ -2070,7 +2119,19 @@
       if (n !== bkSeq[scope] || !cur || cur.av.key !== sig) return;   // a newer request (another service, person or window) owns the screen
       var av = cur.av;
       if (!r.ok) {
-        if (r.reason === 'unavailable') { av.status = 'idle'; av.error = ''; bkLoadRules(); return; }
+        if (r.reason === 'unavailable') {
+          // 404: the module is off / not accepting (re-read the rules: the gate then shows), or this service or person is no longer
+          // offered. Never leave "loading" on screen.
+          if (scope === 'a') { av.status = 'error'; av.error = '目前無法線上改期，請聯絡網站擁有者。'; render(); return; }
+          av.status = 'loading';
+          bkLoadRules().then(function () {
+            var c2 = pkHolder(scope);
+            if (n !== bkSeq[scope] || !c2 || c2.av.key !== sig) return;
+            if (bkOpen()) { c2.av.status = 'error'; c2.av.error = '目前無法載入時段，這項服務或人員可能已不提供。請重新載入，或回上一步重新選擇。'; }
+            render();
+          });
+          return;
+        }
         if (append) { av.moreBusy = false; av.moreError = bkErrText(r); }
         else { av.status = 'error'; av.error = bkErrText(r); }
         render();
@@ -2083,6 +2144,12 @@
       av.slots = merged; av.truncated = r.truncated; av.next = r.nextAfter; av.canContinue = r.canContinue;
       av.moreBusy = false; av.moreError = ''; av.status = 'ready';
       if (cur.day && (Commerce.booking.diffDays(av.from, cur.day) < 0 || Commerce.booking.diffDays(cur.day, av.to) < 0)) cur.day = '';
+      if (scope === 'w' && cur.wantStart) {   // the visitor's chosen start, re-checked after a taken-slot answer: kept only if it still exists
+        var want = cur.wantStart; cur.wantStart = '';
+        var keep = find(pkStarts(av.slots), function (x) { return x.startsAt === want; });
+        if (keep) { cur.slot = keep; cur.day = Commerce.booking.dayKey(keep.startsAt, bkTz()); }
+        else cur.notice = '這個時段已經沒有空位了，請改選別的時段。你填的資料都還在。';
+      }
       if (!cur.day) {
         var first = pkDays(cur).filter(function (d) { return d.count > 0; })[0];
         cur.day = first ? first.key : '';
@@ -2120,28 +2187,33 @@
     var h = pkHolder(scope), av = h.av, tz = bkTz(), z = Commerce.booking.zone(tz);
     var tzLine = '<p class="bk-tz">時間以網站時區顯示：<strong>' + esc(Commerce.booking.zoneName(tz)) + '</strong>' +
       (z.known ? '，可能和你裝置的時區不同。' : '。網站沒有提供時區，下方時間是 UTC，請向網站擁有者確認。') + '</p>';
+    function winNav(disable) {
+      var prevOk = !disable && Commerce.booking.diffDays(bkToday(), av.from) > 0, nextOk = !disable && Commerce.booking.diffDays(av.to, av.maxDay) > 0;
+      return '<div class="bk-winnav">' +
+        '<button class="rule-link" type="button" data-act="pkWin" data-k="bk_win_' + scope + '_prev" data-a="' + scope + '|prev"' + (prevOk ? '' : ' aria-disabled="true"') + '>較早的日期</button>' +
+        '<span class="mono">' + esc(Commerce.booking.dayLabel(av.from) + ' – ' + Commerce.booking.dayLabel(av.to)) + '</span>' +
+        '<button class="rule-link" type="button" data-act="pkWin" data-k="bk_win_' + scope + '_next" data-a="' + scope + '|next"' + (nextOk ? '' : ' aria-disabled="true"') + '>較晚的日期</button>' +
+      '</div>';
+    }
+    if (av.status === 'loading' && av.from) return tzLine + winNav(true) + '<div class="empty-state" role="status">載入可預約時段中…</div>';   // the buttons stay (keyboard focus keeps its place)
     if (av.status === 'loading' || av.status === 'idle') return tzLine + '<div class="empty-state" role="status">載入可預約時段中…</div>';
     if (av.status === 'error') {
       return tzLine + '<div class="empty-state bk-state">' + esc(av.error) +
-        '<br><button class="rule-link" type="button" data-act="pkRetry" data-a="' + scope + '">重新載入</button></div>';
+        '<br><button class="rule-link" type="button" data-act="pkRetry" data-k="bk_retry_' + scope + '" data-a="' + scope + '">重新載入</button></div>';
     }
-    var days = pkDays(h), prevOk = Commerce.booking.diffDays(bkToday(), av.from) > 0, nextOk = Commerce.booking.diffDays(av.to, av.maxDay) > 0;
-    var nav = '<div class="bk-winnav">' +
-      '<button class="rule-link" type="button" data-act="pkWin" data-a="' + scope + '|prev"' + (prevOk ? '' : ' disabled') + '>較早的日期</button>' +
-      '<span class="mono">' + esc(Commerce.booking.dayLabel(av.from) + ' – ' + Commerce.booking.dayLabel(av.to)) + '</span>' +
-      '<button class="rule-link" type="button" data-act="pkWin" data-a="' + scope + '|next"' + (nextOk ? '' : ' disabled') + '>較晚的日期</button>' +
-    '</div>';
+    var days = pkDays(h), nextOk = Commerce.booking.diffDays(av.to, av.maxDay) > 0;
+    var nav = winNav(false);
     if (av.beyond) return tzLine + nav + '<div class="empty-state bk-state">超過可預約的期間（最遠 ' + esc(bkRules().maxAdvanceDays) + ' 天內）。</div>';
     var anyDay = days.some(function (d) { return d.count > 0; });
     var dayBtns = '<div class="bk-days" role="group" aria-label="選擇日期">' + days.map(function (d) {
       var label = d.count ? d.count + (d.complete ? '' : '+') + ' 個時段' : (d.complete ? '無時段' : '尚未載入');
       var on = h.day === d.key;
-      return '<button type="button" class="' + cls('bk-day', on && 'is-on') + '" data-act="pkDay" data-a="' + scope + '|' + d.key + '" aria-pressed="' + on + '"' +
+      return '<button type="button" class="' + cls('bk-day', on && 'is-on') + '" data-act="pkDay" data-k="bk_day_' + scope + '_' + d.key + '" data-a="' + scope + '|' + d.key + '" aria-pressed="' + on + '"' +
         (!d.count && d.complete ? ' disabled' : '') + '><span>' + esc(Commerce.booking.dayLabel(d.key)) + '</span><span class="bk-day__n">' + esc(label) + '</span></button>';
     }).join('') + '</div>';
     var body = '';
     if (!anyDay && !av.truncated) {
-      body = '<div class="empty-state bk-state">這段期間沒有可預約的時段。' + (nextOk ? '<br><button class="rule-link" type="button" data-act="pkWin" data-a="' + scope + '|next">看較晚的日期</button>' : '') + '</div>';
+      body = '<div class="empty-state bk-state">這段期間沒有可預約的時段。' + (nextOk ? '<br><button class="rule-link" type="button" data-act="pkWin" data-k="bk_win_' + scope + '_next2" data-a="' + scope + '|next">看較晚的日期</button>' : '') + '</div>';
     } else if (!anyDay && av.truncated) {
       body = '<div class="empty-state bk-state">時段還沒有載完，目前載入的部分沒有可選的時段，請繼續載入。</div>';
     } else if (h.day) {
@@ -2150,7 +2222,7 @@
       body = '<div class="bk-slots" role="group" aria-label="' + esc(Commerce.booking.dayLabelLong(h.day)) + ' 的可預約時段">' + starts.map(function (s) {
         var t = Commerce.booking.timeLabel(s.startsAt, tz), dup = labels[t] > 1;
         var on = !!(h.slot && h.slot.startsAt === s.startsAt);
-        return '<button type="button" class="' + cls('bk-slot', on && 'is-on') + '" data-act="pkSlot" data-a="' + scope + '|' + esc(s.startsAt) + '" aria-pressed="' + on + '">' +
+        return '<button type="button" class="' + cls('bk-slot', on && 'is-on') + '" data-act="pkSlot" data-k="bk_slot_' + scope + '_' + esc(s.startsAt) + '" data-a="' + scope + '|' + esc(s.startsAt) + '" aria-pressed="' + on + '">' +
           esc(t + (dup ? ' ' + Commerce.booking.offsetLabel(s.startsAt, tz) : '')) + '<span class="bk-slot__end">' + esc(Commerce.booking.range(s.startsAt, s.endsAt, tz)) + '</span></button>';
       }).join('') + '</div>';
       var cur = days.filter(function (d) { return d.key === h.day; })[0];
@@ -2159,7 +2231,7 @@
     var more = '';
     if (av.truncated) {
       more = av.canContinue
-        ? '<div class="bk-more"><button class="rule-link" type="button" data-act="pkMore" data-a="' + scope + '"' + (av.moreBusy ? ' disabled' : '') + '>' + (av.moreBusy ? '載入中…' : '載入更多時段') + '</button>' +
+        ? '<div class="bk-more"><button class="rule-link" type="button" data-act="pkMore" data-k="bk_more_' + scope + '" data-a="' + scope + '"' + (av.moreBusy ? ' aria-disabled="true"' : '') + '>' + (av.moreBusy ? '載入中…' : '載入更多時段') + '</button>' +
           (av.moreError ? '<div class="field-error" role="alert">' + esc(av.moreError) + '</div>' : '') + '</div>'
         : '<p class="bk-hint">時段太多，只列出了一部分。請改選較短的日期範圍或指定人員。</p>';
     }
@@ -2178,17 +2250,25 @@
     return '<div class="simple-page bk-page"><div class="eyebrow eyebrow--muted">BOOKING</div><h1>線上預約</h1>' + inner + '</div>';
   }
   function bkStateBox(title, text, extra) {
-    return bkShell('<div class="empty-state bk-state"><h2 class="bk-h2" tabindex="-1" data-bkfocus>' + esc(title) + '</h2><p>' + esc(text) + '</p>' + (extra || '') + '</div>');
+    return bkShell('<div class="empty-state bk-state"><h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>' + esc(title) + '</h2><p>' + esc(text) + '</p>' + (extra || '') + '</div>');
   }
   var BK_HOME = '<a class="rule-link" href="#/">回到首頁</a>';
+  // Why the rules could not be read: only a dead connection is "check your network".
+  function bkRulesErrText(r) {
+    if (r.reason === 'offline') return '網路連線失敗，請檢查網路後再試一次。';
+    if (r.reason === 'forbidden') return '目前無法使用線上預約，請聯絡網站擁有者。';
+    if (r.reason === 'rate_limited') return '操作太頻繁，請稍後再試。';
+    return '伺服器暫時無法處理，請稍後再試。';
+  }
 
   function bkGate() {   // the screens that replace the flow when it cannot be used; '' = go on
     var r = state.bk.rules;
     if (r.status === 'idle' || r.status === 'loading') return bkShell('<div class="empty-state" role="status">載入中…</div>');
     if (r.status === 'off') return bkStateBox('目前沒有開放線上預約', '這個網站目前沒有提供線上預約功能。', BK_HOME);
-    if (r.status === 'error') return bkStateBox('暫時無法確認預約是否開放', '請檢查網路後再試一次。', '<button class="rule-link" type="button" data-act="bkRetryRules">重新載入</button>');
+    if (r.status === 'error') return bkStateBox('暫時無法確認預約是否開放', bkRulesErrText(r), '<button class="rule-link" type="button" data-act="bkRetryRules">重新載入</button>');
     if (!r.data.accepting) {
-      return bkStateBox('目前暫停接受預約', '網站擁有者暫時沒有開放新的預約，請稍後再回來看看。如果你已經有預約，請直接聯絡網站擁有者。', BK_HOME);
+      return bkStateBox('目前暫停接受預約', '網站擁有者暫時沒有開放新的預約，請稍後再回來看看。已經有預約的話，仍可用管理憑證查詢、改期或取消。',
+        '<p><a class="rule-link" href="#/booking/manage">已有預約？用管理憑證查詢、改期或取消</a></p>' + BK_HOME);
     }
     return '';
   }
@@ -2250,12 +2330,12 @@
   function bkContactStep() {
     var b = state.bk, member = state.acct.signedIn;
     return (member
-      ? '<div class="auth-notice">以會員身分預約，使用會員 email：<strong>' + esc(state.acct.email) + '</strong>。</div>'
+      ? '<div class="auth-notice">' + (state.acct.email ? '以會員身分預約，使用會員 email：<strong>' + esc(state.acct.email) + '</strong>。' : '以會員身分預約。你的帳號沒有 email，請填寫電話。') + '</div>'
       : '<p class="lede bk-lede">請留下 email 或電話（至少一項），網站擁有者會用它聯絡你。<a class="rule-link" href="#/login" data-act="bkLogin">已是會員？登入後預約</a></p>') +
       '<div class="fields">' +
         bkField('姓名', 'name', { autocomplete: 'name' }) +
         (member ? '' : bkField('Email', 'email', { type: 'email', autocomplete: 'email', inputmode: 'email', max: 254 })) +
-        bkField(member ? '電話（選填）' : '電話', 'phone', { type: 'tel', autocomplete: 'tel', inputmode: 'tel', max: 30 }) +
+        bkField(member && state.acct.email ? '電話（選填）' : '電話', 'phone', { type: 'tel', autocomplete: 'tel', inputmode: 'tel', max: 30 }) +
         bkField('備註（選填）', 'note', { area: true }) +
       '</div>' +
       (b.errors.contact ? '<div class="field-error" role="alert">' + esc(b.errors.contact) + '</div>' : '') +
@@ -2325,7 +2405,7 @@
     var back = b.step === 'service' ? '' : '<button class="rule-link bk-back" type="button" data-act="bkBack"' + (b.submit.status === 'pending' ? ' disabled' : '') + '>上一步</button>';
     return bkShell(
       bkSteps(b.step) +
-      '<h2 class="bk-h2" tabindex="-1" data-bkfocus>' + esc(bkStepTitle(b.step)) + '</h2>' + summary +
+      '<h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>' + esc(bkStepTitle(b.step)) + '</h2>' + summary +
       '<form class="bk-form" data-submit="bkNext" novalidate>' + body + '</form>' + back +
       '<p class="bk-foot"><a class="rule-link" href="#/booking/manage">已有預約？用管理憑證查詢、改期或取消</a></p>');
   }
@@ -2340,10 +2420,10 @@
       ? '<p class="bk-hint">訂金 ' + esc(bkMoney(a.deposit, bkCurrencyOf(a), '')) + '：這個網站不線上收款，請依網站擁有者的說明付款，確認收到後預約才會成立。</p>' : '';
     var copyMsg = d.copy === 'ok' ? '已複製到剪貼簿。' : (d.copy === 'fail' ? '無法自動複製。憑證已選取，請按 Ctrl+C（Mac 用 ⌘C，手機請長按）手動複製。' : '');
     return bkShell(
-      '<h2 class="bk-h2" tabindex="-1" data-bkfocus>預約已送出：' + esc(st[0]) + '</h2>' +
+      '<h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>預約已送出：' + esc(st[0]) + '</h2>' +
       '<div class="bk-status bk-status--' + (/^[a-z_]+$/.test(a.status) ? a.status : 'x') + '"><strong>' + esc(st[0]) + '</strong>　' + esc(st[1]) + '</div>' + expire + depositNote +
       '<section class="account-card bk-token" aria-labelledby="bk-token-h"><h3 class="bk-h3" id="bk-token-h">管理憑證：請現在就保存</h3>' +
-        '<p class="bk-warn"><strong>這組憑證只會出現這一次，信件也不會附上。</strong>弄丟了就無法自己查詢、改期或取消，只能聯絡網站擁有者。請複製後存到你找得到的地方（密碼管理員、備忘錄）。任何拿到憑證的人都能取消或改期這筆預約，請不要公開貼出。</p>' +
+        '<p class="bk-warn"><strong>這組憑證只會出現這一次，信件也不會附上。</strong>弄丟了就無法自己查詢、改期或取消，只能聯絡網站擁有者。請複製後存到你找得到的地方（密碼管理員、備忘錄）。任何拿到憑證的人都能取消或改期這筆預約，請不要公開貼出。憑證只有在你按下「我已保存憑證，完成」後才會從畫面清除；在那之前它會留在這個頁面（登出、換會員或重新整理也會清掉）。</p>' +
         '<label class="field-label" for="bk-token">管理憑證</label>' +
         '<textarea class="field-input field-input--mono bk-tokenbox" id="bk-token" rows="3" readonly data-k="bk_token" autocomplete="off" spellcheck="false" aria-describedby="bk-copymsg">' + esc(d.token || '') + '</textarea>' +
         '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="bkCopy" data-k="bk_copybtn"' + (d.token ? '' : ' disabled') + '>複製憑證</button></div>' +
@@ -2374,6 +2454,10 @@
   }
 
   function bkActive(a) { return ['pending', 'awaiting_payment', 'confirmed'].indexOf(a.status) >= 0 && Date.parse(a.endsAt) > Date.now(); }
+  // Changes are offered only before the start time (a booking that has begun can no longer be cancelled or moved by the visitor).
+  function bkCanCancel(a) { return bkActive(a) && Date.parse(a.startsAt) > Date.now(); }
+  // Reschedule also needs the site to allow it (max_reschedules 0 = never) and a change still left.
+  function bkCanResched(a) { var m = bkRules().maxReschedules; return bkCanCancel(a) && m > 0 && a.rescheduleCount < m; }
 
   // The only open change: { key, kind: 'resched'|'cancel', step: 'pick'|'confirm', appt, av, day, slot, status, error, unknown }
   function bkOpenAct(key, kind) {
@@ -2405,7 +2489,7 @@
       var dep = a.depositStatus === 'paid'
         ? (r.depositRefundable ? '你已付的訂金 ' + bkMoney(a.deposit, cur, '') + '，依規則會退還（實際退款由網站擁有者處理）。' : '你已付的訂金 ' + bkMoney(a.deposit, cur, '') + '，依規則取消後不退還。')
         : (a.deposit > 0 ? '訂金尚未收到，取消後不需要再付訂金。' : '這筆預約沒有訂金。');
-      return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-bkfocus-act>確認取消這筆預約？</h3>' +
+      return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-k="bk_act_h" data-bkfocus-act>確認取消這筆預約？</h3>' +
         '<ul class="bk-list"><li>' + esc(Commerce.booking.dateTime(a.startsAt, tz, true)) + ' 的「' + esc(a.serviceName) + '」會被取消，時段釋出給別人。</li>' +
         '<li>取消後無法復原；如果還想預約，需要重新預約。</li><li>' + esc(dep) + '</li>' +
         (a.status === 'confirmed' && r.cancelCutoffHours > 0 ? '<li>已確認的預約在開始前 ' + esc(r.cancelCutoffHours) + ' 小時內不能自行取消，超過時系統會拒絕。</li>' : '') + '</ul>' +
@@ -2414,14 +2498,14 @@
         '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="actClose"' + (pending ? ' disabled' : '') + '>先不要取消</button></div></section>';
     }
     if (act.step === 'pick') {
-      return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-bkfocus-act>改期：選新的時段</h3>' +
+      return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-k="bk_act_h" data-bkfocus-act>改期：選新的時段</h3>' +
         '<p class="bk-hint">目前：' + esc(Commerce.booking.dateTime(a.startsAt, tz, true)) + '。改期會保留同一位人員（' + esc(a.staffName) + '）。你目前佔用的時段不會出現在清單裡。</p>' +
         pkView('a') + (act.error ? '<div class="field-error" role="alert">' + esc(act.error) + '</div>' : '') +
         '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="actToConfirm">下一步：確認改期</button>' +
         '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="actClose">先不要改期</button></div></section>';
     }
     var left = r.maxReschedules ? Math.max(0, r.maxReschedules - a.rescheduleCount - 1) : 0;
-    return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-bkfocus-act>確認改期？</h3>' +
+    return '<section class="bk-panel" aria-labelledby="bk-act-h"><h3 class="bk-h3" id="bk-act-h" tabindex="-1" data-k="bk_act_h" data-bkfocus-act>確認改期？</h3>' +
       '<ul class="bk-list"><li>原時段：' + esc(Commerce.booking.dateTime(a.startsAt, tz, true)) + '（改期成功後釋出）</li>' +
       '<li>新時段：<strong>' + esc(Commerce.booking.dateTime(act.slot.startsAt, tz, true)) + '</strong></li>' +
       '<li>這會用掉一次改期機會' + (r.maxReschedules ? '，改完之後還能再自行改期 ' + left + ' 次' : '') + '。</li>' +
@@ -2435,10 +2519,11 @@
     var o = state.bk.outcome, act = state.bk.act;
     var open = act && act.key === key;
     var buttons = '';
-    if (bkActive(a) && !open) {
+    if (bkCanCancel(a) && !open) {
       buttons = '<div class="auth-actions">' +
-        '<button class="btn-primary auth-btn" type="button" data-act="actOpen" data-a="' + key + '|resched" data-bkfocus-act-btn>改期</button>' +
-        '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="actOpen" data-a="' + key + '|cancel">取消預約</button></div>';
+        (bkCanResched(a) ? '<button class="btn-primary auth-btn" type="button" data-act="actOpen" data-a="' + key + '|resched" data-bkfocus-act-btn>改期</button>' : '') +
+        '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="actOpen" data-a="' + key + '|cancel"' + (bkCanResched(a) ? '' : ' data-bkfocus-act-btn') + '>取消預約</button></div>' +
+        (bkCanResched(a) ? '' : '<p class="bk-hint">' + (bkRules().maxReschedules > 0 ? '改期次數已用完，' : '這個網站不開放自行改期，') + '需要變更請取消後重新預約，或聯絡網站擁有者。</p>');
     }
     return '<div class="account-card bk-appt">' + bkApptRows(a) +
       (o && o.key === key ? '<div class="auth-notice" role="status" tabindex="-1" data-bkfocus-out>' + esc(o.text) + '</div>' : '') +
@@ -2451,7 +2536,7 @@
     var r = state.bk.rules;
     if (r.status === 'idle' || r.status === 'loading') return '<div class="simple-page bk-page"><h1>管理預約</h1><div class="empty-state" role="status">載入中…</div></div>';
     if (r.status === 'off') return bkStateBox('目前沒有開放線上預約', '這個網站目前沒有提供線上預約功能。', BK_HOME);
-    if (r.status === 'error') return bkStateBox('暫時無法確認預約是否開放', '請檢查網路後再試一次。', '<button class="rule-link" type="button" data-act="bkRetryRules">重新載入</button>');
+    if (r.status === 'error') return bkStateBox('暫時無法確認預約是否開放', bkRulesErrText(r), '<button class="rule-link" type="button" data-act="bkRetryRules">重新載入</button>');
     return '';
   }
 
@@ -2486,7 +2571,8 @@
     else {
       var upcoming = m.list.filter(bkActive).sort(function (x, y) { return Date.parse(x.startsAt) - Date.parse(y.startsAt); });
       var past = m.list.filter(function (x) { return !bkActive(x); }).sort(function (x, y) { return Date.parse(y.startsAt) - Date.parse(x.startsAt); });
-      body = (upcoming.length ? '<h2 class="bk-h2">即將到來</h2>' + upcoming.map(function (a) { return bkApptCard(a, 'm:' + a.id); }).join('') : '<p class="bk-hint">目前沒有即將到來的預約。</p>') +
+      body = (m.total > m.list.length ? '<div class="auth-notice" role="status">只顯示最近的 ' + esc(m.list.length) + ' 筆預約（共 ' + esc(m.total) + ' 筆）。更早的預約請聯絡網站擁有者。</div>' : '') +
+        (upcoming.length ? '<h2 class="bk-h2">即將到來</h2>' + upcoming.map(function (a) { return bkApptCard(a, 'm:' + a.id); }).join('') : '<p class="bk-hint">目前沒有即將到來的預約。</p>') +
         (past.length ? '<h2 class="bk-h2">已結束或已取消</h2>' + past.map(function (a) { return bkApptCard(a, 'm:' + a.id); }).join('') : '');
     }
     return acctShell('BOOKINGS', '我的預約', body, '#/account');
@@ -2498,7 +2584,7 @@
     b.mine = { status: 'loading', list: [], error: '' };
     Commerce.booking.listMine().then(function (r) {
       if (n !== bkSeq.mine) return;
-      if (r.ok) b.mine = { status: 'ready', list: r.appointments, error: '' };
+      if (r.ok) b.mine = { status: 'ready', list: r.appointments, total: r.total, error: '' };
       else if (r.reason === 'not_found' || r.reason === 'unavailable') b.mine = { status: 'off', list: [], error: '' };
       else b.mine = { status: 'error', list: [], error: bkErrText(r) };
       render();
@@ -2515,6 +2601,7 @@
       if (!em && !ph) er.contact = '請至少填寫 email 或電話其中一項。';
       if (em && !BK_EMAIL.test(em)) er.email = '請填寫正確的 email';
     }
+    else if (!state.acct.email && !ph) er.contact = '會員帳號沒有 email，請填寫電話，網站擁有者才聯絡得到你。';
     if (ph && !BK_PHONE.test(ph)) er.phone = '請填寫正確的電話號碼';
     return er;
   }
@@ -2588,13 +2675,19 @@
         b.submit.error = (r.reason === 'offline' ? '網路中斷或逾時，' : '伺服器沒有正常回覆，') +
           '這次預約可能已經送出，但我們無法確認。為了避免重複預約，系統不會自動重送。會員請先到「我的預約」確認；訪客請聯絡網站擁有者確認。確定沒有預約成功時，再按「仍要送出預約」。';
       } else if (r.reason === 'slot_taken') {
-        b.slot = null; b.step = 'time'; b.notice = '這個時段剛被預約走了，請重新選一個時段。你填的資料都還在。';
+        var was = b.slot && b.slot.startsAt;
         b.submit = { status: 'idle', error: '', unknown: false }; b.agree = false;
+        b.step = 'time'; b.slot = null;
+        if (b.staffId === 0 && was) {
+          // "anyone": the person picked for this start was taken, but another person may still be free at the same time. Reload the
+          // times, keep the visitor's choice if it still exists, and let them confirm again: nobody else is chosen for them silently.
+          b.wantStart = was;
+          b.notice = '剛才安排給你的人員這個時段已被預約走了。我們重新查了時段：如果這個時間還有其他人員有空，已為你保留，請確認後再送出；你也可以改選別的時段。你填的資料都還在。';
+        } else b.notice = '這個時段剛被預約走了，請重新選一個時段。你填的資料都還在。';
         pkLoad('w', b.av.from || bkToday(), false);
         b.focus = '[data-bkfocus]';
       } else if (r.reason === 'offering_gone') {
-        b.submit = { status: 'idle', error: '', unknown: false }; b.step = 'service'; b.serviceId = 0; b.staffId = -1; b.slot = null; b.agree = false;
-        b.errors = { svc: BK_ERR.offering_gone }; bkLoadServices(); b.focus = '[data-bkfocus]';
+        bkOfferingGone();
       } else if (r.reason === 'invalid') {
         var f = r.fields || {};
         b.submit = { status: 'idle', error: '', unknown: false };
@@ -2605,7 +2698,7 @@
         } else {
           b.errors = {};
           if (f.name) b.errors.name = '姓名格式不正確，請修改後再送出';
-          if (f.email) b.errors.email = '請填寫正確的 email';
+          if (f.email) { if (state.acct.signedIn) b.errors.contact = '網站無法使用你的會員 email 聯絡你，請填寫電話。'; else b.errors.email = '請填寫正確的 email'; }
           if (f.phone) b.errors.phone = '請填寫正確的電話號碼';
           if (f.note) b.errors.note = '備註內容不符合規定';
           if (!Object.keys(b.errors).length) b.errors.contact = '聯絡資料有誤，請檢查後再送出。';
@@ -2613,14 +2706,26 @@
         }
         b.focus = '[data-bkfocus]';
       } else if (r.reason === 'unavailable') {
-        b.submit = { status: 'idle', error: '', unknown: false }; bkLoadRules();
+        // 404: bookings paused / module off (re-read the rules: the gate then shows) or this service or person is gone (the real
+        // platform answers 404 for that too): then say so and go back to the service choice.
+        b.submit = { status: 'idle', error: '', unknown: false };
+        bkLoadRules().then(function () { if (n === bkSeq.submit && bkOpen()) { bkOfferingGone(); render(); } else render(); });
       } else if (r.reason === 'auth') {
         b.submit.error = '登入已逾時。你填的資料都還在，請重新登入後再送出。';
-        state.returnTo = '#/booking';
+        state.returnTo = '#/booking'; b.keepFlow = true;
       }
       render();
       if (b.submit.error) bkAnnounce(b.submit.error);
     });
+  }
+
+  // The service or person is no longer offered: back to the service choice with the visitor's contact data kept.
+  function bkOfferingGone() {
+    var b = state.bk;
+    b.submit = { status: 'idle', error: '', unknown: false }; b.step = 'service'; b.serviceId = 0; b.staffId = -1; b.slot = null; b.day = ''; b.agree = false;
+    b.errors = { svc: BK_ERR.offering_gone + '你填的聯絡資料還在。' };
+    bkSeq.staff++; b.staff = { status: 'idle', list: [], error: '' };
+    bkLoadServices(); b.focus = '[data-bkfocus]';
   }
 
   function bkActOutcome(key, text) { state.bk.outcome = { key: key, text: text }; state.bk.focus = '[data-bkfocus-out]'; bkAnnounce(text); }
@@ -2634,7 +2739,7 @@
   function bkActConfirm() {
     var b = state.bk, act = b.act;
     if (!act || act.status === 'pending') return;
-    var key = act.key, a = act.appt, n = ++bkSeq.act, tz = bkTz();
+    var key = act.key, a = act.appt, n = ++bkSeq.act, tz = bkTz(), tok = b.man.token;   // the credential and booking this request is FOR
     act.status = 'pending'; act.error = '';
     render();
     var p;
@@ -2642,8 +2747,11 @@
     else p = key === 't' ? Commerce.booking.reschedule(b.man.token, act.slot.startsAt) : Commerce.booking.rescheduleMine(a.id, act.slot.startsAt);
     p.then(function (r) {
       var cur = state.bk.act;
-      if (r.ok && (n !== bkSeq.act || !cur || cur.key !== key)) { bkApplyAppt(key, r.appointment); render(); return; }   // it happened on the platform: show it
-      if (n !== bkSeq.act || !cur || cur.key !== key) return;
+      // It happened on the platform even if the visitor moved on: show it - but only on the very booking it was for (same credential, same
+      // id). An answer for credential A never lands on the screen of credential B.
+      var same = key === 't' ? (state.bk.man.token === tok && !!state.bk.man.appt && state.bk.man.appt.id === a.id) : true;
+      if (r.ok && (cur !== act || n !== bkSeq.act)) { if (same && r.appointment && r.appointment.id === a.id) { bkApplyAppt(key, r.appointment); render(); } return; }
+      if (cur !== act || n !== bkSeq.act || !same) return;
       if (r.ok) {
         bkApplyAppt(key, r.appointment);
         var kind = cur.kind;
@@ -2674,17 +2782,17 @@
   function bkRefreshAppt() {
     var b = state.bk, act = b.act;
     if (!act) return;
-    var key = act.key, n = ++bkSeq.act;
+    var key = act.key, n = ++bkSeq.act, tok = b.man.token;
     act.status = 'pending'; act.error = '';
     render();
-    var p = key === 't' ? Commerce.booking.lookup(b.man.token) : Commerce.booking.listMine().then(function (r) {
+    var p = key === 't' ? Commerce.booking.lookup(tok) : Commerce.booking.listMine().then(function (r) {
       if (!r.ok) return r;
       var f = find(r.appointments, function (x) { return x.id === act.appt.id; });
       return f ? { ok: true, appointment: f } : { ok: false, reason: 'not_found' };
     });
     p.then(function (r) {
       var cur = state.bk.act;
-      if (n !== bkSeq.act || !cur || cur.key !== key) return;
+      if (cur !== act || n !== bkSeq.act || (key === 't' && state.bk.man.token !== tok)) return;
       if (r.ok) { bkApplyAppt(key, r.appointment); state.bk.act = null; bkActOutcome(key, '已更新為最新狀態，請確認上方的資料。'); }
       else { cur.status = 'error'; cur.error = bkErrText(r); }
       render();
@@ -2701,7 +2809,7 @@
     render();
     Commerce.booking.lookup(tok).then(function (r) {
       if (n !== bkSeq.man) return;
-      if (r.ok) { m.token = tok; m.tokenInput = ''; m.appt = r.appointment; m.status = 'ready'; m.error = ''; state.bk.focus = '[data-bkfocus-act-btn]'; bkAnnounce('已找到預約'); }
+      if (r.ok) { bkSeq.act++; state.bk.act = null; state.bk.outcome = null; m.token = tok; m.tokenInput = ''; m.appt = r.appointment; m.status = 'ready'; m.error = ''; state.bk.focus = '[data-bkfocus-act-btn]'; bkAnnounce('已找到預約'); }
       else { m.status = 'idle'; m.error = r.reason === 'bad_input' ? '憑證格式不正確，請重新貼上。' : bkErrText(r); }
       render();
     });
@@ -3550,6 +3658,13 @@
     },
 
     doLogout: function () {
+      var dn = state.bk.done;
+      if (dn && dn.token && !state.bk.logoutAsked) {   // signing out clears the screen: the one-time credential would be lost for good
+        state.bk.logoutAsked = true;
+        go('#/booking');
+        flash('預約的管理憑證還沒有保存。登出會把它從畫面清除，請先複製；確定要登出，請再按一次「登出」。');
+        return;
+      }
       state.leaving = true;
       Commerce.member.logout().then(function () {
         state.leaving = false;
@@ -3594,10 +3709,10 @@
     bkRetrySvc: function () { bkLoadServices(); render(); },
     bkRetryStaff: function () { bkLoadStaff(); render(); },
     bkRetryMine: function () { bkLoadMine(); render(); },
-    bkLogin: function () { state.returnTo = '#/booking'; },
+    bkLogin: function () { state.returnTo = '#/booking'; state.bk.keepFlow = true; },
     bkCopy: function () { bkCopy(); },
     bkFinish: function () {
-      state.bk.done = null; bkReset();
+      state.bk.done = null; state.bk.logoutAsked = false; bkReset();
       go('#/'); flash('預約完成，管理憑證已從畫面清除');
     },
     bkToManage: function () {
@@ -3612,6 +3727,8 @@
       var p = String(a).split('|'), h = pkHolder(p[0]);
       if (!h) return;
       var len = pkLen(pkParams(p[0]));
+      if (h.av.status !== 'ready') return;
+      if (p[1] === 'next' ? Commerce.booking.diffDays(h.av.to, h.av.maxDay) <= 0 : Commerce.booking.diffDays(bkToday(), h.av.from) <= 0) return;   // aria-disabled, not disabled: focus stays
       pkLoad(p[0], p[1] === 'next' ? Commerce.booking.addDays(h.av.to, 1) : Commerce.booking.addDays(h.av.from, -len), false);
     },
     pkDay: function (a) {
