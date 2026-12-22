@@ -48,6 +48,22 @@ The session (access token in memory, one-time refresh token in the core's own st
 
 Rules for a design: handle forms with a delegated `submit` listener (`data-submit`), empty the password from your state when you send it, never put anything secret in a URL, pre-fill and lock the email field when `status().signedIn` (`checkout.placeOrder` replaces `form.email` with the account email anyway), show amounts as the platform gives them (`total_amount`, `discount_amount`, `shipping_fee`), degrade gracefully on unknown `fulfillment_status`, point `kind` values and `options: null`, `esc()` every platform string, and say points are 1 per 100 of the paid product amount (shipping excluded), never "verified email" and never that points can be redeemed (there is no redemption).
 
+## `Commerce.booking` (v0.15.0, appointment booking; never throws, never returns a token other than create's one-time credential)
+
+Every call resolves `{ok:true, ...}` or `{ok:false, reason, status, fields?, maybeSent?}`; reasons: `unavailable` (module off or not accepting: 404), `not_found`, `auth`, `offline`, `server`, `rate_limited`, `limit_reached`, `invalid` (`fields` maps /name, /email, /phone, /starts_at), `slot_taken`, `within_cutoff`, `reschedule_limit`, `not_active`, `expired`, `offering_gone`, `conflict`, `bad_input`. `maybeSent:true` on a write means the outcome is unknown (no answer, timeout, 5xx): say "may have been sent", never resend by yourself (the contract has no idempotency key for creating a booking).
+
+| Function | Notes |
+| --- | --- |
+| `rules()` | `{ok, rules:{accepting, autoConfirm, minNoticeMinutes, maxAdvanceDays, slotStepMinutes, cancelCutoffHours, rescheduleCutoffHours, maxReschedules, depositRefundable, policyText, timezone}}`; `timezone` may be empty (say so, do not guess) |
+| `services()`, `staff(serviceId)` | active offerings; price and deposit are integer minor units with their own `currency` |
+| `availability({serviceId, staffId?, from, to, after?})` | local dates in the site zone; at most 7 days without `staffId`, 31 with; `{slots, truncated, nextAfter, canContinue}`: a `truncated` list is NOT "no slots" |
+| `create({serviceId, staffId, startsAt, name, email?, phone?, note?})` | guest needs email or phone; a signed-in member books as the member; `{ok, appointment, token}`: the credential is shown once, keep it in memory only |
+| `lookup(token)`, `cancel(token)`, `reschedule(token, startsAt)` | the credential goes in the path only (never a query string, never stored); `cancel` also returns `depositRefundable` |
+| `listMine()`, `cancelMine(id)`, `rescheduleMine(id, startsAt)` | signed-in member only |
+| `money(minor, currency)`, `zone`, `zoneName`, `dayKey`, `timeLabel`, `offsetLabel`, `todayKey`, `dateTime`, `range`, `dayLabel`, `dayLabelLong`, `addDays`, `diffDays` | pure helpers; times are always shown in the SITE zone with an offset label, never the visitor's; `money` returns `''` for a missing currency (never assume one) |
+
+Design rules: call it literally as `Commerce.booking.fn(...)` (no alias), render every platform string through `esc()`, show nothing booking-related while `rules()` fails with `unavailable`.
+
 ## `Commerce.cart`
 
 `lines()` (array of `{key, skuId, productId, slug, name, img, size, options, variant, unitPrice, qty, msg, max}`; a snapshot taken when added; `options` is `{axisKey: string}` and `variant` its label such as `M / 紅`, both missing on lines saved before v0.6.0, `size` is kept and equals `variant`: render `l.options` when it is there and fall back to `l.size`) · `count()` · `subtotal()` · `isEmpty()` · `add(product, sku, sizeKey, qty, msg, img)` (`sizeKey` is optional: pass `''`; the line's variant is built from the SKU's own options) returns `{ok:true}` or `{ok:false, reason:'sold_out'|'stock_limit'|'no_sku'}` · `inc(key)` · `dec(key)` · `remove(key)` · `clear()` · `reconcile(products)` returns `{removed, soldOut}` (call after every catalogue load) · `addFromOrder(order, products)` re-buys a platform order's items at today's price and stock: `{added, skipped:[{title,label,reason:'gone'|'sold_out'|'stock_limit'}], priceChanged:[{title,from,to}]}`.

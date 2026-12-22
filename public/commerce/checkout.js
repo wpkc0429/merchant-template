@@ -148,6 +148,7 @@
   Object.freeze(C.cart);
   Object.freeze(C.checkout);
   if (C.member) Object.freeze(C.member);   // member.js must load before this file (it adds C.member)
+  if (C.booking) Object.freeze(C.booking);   // booking.js must load after member.js and before this file (it adds C.booking)
   if (C.variants) Object.freeze(C.variants);   // variants.js must load before this file (it adds C.variants)
   if (C.content) Object.freeze(C.content);   // content.js must load before this file (it adds C.content)
   Object.freeze(C);

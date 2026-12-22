@@ -283,7 +283,7 @@ for (const f of designFiles) for (const src of readingsOf(f)) {
       const before = src.slice(Math.max(0, m.index - 20), m.index);
       if (/window\.$/.test(before)) continue;                      // the declaration itself
       if (first === undefined) { fail(`${rel(f)}: bare "${a}" (use only documented members)`); continue; }
-      if (first === 'cart' || first === 'checkout' || first === 'content' || first === 'variants' || first === 'member') {
+      if (first === 'cart' || first === 'checkout' || first === 'content' || first === 'variants' || first === 'member' || first === 'booking') {
         const allowed = api[`ShopCommerce.${first}`] || [];
         if (second === undefined) fail(`${rel(f)}: bare ${a}.${first} (call a documented function)`);
         else if (!allowed.includes(second)) fail(`${rel(f)}: ${a}.${first}.${second} is not in commerce/public-api.json`);
@@ -316,12 +316,12 @@ for (const f of designFiles) for (const src of readingsOf(f)) {
   sandbox.SHOP_CONFIG = { apiBase: 'x', publishableKey: 'k', showPrices: true, featuredCategory: 'f' };
   vm.createContext(sandbox);
   try {
-    for (const n of ['api.js', 'cart.js', 'variants.js', 'member.js', 'content-allowlist.js', 'content.js', 'checkout.js']) {
+    for (const n of ['api.js', 'cart.js', 'variants.js', 'member.js', 'booking.js', 'content-allowlist.js', 'content.js', 'checkout.js']) {
       vm.runInContext(readFileSync(path.join(PUB, 'commerce', n), 'utf8'), sandbox, { filename: n });
     }
     const C = sandbox.ShopCommerce;
     const pub = (obj) => Object.keys(obj).filter((k) => !k.startsWith('_')).sort();
-    const top = pub(C).filter((k) => k !== 'cart' && k !== 'checkout' && k !== 'content' && k !== 'variants' && k !== 'member');
+    const top = pub(C).filter((k) => k !== 'cart' && k !== 'checkout' && k !== 'content' && k !== 'variants' && k !== 'member' && k !== 'booking');
     const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
     if (!same(top, api.ShopCommerce)) fail(`public-api.json ShopCommerce [${api.ShopCommerce}] != exports [${top}]`);
     if (!same(pub(C.cart), api['ShopCommerce.cart'])) fail(`public-api.json cart != exports [${pub(C.cart)}]`);
@@ -329,6 +329,8 @@ for (const f of designFiles) for (const src of readingsOf(f)) {
     if (!same(pub(C.content || {}), api['ShopCommerce.content'] || [])) fail(`public-api.json content != exports [${pub(C.content || {})}]`);
     if (!same(pub(C.variants || {}), api['ShopCommerce.variants'] || [])) fail(`public-api.json variants != exports [${pub(C.variants || {})}]`);
     if (!same(pub(C.member || {}), api['ShopCommerce.member'] || [])) fail(`public-api.json member != exports [${pub(C.member || {})}]`);
+    if (!same(pub(C.booking || {}), api['ShopCommerce.booking'] || [])) fail(`public-api.json booking != exports [${pub(C.booking || {})}]`);
+    if (C.booking && !Object.isFrozen(C.booking)) fail('ShopCommerce.booking must be frozen by checkout.js');
     if (C.member && !Object.isFrozen(C.member)) fail('ShopCommerce.member must be frozen by checkout.js');
     if (C.variants && !Object.isFrozen(C.variants)) fail('ShopCommerce.variants must be frozen by checkout.js');
   } catch (e) {
@@ -460,6 +462,13 @@ function checkCsp(headersText, indexHtml, tpl = true) {
       if (mi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/member.js (v0.6.0 customer accounts: add <script src="commerce/member.js"></script> before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
       else if (ci >= 0 && mi > ci) fail('public/index.html loads commerce/member.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
       else if (ai >= 0 && mi < ai) fail('public/index.html loads commerce/member.js before commerce/api.js (api.js creates ShopCommerce: member.js must come after it)');
+    }
+    // v0.15.0: commerce/booking.js after commerce/member.js (it uses the member session) and before commerce/checkout.js (which freezes ShopCommerce). Same severity rule as member.js.
+    {
+      const bi = srcs.indexOf('commerce/booking.js'), ci = srcs.indexOf('commerce/checkout.js'), mi = srcs.indexOf('commerce/member.js');
+      if (bi < 0) (isTemplate ? fail : (m) => warnings.push(m))('public/index.html does not load commerce/booking.js (v0.15.0 appointment booking: add <script src="commerce/booking.js"></script> after commerce/member.js and before commerce/checkout.js; an error in the template and a warning in a merchant repo until its design layer adopts it)');
+      else if (ci >= 0 && bi > ci) fail('public/index.html loads commerce/booking.js after commerce/checkout.js (checkout.js freezes ShopCommerce: it must come first)');
+      else if (mi >= 0 && bi < mi) fail('public/index.html loads commerce/booking.js before commerce/member.js (booking.js uses the member session: member.js must come first)');
     }
     // every commerce/*.js tag must be a plain classic blocking script: async / defer / type=module change the run order, so a script could run after checkout.js has frozen ShopCommerce
     for (const sc of scanHtml(readFileSync(ip, 'utf8')).scripts) {
