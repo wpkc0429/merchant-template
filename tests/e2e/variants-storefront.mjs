@@ -183,6 +183,10 @@ try {
   const sent = await (await fetch(`${API}/__checkouts`)).json();
   check('the order is created', placed.kind === 'created', JSON.stringify(placed));
   check('items carry exactly sku_id, quantity and gift_message (no options, no label, no price)', sent.length === 1 && sent[0].items.length === 1 && JSON.stringify(Object.keys(sent[0].items[0]).sort()) === JSON.stringify(['gift_message', 'quantity', 'sku_id']), JSON.stringify(sent));
+  await page.goto(SITE + '/#/product/tee'); await page.waitForSelector('.size-btn'); await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
+  check('more can be added while there is stock', await page.isEnabled('.drawer [data-act="lineInc"]'));
+  for (let i = 0; i < 60 && await page.isEnabled('.drawer [data-act="lineInc"]'); i++) await page.click('.drawer [data-act="lineInc"]');
+  { const l = (await savedCart(page))[0]; check('at the end of the stock the button stops', l.qty === l.max && !(await page.isEnabled('.drawer [data-act="lineInc"]')), JSON.stringify(l)); }
   await page.goto(SITE + '/#/order-status'); await page.waitForSelector('.order-item'); await settle(page, 200);
   const items = await page.$$eval('.order-item', (els) => els.map((e) => ({ name: e.querySelector('.order-item__name').textContent, opt: (e.querySelector('.order-item__opt') || {}).textContent || null })));
   check('the order screen lists each item with its options (size first, localised)', items[0].name === 'T 恤' && items[0].opt === 'L · 加大 / 藍', JSON.stringify(items));

@@ -468,6 +468,7 @@
         name: l.name,
         img: l.img,
         qty: l.qty,
+        full: typeof l.max === 'number' && l.qty >= l.max,   // no more in stock
         meta: (lineOptions(l) ? lineOptions(l) + ' · ' : '') + money(l.unitPrice),
         note: l.msg ? CONTENT.noteLabel + '：' + l.msg : '',   // what the shopper wrote on the product page
         lineText: money(l.unitPrice * l.qty)
@@ -2915,7 +2916,7 @@
             '<div class="m-qty">' +
               '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
               '<span>' + l.qty + '</span>' +
-              '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量">＋</button>' +
+              '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量"' + (l.full ? ' disabled' : '') + '>＋</button>' +
             '</div>' +
           '</div>' +
           '<div class="m-cart__side"><span class="m-cart__amt">' + esc(l.lineText) + '</span>' +
@@ -3049,7 +3050,7 @@
                   '<div class="qty-sq">' +
                     '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
                     '<span>' + l.qty + '</span>' +
-                    '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量">＋</button>' +
+                    '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量"' + (l.full ? ' disabled' : '') + '>＋</button>' +
                   '</div>' +
                   '<span class="drawer__amt">' + esc(l.lineText) + '</span>' +
                 '</div>' +
