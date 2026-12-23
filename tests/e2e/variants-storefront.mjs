@@ -92,26 +92,23 @@ async function open(width = 1280, height = 900, storage = null) {
   return { ctx, page };
 }
 const settle = (page, ms = 500) => page.waitForTimeout(ms);
-const chips = (page) => page.$$eval('.size-btn, .m-size', (els) => els.map((e) => ({ t: e.textContent, on: e.classList.contains('is-on'), dis: e.disabled })));
-const caps = (page) => page.$$eval('.field-cap, .m-opt__cap', (els) => els.map((e) => e.textContent).filter((t) => t !== 'NOTE'));
+const chips = (page) => page.$$eval('.size-btn', (els) => els.map((e) => ({ t: e.textContent, on: e.classList.contains('is-on'), dis: e.disabled })));
+const caps = (page) => page.$$eval('.field-cap', (els) => els.map((e) => e.textContent).filter((t) => !t.startsWith('商品備註')));
 const savedCart = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), cartKey);
 
 try {
   section('1. Cards: price range for a product whose SKUs differ in price');
   let { ctx, page } = await open();
   await page.goto(SITE + '/#/shop'); await page.waitForSelector('.card__price'); await settle(page);
-  const prices = await page.$$eval('.card__foot', (cs) => Object.fromEntries(cs.map((c) => [c.querySelector('.card__name').textContent, c.querySelector('.card__price').textContent])));
+  const prices = await page.$$eval('.hm-card', (cs) => Object.fromEntries(cs.map((c) => [c.querySelector('.card__name').textContent, c.querySelector('.card__price').textContent])));
   check('a product with different SKU prices shows "from" the lowest sellable price', prices['T 恤'] === 'NT$800 起', JSON.stringify(prices));
   check('the size-only product shows its lowest price with "from"', prices['玫瑰'] === 'NT$1,000 起', JSON.stringify(prices));
   check('single-price products show the plain price', prices['馬克杯'] === 'NT$350' && prices['木盒'] === undefined || prices['木盒'] === 'NT$500 起', JSON.stringify(prices));
   check('products with equal prices have no "from"', prices['敵意商品'] === 'NT$100', JSON.stringify(prices));
-  // quick add: a colour x size product goes to its page instead of guessing a colour; a size-only product adds directly
-  await page.click('[data-act="quickAdd"][data-a="tee"]'); await settle(page, 300);
-  check('quick add on a colour x size product opens its page and adds nothing', page.url().endsWith('#/product/tee') && (await savedCart(page)).length === 0, page.url());
-  await page.goto(SITE + '/#/shop'); await page.waitForSelector('.card__price');
-  await page.click('[data-act="quickAdd"][data-a="rose"]'); await settle(page, 300);
-  const q = await savedCart(page);
-  check('quick add on a size-only product adds the default size (M), as in v0.5.1', q.length === 1 && q[0].size === 'M' && q[0].options.size === 'M' && q[0].variant === 'M', JSON.stringify(q));
+  // a card never guesses a size or a colour: it only leads to the product page, where the choice is made
+  check('no card adds to the bag by itself', (await page.locator('[data-act="quickAdd"]').count()) === 0);
+  await page.locator('.hm-card a[href="#/product/tee"]').first().click(); await settle(page, 300);
+  check('a card opens its product and adds nothing', page.url().endsWith('#/product/tee') && (await savedCart(page)).length === 0, page.url());
   await ctx.close();
 
   section('2. Product page: two axes (desktop)');
@@ -128,13 +125,13 @@ try {
   c = await chips(page);
   check('choosing L (with 藍) selects it, disables the 紅 that has no L, and updates the price', c[1].on && c[2].dis && c[3].on && (await page.textContent('.pdp__price')) === 'NT$900', JSON.stringify(c));
   await page.screenshot({ path: resolve(OUT, 'variants-pdp-1280.png'), fullPage: true });
-  await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   const cart = await savedCart(page);
   check('the cart line carries options, variant, and size equal to variant', cart.length === 1 && cart[0].options.color === '藍' && cart[0].options.size === 'L' && cart[0].variant === 'L / 藍' && cart[0].size === cart[0].variant && cart[0].unitPrice === 900, JSON.stringify(cart));
   check('the cart drawer shows the localised option text and the price', /L · 加大 \/ 藍 · NT\$900/.test(await page.textContent('.drawer__meta')), await page.textContent('.drawer__meta'));
   await page.click('[data-act="closeCart"]'); await settle(page, 200);
   await page.click('[data-act="setOpt"][data-a="1.1"]'); await settle(page, 100);   // still 藍 (selected): same SKU again merges
-  await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   const c2 = await savedCart(page);
   check('adding the same variant again merges into one line', c2.length === 1 && c2[0].qty === 2, JSON.stringify(c2));
   check('no page or CSP errors', page.errors.length === 0, page.errors.join(' | '));
@@ -146,8 +143,8 @@ try {
   c = await chips(page);
   check('size-only product: S / M / L chips as in v0.5.1, M selected', JSON.stringify(c.map((x) => x.t)) === JSON.stringify(['S · 小', 'M · 標準', 'L · 加大']) && c[1].on, JSON.stringify(c));
   await page.goto(SITE + '/#/product/mug'); await page.waitForSelector('.pdp__price'); await settle(page, 200);
-  check('a single SKU without options: no chooser, can be added', (await chips(page)).length === 0 && !(await page.isDisabled('[data-act="addCurrent"]')));
-  await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  check('a single SKU without options: no chooser, can be added', (await chips(page)).length === 0 && !(await page.isDisabled('[data-act="addCurrent"]:visible')));
+  await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   const mug = (await savedCart(page)).find((l) => l.name === '馬克杯');
   check('its cart line has empty options and an empty variant', mug && Object.keys(mug.options).length === 0 && mug.variant === '' && mug.size === '', JSON.stringify(mug));
   check('an empty variant leaves no dangling separator in the cart meta', (await page.textContent('.drawer__meta')).split('\n').join('').trim().startsWith('NT$') || (await page.$$eval('.drawer__meta', (e) => e.map((x) => x.textContent))).some((t) => t === 'NT$350'), JSON.stringify(await page.$$eval('.drawer__meta', (e) => e.map((x) => x.textContent))));
@@ -156,7 +153,7 @@ try {
   await page.goto(SITE + '/#/product/evil'); await page.waitForSelector('.size-btn'); await settle(page, 200);
   check('hostile option values are shown as text: no element, no script', await page.evaluate(() => window.__pwn === undefined && !document.querySelector('#app img[src="x"], #app .size-btn img, #app .size-btn script')));
   check('the hostile value is visible as literal text', (await page.textContent('.size-row')).includes('<img src=x'));
-  await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   check('the cart drawer shows the hostile value as text too', await page.evaluate(() => window.__pwn === undefined && !document.querySelector('.drawer img, .drawer script')) && (await page.textContent('.drawer')).includes('<img src=x'));
   check('no page or CSP errors', page.errors.length === 0, page.errors.join(' | '));
   await ctx.close();
@@ -174,7 +171,7 @@ try {
   section('5. Checkout sends only sku_id / quantity / gift_message; the order screen shows the option snapshot');
   ({ ctx, page } = await open());
   await page.goto(SITE + '/#/product/tee'); await page.waitForSelector('.size-btn');
-  await page.click('[data-act="setOpt"][data-a="1.1"]'); await page.click('[data-act="setOpt"][data-a="0.1"]'); await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  await page.click('[data-act="setOpt"][data-a="1.1"]'); await page.click('[data-act="setOpt"][data-a="0.1"]'); await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   const placed = await page.evaluate(async () => {
     const r = await window.ShopCommerce.checkout.placeOrder({ key: 'k-1', form: { email: 'a@b.test', name: '王', phone: '0912', addr: '台北', date: '' }, shipId: 1 });
     return { kind: r.kind };
@@ -193,7 +190,7 @@ try {
 
   section('6. Phone layout');
   ({ ctx, page } = await open(390, 800));
-  await page.goto(SITE + '/#/product/tee'); await page.waitForSelector('.m-size'); await settle(page, 300);
+  await page.goto(SITE + '/#/product/tee'); await page.waitForSelector('.size-btn'); await settle(page, 300);
   check('phone: one group per axis with its caption', JSON.stringify(await caps(page)) === JSON.stringify(['尺寸', '顏色']), JSON.stringify(await caps(page)));
   c = await chips(page);
   check('phone: same default and availability as on the desktop', c.length === 4 && c[0].on && c[1].dis && c[2].on, JSON.stringify(c));
@@ -201,7 +198,7 @@ try {
   check('phone: choosing a colour works', (await chips(page))[3].on);
   check('no horizontal overflow at 390px', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.screenshot({ path: resolve(OUT, 'variants-pdp-390.png'), fullPage: true });
-  await page.click('[data-act="addCurrent"]'); await settle(page, 300);
+  await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   const mc = await savedCart(page);
   check('phone: add to cart stores the variant', mc.length === 1 && mc[0].variant === 'M / 藍', JSON.stringify(mc));
   await page.goto(SITE + '/#/cart'); await page.waitForSelector('.m-cart__meta'); await settle(page, 200);

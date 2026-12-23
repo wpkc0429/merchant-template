@@ -141,14 +141,14 @@ test('the button shape token reaches the rules that draw buttons (cascade proof,
   }
   assert.equal(read(TEMPLATE, 'admin/design/tokens.css'), read(TEMPLATE, 'admin/design-defaults/tokens.css'));
   assert.match(read(TEMPLATE, 'admin/design/tokens.css'), /--btn-r: 100px/);
-  // storefront: the pill-shaped button rules take the token; the 100px radii that are NOT buttons stay literal (documented in CORE-CHANGELOG)
+  // storefront: the pill-shaped button rules take the token; no rule keeps a pill of its own
   const sf = rulesOf('public/styles.css');
-  for (const sel of ['.btn-add', '.btn-pill', '.m-promo__cta', '.m-search__toggle', '.m-buybar .btn-primary']) {
+  for (const sel of ['.hm-btn', '.btn-primary', '.chip', '.m-chip', '.m-search__toggle', '.stepper', '.m-buybar .btn-primary']) {
     const r = sf.find((x) => x.sel.trim() === sel && radius(x).length);
     assert.ok(r, sel); assert.deepEqual(radius(r), ['var(--btn-r)'], sel);
   }
   const literal = sf.filter((r) => radius(r).includes('100px')).map((r) => r.sel.trim());
-  assert.deepEqual(literal.sort(), ['.chip', '.m-chip', '.m-size', '.m-stepper'].sort());
+  assert.deepEqual(literal.sort(), []);
 });
 
 test('--base fails closed: an empty or unresolvable ref is exit 2 and never "a new brand base"; guards.yml stops on an empty merge-base', () => {

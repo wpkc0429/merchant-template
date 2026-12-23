@@ -133,7 +133,7 @@ test('app.js renders title newlines as <br> and escapes them (no raw HTML from c
   const app = tplFile('public/app.js');
   assert.match(app, /function lines\(s\) \{\s*return esc\(s\)\.replace\(\/\\r\?\\n\/g, '<br>'\);/);
   assert.doesNotMatch(app, /titleHtml/);
-  assert.equal([...app.matchAll(/lines\(CONTENT\.(hero|storyTeaser|story)\.title\)/g)].length, 5);
+  assert.equal([...app.matchAll(/lines\(CONTENT\.(hero|storyTeaser|story)\.title\)/g)].length, 3, 'home (opening, story) and the story page: one page each for phone and desk');
 });
 
 test('check-content-schema.mjs: only ever sends a dry run (fake platform), never registers, never prints credentials', async () => {

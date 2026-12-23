@@ -126,7 +126,7 @@ const settle = (page, ms = 500) => page.waitForTimeout(ms);
 const mode = (v) => { Object.assign(S, v); };
 const searches = () => S.reqs;
 const lastReq = () => S.reqs[S.reqs.length - 1];
-const names = (page) => page.$$eval('[data-region="search"] .card__name, [data-region="search"] .m-card__name', (els) => els.map((e) => e.textContent));
+const names = (page) => page.$$eval('[data-region="search"] .card__name', (els) => els.map((e) => e.textContent));
 const regionText = (page) => page.$eval('[data-region="search"]', (e) => e.textContent);
 const until = async (cond, ms = 5000) => { const t = Date.now(); while (!cond()) { if (Date.now() - t > ms) throw new Error('timed out waiting for a request'); await new Promise((r) => setTimeout(r, 25)); } };
 // Run an action that must start a search; return when the request reached the fake and the page shows an answer (not "searching").

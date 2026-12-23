@@ -52,7 +52,7 @@ test('front matter: keys, types, ranges and names as the file spells them', () =
   bad('version: 2', 'version: 1', /front matter: version must be 2/);
   bad('dials:', 'knobs:', /unknown key "knobs"/);
   bad('dials:', 'knobs:', /missing key "dials"/);
-  bad('  paper: "#fafafa"', '  paper: "#fafafa"\n  sparkle: "#000000"', /colors: unknown key "sparkle"/);
+  bad('  paper: "#f5f3ef"', '  paper: "#f5f3ef"\n  sparkle: "#000000"', /colors: unknown key "sparkle"/);
   bad('  warn: "#8a6a1f"\n', '', /colors: missing key "warn"/);
   bad('  ink: "#1c1c1e"', '  ink: "#fff"', /colors\.ink must be a #RRGGBB/);
   bad('  ink: "#1c1c1e"', '  ink: "#1c1c1e" # main', /not a plain value/);
@@ -66,7 +66,7 @@ test('front matter: keys, types, ranges and names as the file spells them', () =
   bad('version: 2', 'version: 2\n' + '#'.repeat(MAX_BLOCK), /front matter is \d+ bytes, the limit is 4096/);
   assert.ok(has(fails(tree({ 'DESIGN.md': (t) => t.replace(/\n---\n/, '\n') })), /no closing "---"/));
   // a YAML colour edit the tokens do not follow is reported with the file's own name
-  assert.ok(has(fails(tree({ 'DESIGN.md': sub('  muted: "#636366"', '  muted: "#777777"') })), /--muted is #636366 but DESIGN\.md colors\.muted is #777777/));
+  assert.ok(has(fails(tree({ 'DESIGN.md': sub('  muted: "#605f5c"', '  muted: "#777777"') })), /--muted is #605f5c but DESIGN\.md colors\.muted is #777777/));
 });
 
 test('format 2 sections: the nine fixed names in order; a heading may add text after the name; fenced headings do not count', () => {
@@ -112,7 +112,7 @@ test('brand-sync on a format 2 DESIGN.md: the mechanical edit of the two front m
   let r = sync(d, base); assert.equal(r.status, 0, r.out); assert.match(r.out, /design-md guard ok/);
   // another colour, the prose, or a mirror line outside the front matter
   for (const [what, txt] of [
-    ['other role', mech.replace('  paper: "#fafafa"', '  paper: "#ffffff"')],
+    ['other role', mech.replace('  paper: "#f5f3ef"', '  paper: "#ffffff"')],
     ['prose', mech.replace('中性、安靜的預設外觀', '中性、安靜的外觀預設')],
     ['outside', (() => { const l = mech.split('\n'); const i = l.indexOf('## Agent Prompt Guide（設計摘要）'); l[i + 1] = `  accent: "${A}"`; return l.join('\n'); })()],
     ['indent', mech.replace(`  accent: "${A}"`, `   accent: "${A}"`)],
@@ -128,8 +128,8 @@ test('brand-sync on a format 2 DESIGN.md: the mechanical edit of the two front m
 test('bundle on a format 2 DESIGN.md: a colour role changed in the front matter and both token files passes', () => {
   const d = makeMerchant().dir, base = git(d, 'rev-parse', 'HEAD').out.trim();
   git(d, 'switch', '-q', '-c', 'design/bundle-v2');
-  write(d, 'DESIGN.md', read(d, 'DESIGN.md').replace('  muted: "#636366"', '  muted: "#626266"').replace('  motion: 2', '  motion: 3'));
-  for (const f of ['public/styles.css', 'admin/design/tokens.css']) write(d, f, read(d, f).replace('--muted: #636366', '--muted: #626266'));
+  write(d, 'DESIGN.md', read(d, 'DESIGN.md').replace('  muted: "#605f5c"', '  muted: "#626266"').replace('  motion: 2', '  motion: 3'));
+  for (const f of ['public/styles.css', 'admin/design/tokens.css']) write(d, f, read(d, f).replace('--muted: #605f5c', '--muted: #626266'));
   const r = node(['scripts/check-scope.mjs', 'bundle', '--base', base], d);
   assert.equal(r.status, 0, r.out);
 });

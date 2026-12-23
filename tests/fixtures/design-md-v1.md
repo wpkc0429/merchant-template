@@ -10,11 +10,11 @@
 {
   "version": 1,
   "palette": {
-    "paper": "#fafafa",
+    "paper": "#f5f3ef",
     "card": "#ffffff",
     "ink": "#1c1c1e",
     "ink-soft": "#3a3a3c",
-    "muted": "#636366",
+    "muted": "#605f5c",
     "accent": "#2f5d8a",
     "brand-primary": "#1c1c1e",
     "error": "#b3261e",

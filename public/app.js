@@ -50,10 +50,10 @@
   var SORTS = CONTENT.sorts;
 
   var TABS = [
-    { k: 'home', icon: '⌂', label: '首頁', href: '#/' },
-    { k: 'shop', icon: '⌕', label: '探索', href: '#/shop' },
-    { k: 'fav', icon: '♡', label: '收藏', href: '#/favourites' },
-    { k: 'me', icon: '☺', label: '我的', href: '#/account' }
+    { k: 'home', icon: 'home', label: '首頁', href: '#/' },
+    { k: 'shop', icon: 'grid', label: '探索', href: '#/shop' },
+    { k: 'fav', icon: 'heart', label: '收藏', href: '#/favourites' },
+    { k: 'me', icon: 'user', label: '我的', href: '#/account' }
   ];
 
   /* ---------- State ---------- */
@@ -93,6 +93,7 @@
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
     // loadCatalog().
+    hero: { i: 0, stop: false },   // the opening of the home page: which product, stopped by the visitor
     catalog: { status: 'idle', products: [], shippingMethods: [], categories: [], featuredSlugs: [], error: '' },
     // Populated by loadOrderStatus() for the #/order-status route.
     orderStatus: { status: 'idle', order: null, error: '' },
@@ -255,7 +256,7 @@
     var boxClass = mobile ? 'm-empty' : 'empty-state';
     if (state.catalog.status === 'error') {
       return '<div class="' + boxClass + '">' + esc(state.catalog.error || '商品載入失敗，請稍後再試。') +
-        '<br><a class="rule-link" style="margin-top:16px" href="#" data-act="retryCatalog">重新載入</a></div>';
+        '<br><a class="rule-link" href="#" data-act="retryCatalog">重新載入</a></div>';
     }
     return '<div class="' + boxClass + '">商品載入中…</div>';
   }
@@ -339,9 +340,6 @@
     if (state.catalog.status !== 'ready') return [];
     return state.catalog.products.filter(function (p) { return productImages(p).length > 0; });
   }
-  function heroPicks() { var pool = imagePool(); return [pool[0] || null, pool[1] || pool[0] || null]; }
-  function gridPicks() { var pool = imagePool(); return (pool.length >= 6 ? pool.slice(2, 6) : pool.slice(0, 4)); }
-
   function productHref(p) { return p ? '#/product/' + encodeURIComponent(p.slug) : '#/shop'; }
 
   var HAS = Object.prototype.hasOwnProperty;
@@ -815,31 +813,22 @@
     }).join('') + '</div>';
   }
 
-  function productCard(p, opts) {
-    opts = opts || {};
-    var href = '#/product/' + encodeURIComponent(p.slug);
-    return '<div' + (opts.style ? ' style="' + opts.style + '"' : '') + '>' +
-      '<div style="position:relative">' +
-        '<a class="card__media" href="' + href + '" style="' + imgCss(thumbOf(p)) + '" ' +
-           'aria-label="' + esc(p.title) + '"></a>' +
-        (opts.fav
-          ? '<button class="' + cls('fav-btn', state.fav.indexOf(p.id) >= 0 && 'is-on') + '" ' +
-              'data-act="fav" data-a="' + p.id + '" ' +
-              'aria-pressed="' + (state.fav.indexOf(p.id) >= 0) + '" ' +
-              'aria-label="收藏 ' + esc(p.title) + '">♡</button>'
-          : '') +
-      '</div>' +
-      '<div class="' + cls('card__foot', opts.fav && 'card__foot--shop') + '">' +
-        '<div>' +
-          '<div class="card__name">' + esc(p.title) + '</div>' +
-          '<div class="card__price">' + esc(priceOf(p)) + '</div>' +
-        '</div>' +
-        (anySellable(p)
-          ? '<button class="btn-add" data-act="quickAdd" data-a="' + esc(p.slug) + '">加入</button>'
-          : '<button class="btn-add" disabled>售完</button>') +
-      '</div>' +
-    '</div>';
-  }
+  // Line icons, drawn here so no icon font and no request is needed. Always next to a text or inside a link that has an aria-label.
+  var ICONS = {
+    search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
+    heart: '<path d="M12 19.5C7.5 16.4 4 13.3 4 9.6 4 7 6 5.2 8.2 5.2c1.6 0 3 .9 3.8 2.3.8-1.4 2.2-2.3 3.8-2.3C18 5.2 20 7 20 9.6c0 3.700-3.500 6.800-8 9.900z"/>',
+    bag: '<path d="M5.500 8.500h13l1 11h-15z"/><path d="M9 8.500V7.300a3 3 0 0 1 6 0v1.200"/>',
+    back: '<path d="M14.500 6l-6 6 6 6"/>',
+    home: '<path d="M4 11.200 12 4.500l8 6.700V19.500h-5.500v-5h-5v5H4z"/>',
+    grid: '<rect x="4.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="4.500" y="13.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="13.500" width="6" height="6" rx="1.500"/>',
+    user: '<circle cx="12" cy="8.500" r="3.700"/><path d="M4.800 19.500c.9-3.600 3.700-5.400 7.200-5.400s6.300 1.800 7.200 5.400"/>',
+    pause: '<path d="M9 7v10M15 7v10"/>',
+    play: '<path d="M9 6.500v11l8-5.500z"/>',
+    clock: '<circle cx="12" cy="12" r="7.500"/><path d="M12 7.800V12l3 2"/>'
+  };
+  function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
+  function iconCount(n) { return n ? '<b class="icon-count">' + n + '</b>' : ''; }
+
 
   /* ============================================================
      Desktop views
@@ -861,105 +850,169 @@
         '<div class="header-meta">' +
           '<a class="' + cls(state.route.indexOf('account') === 0 && 'is-active') + '" href="#/account">' + (state.acct.signedIn ? '我的' : '登入') + '</a>' +
           (bkEnabled() ? '<a class="' + cls(state.route.indexOf('booking') === 0 && 'is-active') + '" href="#/booking">預約</a>' : '') +
-          '<a class="' + cls(state.route === 'search' && 'is-active') + '" href="#/search">SEARCH</a>' +
-          '<a href="#/favourites">FAV (' + state.fav.length + ')</a>' +
-          '<a class="is-cart" href="#" data-act="openCart">CART (' + count + ')</a>' +
+          '<a class="' + cls('icon-link', state.route === 'search' && 'is-active') + '" href="#/search" aria-label="搜尋">' + icon('search') + '</a>' +
+          '<a class="' + cls('icon-link', state.route === 'favourites' && 'is-active') + '" href="#/favourites" aria-label="收藏，' + state.fav.length + ' 件">' + icon('heart') + iconCount(state.fav.length) + '</a>' +
+          '<a class="icon-link is-cart" href="#" data-act="openCart" aria-label="購物袋，' + count + ' 件">' + icon('bag') + iconCount(count) + '</a>' +
         '</div>' +
       '</div>' +
     '</header>';
   }
 
-  function homeView() {
-    var offsets = [0, 56, 22];
-    var catalogReady = state.catalog.status === 'ready';
-    var hero = heroPicks();
-    var cats = shopCategories();
+  /* The home page is ONE page for phone and desk; styles.css lays it out. Every block without data leaves no gap. */
 
-    return '<div class="wrap">' +
-      '<section class="hero">' +
-        '<a class="hero__img" href="' + productHref(hero[0]) + '" style="' + imgCss(largeOf(hero[0])) + '"' +
-          (hero[0] ? ' aria-label="' + esc(hero[0].title) + '"' : ' aria-label="商品列表"') + '></a>' +
-        '<div class="hero__copy">' +
-          '<div class="eyebrow">' + esc(CONTENT.hero.eyebrow) + '</div>' +
+  function homeCats() {   // shelves with a photograph; a shop with only one or two top categories shows what is inside them
+    var top = shopCategories(), list = top;
+    if (top.length < 3) {
+      var kids = [];
+      top.forEach(function (c) { (c.children || []).forEach(function (k) { if (productsInCat(k.slug).length) kids.push(k); }); });
+      if (kids.length > top.length) list = kids;
+    }
+    var used = {};
+    return list.slice(0, 8).map(function (c) {
+      var has = productsInCat(c.slug).filter(function (p) { return thumbOf(p); });
+      var p = find(has, function (x) { return !used[x.id]; }) || has[0];
+      if (p) used[p.id] = 1;
+      return { slug: c.slug, name: c.name, img: p ? largeOf(p) : null };
+    });
+  }
+
+  // The opening shows up to four products with a photograph; they are not repeated below while there are enough others.
+  function homePicks() {
+    var ready = state.catalog.status === 'ready', all = ready ? state.catalog.products : [];
+    var picked = ready ? state.catalog.featuredSlugs.map(productBySlug).filter(Boolean) : [];
+    var line = picked.concat(all.filter(function (p) { return picked.indexOf(p) < 0; }));
+    var slides = line.filter(largeOf).slice(0, 4);
+    var shown = all.length - slides.length >= 4 ? slides : slides.slice(0, 1);
+    var rest = function (p) { return shown.indexOf(p) < 0; };
+    var first = picked.filter(rest).slice(0, 4);
+    if (first.length < 2) first = line.filter(rest).slice(0, 4);
+    return { slides: slides, first: first, more: all.filter(function (p) { return rest(p) && first.indexOf(p) < 0; }).slice(0, 4) };
+  }
+
+  /* The opening. Every slide is in the page; changing one only moves classes, so nothing is redrawn and the cross-fade is not cut. It goes
+     on by itself every 7 seconds until the visitor touches it, presses pause, or asks the system for less motion. */
+  var still = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  function heroShow(i) {
+    state.hero.i = i;
+    app.querySelectorAll('[data-slide]').forEach(function (el) {
+      var on = Number(el.getAttribute('data-slide')) === i;
+      el.classList.toggle('is-on', on);
+      if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(on));
+      if (el.tagName === 'A') { if (on) { el.removeAttribute('tabindex'); el.removeAttribute('aria-hidden'); } else { el.setAttribute('tabindex', '-1'); el.setAttribute('aria-hidden', 'true'); } }
+    });
+  }
+  if (window.setInterval) window.setInterval(function () {
+    var n = app.querySelectorAll('.hm-hero__pick').length;
+    if (n < 2 || state.hero.stop || still.matches || document.hidden || state.cartOpen || app.querySelector('.hm-hero:hover, .hm-hero:focus-within')) return;
+    heroShow((state.hero.i + 1) % n);
+  }, 7000);
+
+  function heroStopLook() {
+    var b = app.querySelector('.hm-hero__pause'), h = app.querySelector('.hm-hero');
+    if (h) h.classList.toggle('is-stopped', state.hero.stop);
+    if (b) { b.setAttribute('aria-pressed', String(state.hero.stop)); b.innerHTML = icon(state.hero.stop ? 'play' : 'pause'); }
+  }
+
+  function heroBlock(slides, wait) {
+    var at = state.hero.i < slides.length ? state.hero.i : 0;
+    var on = function (i, base) { return cls(base, i === at && 'is-on'); };
+    return '<section class="' + cls('hm-hero', !slides.length && !wait && 'hm-hero--plain', wait && 'is-waiting', state.hero.stop && 'is-stopped') + '">' +
+      (slides.length ? '<div class="hm-hero__stage" aria-hidden="true">' +
+        slides.map(function (p, i) { return '<span class="' + on(i, 'hm-hero__air') + '" data-slide="' + i + '" style="' + imgCss(thumbOf(p) || largeOf(p)) + '"></span>'; }).join('') +
+        slides.map(function (p, i) { return '<span class="' + on(i, 'hm-hero__pic') + '" data-slide="' + i + '" style="' + imgCss(largeOf(p)) + '"></span>'; }).join('') +
+        '<span class="hm-hero__veil"></span></div>' : '') +
+      '<div class="hm-hero__in">' +
+        '<div class="hm-hero__text">' +
+          (CONTENT.hero.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.hero.eyebrow) + '</p>' : '') +
           '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
-          '<p class="lede">' + esc(CONTENT.hero.lede) + '</p>' +
-          '<a class="rule-link" href="#/shop">SHOP NOW</a>' +
+          (CONTENT.hero.lede ? '<p class="hm-hero__lede">' + esc(CONTENT.hero.lede) + '</p>' : '') +
+          '<a class="hm-btn" href="#/shop">看所有商品</a>' +
         '</div>' +
-        '<a class="hero__img hero__img--b" href="' + productHref(hero[1]) + '" style="' + imgCss(largeOf(hero[1])) + '"' +
-          (hero[1] ? ' aria-label="' + esc(hero[1].title) + '"' : ' aria-label="商品列表"') + '></a>' +
-      '</section>' +
-
-      (cats.length
-        ? '<nav class="cat-rails">' + cats.map(function (c, i) {
-            return '<a class="cat-rail" href="' + shopHref(c.slug) + '"><span class="cat-rail__name">' + esc(c.name) +
-              '</span><span class="cat-rail__no">' + ('0' + (i + 1)).slice(-2) + '</span></a>';
-          }).join('') + '</nav>'
-        : '') +
-
-      '<section class="featured">' +
-        '<div class="section-head">' +
-          '<h2>' + esc(CONTENT.featuredTitle) + '</h2>' +
-          '<a class="section-head__more" href="#/shop">ALL' + (catalogReady ? ' ' + state.catalog.products.length : '') + ' →</a>' +
-        '</div>' +
-        (catalogReady
-          ? '<div class="grid-3">' +
-              featuredProducts().map(function (p, i) {
-                return productCard(p, { style: 'margin-top:' + (offsets[i] || 0) + 'px' });
-              }).join('') +
-            '</div>'
-          : catalogStatusBlock()) +
-      '</section>' +
-    '</div>' +
-
-    '<section class="story-teaser">' +
-      '<div class="story-teaser__img" style="' + imgCss(CONTENT.storyImage) + '"></div>' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight">' + esc(CONTENT.storyTeaser.eyebrow) + '</div>' +
-        '<h3>' + lines(CONTENT.storyTeaser.title) + '</h3>' +
-        '<p class="lede">' + esc(CONTENT.storyTeaser.lede) + '</p>' +
-        '<a class="rule-link" href="#/story">READ MORE</a>' +
-      '</div>' +
-    '</section>' +
-
-    '<section class="ig">' +
-      '<div class="ig__head"><h3>' + esc(CONTENT.instagram.handle) + '</h3><span>FOLLOW</span></div>' +
-      '<div class="ig__grid">' +
-        gridPicks().map(function (p) {
-          return '<div class="ig__tile" style="' + imgCss(thumbOf(p)) + '"></div>';
-        }).join('') +
-      '</div>' +
-    '</section>' +
-
-    '<section class="info-band"><div class="info-band__inner">' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight eyebrow--clay">STORE</div>' +
-        '<h4>' + esc(CONTENT.store.name) + '</h4>' +
-        '<p class="lede">' + esc(CONTENT.store.address) + '<br>' + esc(CONTENT.store.hours) + '</p>' +
-        '<a class="info-band__link" href="#/store">門市與配送</a>' +
-      '</div>' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight eyebrow--clay">FAQ</div>' +
-        accordion(CONTENT.faq, state.faq, 'toggleFaq') +
-      '</div>' +
-    '</div></section>' +
-
-    '<section class="newsletter">' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight">NEWSLETTER</div>' +
-        '<h4>' + esc(CONTENT.newsletter.title) + '</h4>' +
-      '</div>' +
-      '<div class="newsletter__form">' +
-        '<div class="newsletter__row">' +
-          '<input class="newsletter__input" data-k="email" data-act="input:email" ' +
-            'value="' + esc(state.email) + '" placeholder="your@email.com" ' +
-            'inputmode="email" aria-label="電子郵件">' +
-          '<button class="btn-pill" data-act="subscribe">訂閱</button>' +
-        '</div>' +
-        '<div class="' + cls('newsletter__msg', state.emailOk && 'is-ok') + '" role="status">' +
-          esc(state.emailMsg) +
-        '</div>' +
+        (slides.length ? '<div class="hm-hero__show">' +
+          '<div class="hm-hero__names">' + slides.map(function (p, i) {
+            return '<a class="' + on(i, 'hm-hero__what') + '" data-slide="' + i + '" href="' + productHref(p) + '"' + (i === at ? '' : ' tabindex="-1" aria-hidden="true"') + '><b>' + esc(p.title) + '</b><span>' + esc(priceOf(p)) + '</span><i aria-hidden="true">→</i></a>';
+          }).join('') + '</div>' +
+          (slides.length > 1 ? '<div class="hm-hero__picks">' + slides.map(function (p, i) {
+            return '<button class="' + on(i, 'hm-hero__pick') + '" data-act="heroPick" data-a="' + i + '" data-slide="' + i + '" aria-pressed="' + (i === at) + '" aria-label="看 ' + esc(p.title) + '"><i></i></button>';
+          }).join('') + '<button class="hm-hero__pause" data-act="heroPause" aria-pressed="' + state.hero.stop + '" aria-label="停止自動換圖">' + icon(state.hero.stop ? 'play' : 'pause') + '</button></div>' : '') +
+        '</div>' : '') +
       '</div>' +
     '</section>';
+  }
+
+  function homeCard(p) {
+    var on = state.fav.indexOf(p.id) >= 0;
+    return '<li class="hm-card">' +
+      '<a class="hm-card__link" href="' + productHref(p) + '">' +
+        '<span class="hm-card__pic"' + (thumbOf(p) ? ' style="' + imgCss(largeOf(p) || thumbOf(p)) + '"' : '') + '>' + (anySellable(p) ? '' : '<span class="hm-card__tag">售完</span>') + '</span>' +
+        '<span class="hm-card__name card__name">' + esc(p.title) + '</span>' +
+        (p.subtitle ? '<span class="hm-card__sub">' + esc(p.subtitle) + '</span>' : '') +
+        '<span class="hm-card__price card__price">' + esc(priceOf(p)) + '</span>' +
+      '</a>' +
+      '<button class="' + cls('hm-card__fav', on && 'is-on') + '" data-act="fav" data-a="' + p.id + '" aria-pressed="' + on + '" aria-label="收藏 ' + esc(p.title) + '">' + icon('heart') + '</button>' +
+    '</li>';
+  }
+
+  function productGrid(list, extra) { return '<ul class="' + cls('hm-grid grid-3--shop', extra) + '">' + list.map(homeCard).join('') + '</ul>'; }
+
+  function homeShelf(title, list, more) {
+    return '<section class="hm-sec"><div class="hm-head"><h2>' + esc(title) + '</h2>' + (more || '') + '</div><ul class="hm-grid">' + list.map(homeCard).join('') + '</ul></section>';
+  }
+
+  // The photograph of the story: the shop's own, or a second photograph of a product. The grey drawing of the template is never shown to customers.
+  function storyPic() {
+    if (CONTENT.storyImage !== 'assets/story.png') return CONTENT.storyImage;
+    var p = find(state.catalog.status === 'ready' ? state.catalog.products : [], function (x) { return productImages(x).length > 1; });
+    return p ? imgUrl(productImages(p)[1], 'large') : '';
+  }
+
+  // A way to the shop only when the address has been filled in (the default text is in brackets).
+  function mapHref() {
+    var a = CONTENT.store.address;
+    return a && !/^[（(]/.test(a) ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a) : '';
+  }
+
+  function homeView() {
+    var ready = state.catalog.status === 'ready', wait = state.catalog.status === 'loading' || state.catalog.status === 'idle', picks = homePicks(), cats = homeCats();
+    var all = '<a class="hm-more" href="#/shop">' + (ready ? '看全部 ' + state.catalog.products.length + ' 件' : '看全部') + '</a>';
+    var story = storyPic();
+
+    return '<div class="hm">' +
+      heroBlock(picks.slides, wait) +
+
+      (cats.length > 1
+        ? '<nav class="' + cls('hm-sec hm-cats', !cats.some(function (c) { return c.img; }) && 'hm-cats--names') + '" aria-label="商品分類"><ul>' + cats.map(function (c) {
+            return '<li><a href="' + shopHref(c.slug) + '">' + (cats.some(function (x) { return x.img; }) ? '<span class="hm-cats__pic"' + (c.img ? ' style="' + imgCss(c.img) + '"' : '') + '></span>' : '') + '<span>' + esc(c.name) + '</span></a></li>';
+          }).join('') + '</ul></nav>'
+        : '') +
+
+      (ready ? (picks.first.length ? homeShelf(CONTENT.featuredTitle, picks.first, all) : '') : '<section class="hm-sec">' + catalogStatusBlock() + '</section>') +
+
+      (CONTENT.promo.title
+        ? '<section class="hm-promo"><div><h2>' + esc(CONTENT.promo.title) + '</h2><p>' + esc(CONTENT.promo.sub) + '</p></div>' +
+            '<a class="hm-btn hm-btn--line" href="#/story">' + esc(CONTENT.promo.cta) + '</a></section>'
+        : '') +
+
+      (picks.more.length > 1 ? homeShelf('更多商品', picks.more, picks.first.length ? '' : all) : '') +
+
+      '<section class="' + cls('hm-story', !story && 'hm-story--text') + '">' +
+        (story ? '<div class="hm-story__pic" style="' + imgCss(story) + '"></div>' : '') +
+        '<div class="hm-story__text">' +
+          (CONTENT.storyTeaser.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.storyTeaser.eyebrow) + '</p>' : '') +
+          '<h2>' + lines(CONTENT.storyTeaser.title) + '</h2>' +
+          '<p>' + esc(CONTENT.storyTeaser.lede) + '</p>' +
+          '<a class="hm-more" href="#/story">看品牌介紹</a>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="hm-help">' +
+        '<div class="hm-help__faq"><h2>常見問題</h2>' + accordion(CONTENT.faq, state.faq, 'toggleFaq') + '</div>' +
+        '<div class="hm-help__store"><h2>' + esc(CONTENT.store.name) + '</h2>' +
+          '<dl class="facts"><div><dt>地址</dt><dd>' + esc(CONTENT.store.address) + '</dd></div><div><dt>時間</dt><dd>' + esc(CONTENT.store.hours) + '</dd></div>' +
+            '<div><dt>電話</dt><dd>' + esc(CONTENT.store.tel) + '</dd></div><div><dt>社群</dt><dd>' + esc(CONTENT.instagram.handle) + '</dd></div></dl>' +
+          '<a class="hm-more" href="#/store">門市與配送</a></div>' +
+      '</section>' +
+    '</div>';
   }
 
   function shopView() {
@@ -967,30 +1020,26 @@
     var list = ready ? visibleList() : [];
 
     return '<div class="shop">' +
-      '<div class="eyebrow eyebrow--muted">SHOP / ' + esc(catTitle()) + '</div>' +
       '<div class="shop__head">' +
-        '<h1>' + esc(catTitle()) + '</h1>' +
+        '<h1>' + esc(state.cat ? catTitle() : '所有商品') + '</h1>' +
         (ready ? '<div class="shop__count">' + list.length + ' 件商品</div>' : '') +
       '</div>' +
       '<div class="filter-row">' +
-        '<div class="chips">' +
+        '<nav class="chips" aria-label="分類">' +
           chipCats().map(function (c) {
-            return '<a class="' + cls('chip', state.cat === c.slug && 'is-on') + '" href="' + shopHref(c.slug) + '" ' +
+            return '<a class="' + cls('chip', state.cat === c.slug && 'is-on') + '" href="' + shopHref(c.slug) + '" ' + (state.cat === c.slug ? 'aria-current="page" ' : '') +
               'data-act="pickCat">' + esc(c.name) + '</a>';
           }).join('') +
-        '</div>' +
-        '<div class="sorts">' +
+        '</nav>' +
+        '<div class="sorts" role="group" aria-label="排序">' +
           SORTS.map(function (s) {
-            return '<a class="' + cls(state.sort === s && 'is-on') + '" href="#" ' +
-              'data-act="setSort" data-a="' + esc(s) + '">' + esc(s) + '</a>';
+            return '<button type="button" class="' + cls(state.sort === s && 'is-on') + '" aria-pressed="' + (state.sort === s) + '" ' +
+              'data-act="setSort" data-a="' + esc(s) + '">' + esc(s) + '</button>';
           }).join('') +
         '</div>' +
       '</div>' +
       (ready
-        ? '<div class="grid-3 grid-3--shop">' +
-            list.map(function (p) { return productCard(p, { fav: true }); }).join('') +
-          '</div>' +
-          (list.length === 0 ? '<div class="empty-state">這個分類目前沒有商品。</div>' : '')
+        ? (list.length ? productGrid(list) : '<div class="empty-state">這個分類目前沒有商品。<br><a class="rule-link" href="#/shop">看所有商品</a></div>')
         : catalogStatusBlock()) +
     '</div>';
   }
@@ -1002,7 +1051,7 @@
     var p = productBySlug(state.pslug);
     if (!p) {
       return '<div class="pdp"><div class="empty-state">找不到這項商品，可能已下架。<br>' +
-        '<a class="rule-link" style="margin-top:16px" href="#/shop">回到商品列表</a></div></div>';
+        '<a class="rule-link" href="#/shop">回到商品列表</a></div></div>';
     }
 
     var imgs = productImages(p);
@@ -1011,35 +1060,28 @@
     var sku = currentSku(p);
     var u = sku ? sku.price_amount : null;
     var canBuy = !!sku && Commerce.isSkuSellable(sku);
-    var related = state.catalog.products.filter(function (x) { return x.id !== p.id; }).slice(0, 3);
+    var related = state.catalog.products.filter(function (x) { return x.id !== p.id; }).slice(0, 4);
 
+    var cat = primaryCatName(p), catNode = find(p.categories || [], function (x) { return x.slug !== SHOP_SETTINGS.featuredCategory; });
     return '<div class="pdp">' +
-      '<div class="crumbs"><a href="#/shop">SHOP</a> / ' + esc(primaryCatName(p) || '商品') + ' / ' + esc(p.title) + '</div>' +
+      '<nav class="crumbs" aria-label="所在位置"><a href="#/shop">所有商品</a>' + (cat ? '<a href="' + shopHref(catNode.slug) + '">' + esc(cat) + '</a>' : '') + '</nav>' +
       '<div class="pdp__cols">' +
-        '<div>' +
-          '<div class="pdp__main" style="' + imgCss(mainImg) + '"></div>' +
-          '<div class="pdp__thumbs">' +
+        '<div class="pdp__pics">' +
+          '<div class="pdp__main" role="img" aria-label="' + esc(p.title) + '" style="' + imgCss(mainImg) + '"></div>' +
+          (thumbs.length > 1 ? '<div class="pdp__thumbs">' +
             thumbs.map(function (im, i) {
-              var img = imgUrl(im, 'thumb');
-              return '<a class="' + cls('pdp__thumb', i === state.pImg && 'is-on') + '" href="#" ' +
-                'data-act="setPImg" data-a="' + i + '" style="' + imgCss(img) + '" ' +
-                'aria-label="檢視圖片 ' + (i + 1) + '"></a>';
+              return '<button type="button" class="' + cls('pdp__thumb', i === state.pImg && 'is-on') + '" ' +
+                'data-act="setPImg" data-a="' + i + '" style="' + imgCss(imgUrl(im, 'thumb')) + '" ' +
+                'aria-pressed="' + (i === state.pImg) + '" aria-label="看第 ' + (i + 1) + ' 張照片"></button>';
             }).join('') +
-          '</div>' +
+          '</div>' : '') +
         '</div>' +
         '<div class="pdp__side">' +
-          (p.subtitle ? '<div class="eyebrow eyebrow--tight">' + esc(p.subtitle) + '</div>' : '') +
           '<h1>' + esc(p.title) + '</h1>' +
+          (p.subtitle ? '<p class="pdp__sub">' + esc(p.subtitle) + '</p>' : '') +
           '<div class="pdp__price">' + esc(CONFIG.showPrices && u != null ? money(u) : '—') + '</div>' +
-          '<p class="lede">' + esc(p.description) + '</p>' +
 
           optionGroups(p, 'd') +
-
-          '<div class="pdp__group--tight" style="margin-top:28px">' +
-            '<div class="field-cap">NOTE</div>' +
-            '<textarea class="card-msg" data-k="msg" data-act="input:msg" ' +
-              'placeholder="' + esc(CONTENT.noteLabel) + '（選填）" aria-label="' + esc(CONTENT.noteLabel) + '">' + esc(state.msg) + '</textarea>' +
-          '</div>' +
 
           '<div class="buy-row">' +
             '<div class="stepper">' +
@@ -1048,28 +1090,20 @@
               '<button data-act="incQty" aria-label="增加數量">＋</button>' +
             '</div>' +
             '<button class="btn-primary" data-act="addCurrent"' + (canBuy ? '' : ' disabled') + '>' +
-              (canBuy ? '加入購物袋 · ' + esc(CONFIG.showPrices && u != null ? money(u * state.qty) : '—') : '已售完') + '</button>' +
+              (canBuy ? '加入購物袋' + (state.qty > 1 && CONFIG.showPrices && u != null ? '，' + esc(money(u * state.qty)) : '') : '已售完') + '</button>' +
           '</div>' +
+
+          (p.description ? '<p class="pdp__desc">' + esc(p.description) + '</p>' : '') +
+
+          '<label class="pdp__note"><span class="field-cap">' + esc(CONTENT.noteLabel) + '（可以不填）</span>' +
+            '<textarea class="card-msg" data-k="msg" data-act="input:msg" aria-label="' + esc(CONTENT.noteLabel) + '">' + esc(state.msg) + '</textarea>' +
+          '</label>' +
 
           accordion(CONTENT.pinfo, state.pinfo, 'togglePInfo', 'pdp__acc') +
         '</div>' +
       '</div>' +
 
-      (related.length
-        ? '<section class="related">' +
-            '<h3>你可能也喜歡</h3>' +
-            '<div class="grid-3">' +
-              related.map(function (r) {
-                return '<div>' +
-                  '<a class="card__media" href="#/product/' + encodeURIComponent(r.slug) + '" style="' + imgCss(thumbOf(r)) + '" ' +
-                     'aria-label="' + esc(r.title) + '"></a>' +
-                  '<div class="related__name">' + esc(r.title) + '</div>' +
-                  '<div class="card__price">' + esc(priceOf(r)) + '</div>' +
-                '</div>';
-              }).join('') +
-            '</div>' +
-          '</section>'
-        : '') +
+      (related.length ? '<section class="related"><h2>看看其他商品</h2>' + productGrid(related) + '</section>' : '') +
     '</div>';
   }
 
@@ -1102,7 +1136,7 @@
     var fee = shipFee();
     var disc = discountEstimate(sub);
     return '<aside class="summary">' +
-      '<div class="field-cap">ORDER</div>' +
+      '<h2>訂單內容</h2>' +
       '<div class="summary__lines">' +
         lines.map(function (l) {
           return '<div class="summary__line">' +
@@ -1120,7 +1154,7 @@
         '<div class="summary__row"><span>運費</span><span class="mono">' + esc(fee ? money(fee) : '免運') + '</span></div>' +
         (disc ? '<div class="summary__row"><span>會員折扣預估（' + esc(disc.name) + ' ' + esc(disc.percent) + '%）</span><span class="mono">−' + esc(money(disc.amount)) + '</span></div>' : '') +
         '<div class="summary__row summary__row--total"><span>合計' + (disc ? '（預估）' : '') + '</span><span class="mono">' + esc(money(sub - (disc ? disc.amount : 0) + fee)) + '</span></div>' +
-        '<div class="summary__row" style="opacity:.6;font-size:11px">送出後將由系統計算實際金額</div>' +
+        '<div class="summary__row">送出後將由系統計算實際金額</div>' +
       '</div>' +
     '</aside>';
   }
@@ -1128,7 +1162,6 @@
   function checkoutView() {
     if (state.submit.status === 'redirecting') {
       return '<div class="checkout"><div class="confirm">' +
-        '<div class="eyebrow">ORDER CONFIRMED</div>' +
         '<h1>訂單已送出</h1>' +
         '<p class="lede" role="status" aria-live="polite">正在前往付款頁…</p>' +
       '</div></div>';
@@ -1143,10 +1176,9 @@
           ? '導向付款時發生問題。請與我們聯繫完成付款，或稍後至「訂單查詢」重新確認狀態。'
           : '我們會以 email 與你確認到貨時段。';
       return '<div class="checkout"><div class="confirm">' +
-        '<div class="eyebrow">ORDER CONFIRMED</div>' +
         '<h1>謝謝你，我們已收到訂單</h1>' +
         '<p class="lede">訂單編號 ' + esc(o ? o.id : '') + '。' + esc(issueMsg) + '</p>' +
-        '<a class="rule-link" href="#/">BACK TO HOME</a>' +
+        '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div></div>';
     }
 
@@ -1182,12 +1214,12 @@
                   '</a>';
                 }).join('') +
               '</div>'
-            : '<p class="lede" style="font-size:13px">目前沒有設定配送方式，將以免運處理。</p>')) +
+            : '<p class="lede">目前沒有設定配送方式，將以免運處理。</p>')) +
         '<div style="margin-top:26px">' + field('希望到貨日', 'date', { date: true }) + '</div>' +
       '</div>';
     } else {
       body = '<div><h2>確認送出</h2>' +
-        '<p class="lede" style="margin-top:6px;font-size:13px;line-height:1.9">送出後會建立訂單並導向付款頁完成付款；完成付款後我們會以 email 與您確認到貨時段。</p>' +
+        '<p class="lede">送出後會建立訂單並導向付款頁完成付款；完成付款後我們會以 email 與您確認到貨時段。</p>' +
       '</div>';
     }
 
@@ -1210,15 +1242,16 @@
       '<div class="steps">' +
         stepNames.map(function (l, i) {
           return '<div class="' + cls('step', i === state.step && 'is-on') + '">' +
-            '<span class="step__n">0' + (i + 1) + '</span>' + esc(l) + '</div>';
+            '<span class="step__n">' + (i + 1) + '</span>' + esc(l) + '</div>';
         }).join('') +
       '</div>' +
       '<div class="checkout__cols">' +
         '<div>' + body + statusHtml +
+          (hasCart ? '<p class="checkout__sum">合計 <b>' + esc(money(subtotal() + shipFee())) + '</b>，' + (shipFee() ? '含運費 ' + esc(money(shipFee())) : '免運') + '</p>' : '') +
           '<div class="checkout__nav">' +
             (showSubmitBtn
               ? '<button class="btn-primary" data-act="nextStep"' + (locked ? ' disabled' : '') + '>' + esc(submitLabel) + '</button>'
-              : '<span class="lede" style="font-size:13px">購物袋是空的</span>') +
+              : '<span class="lede">購物袋是空的</span>') +
             '<a class="' + cls('checkout__back', locked && 'is-disabled') + '" href="#" data-act="prevStep"' +
               (locked ? ' aria-disabled="true"' : '') + '>' +
               (state.step === 0 ? '回到購物' : '上一步') + '</a>' +
@@ -1230,26 +1263,26 @@
   }
 
   function storyView() {
+    var pic = storyPic();
     return '<article class="story-page">' +
-      '<div class="eyebrow">' + esc(CONTENT.story.eyebrow) + '</div>' +
+      (CONTENT.story.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.story.eyebrow) + '</p>' : '') +
       '<h1>' + lines(CONTENT.story.title) + '</h1>' +
-      '<div class="story-page__img" style="' + imgCss(CONTENT.storyImage) + '"></div>' +
+      (pic ? '<div class="story-page__img" style="' + imgCss(pic) + '"></div>' : '') +
       CONTENT.story.paragraphs.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') +
-      '<a class="rule-link" href="#/shop">VIEW COLLECTION</a>' +
+      '<a class="hm-btn" href="#/shop">看所有商品</a>' +
     '</article>';
   }
 
   function storeView() {
+    var map = mapHref();
     return '<div class="store-page">' +
-      '<div class="eyebrow">STORE &amp; DELIVERY</div>' +
       '<h1>門市與配送</h1>' +
       '<div class="store-page__cols">' +
-        '<div>' +
-          '<div class="map-ph">MAP PLACEHOLDER</div>' +
-          '<h4>' + esc(CONTENT.store.name) + '</h4>' +
-          '<p class="lede">' + esc(CONTENT.store.address) + '<br>' + esc(CONTENT.store.hours) + '<br>' + esc(CONTENT.store.tel) + '</p>' +
-        '</div>' +
-        '<div>' + accordion(CONTENT.faq, state.faq, 'toggleFaq') + '</div>' +
+        '<section><h2>' + esc(CONTENT.store.name) + '</h2>' +
+          '<dl class="facts"><div><dt>地址</dt><dd>' + esc(CONTENT.store.address) + '</dd></div><div><dt>時間</dt><dd>' + esc(CONTENT.store.hours) + '</dd></div>' +
+            '<div><dt>電話</dt><dd>' + esc(CONTENT.store.tel) + '</dd></div></dl>' +
+          (map ? '<a class="hm-btn hm-btn--line" href="' + esc(map) + '" target="_blank" rel="noopener noreferrer">在地圖上看</a>' : '') + '</section>' +
+        '<section><h2>常見問題</h2>' + accordion(CONTENT.faq, state.faq, 'toggleFaq') + '</section>' +
       '</div>' +
     '</div>';
   }
@@ -1257,21 +1290,17 @@
   function favouritesView() {
     if (state.catalog.status !== 'ready') {
       return '<div class="simple-page">' +
-        '<div class="eyebrow eyebrow--muted">FAVOURITES</div>' +
         '<h1>收藏</h1>' +
         catalogStatusBlock() +
       '</div>';
     }
     var list = state.catalog.products.filter(function (p) { return state.fav.indexOf(p.id) >= 0; });
     return '<div class="simple-page">' +
-      '<div class="eyebrow eyebrow--muted">FAVOURITES</div>' +
       '<h1>收藏</h1>' +
       (list.length
-        ? '<div class="grid-3 grid-3--shop">' +
-            list.map(function (p) { return productCard(p, { fav: true }); }).join('') +
-          '</div>'
+        ? productGrid(list)
         : '<div class="empty-state">還沒有收藏的商品。<br>' +
-          '<a class="rule-link" style="margin-top:16px" href="#/shop">去看看商品</a></div>') +
+          '<a class="rule-link" href="#/shop">去看看商品</a></div>') +
     '</div>';
   }
 
@@ -1298,16 +1327,16 @@
     var s = state.orderStatus;
     if (s.status !== 'ready') {
       return '<div class="simple-page">' +
-        '<div class="eyebrow eyebrow--muted">ORDER STATUS</div><h1>訂單查詢</h1>' +
+        '<h1>訂單查詢</h1>' +
         (s.status === 'error'
           ? '<div class="empty-state">' + esc(s.error || '查詢失敗，請稍後再試。') + '<br>' +
-              '<a class="rule-link" style="margin-top:16px" href="#/">回到首頁</a></div>'
+              '<a class="rule-link" href="#/">回到首頁</a></div>'
           : '<div class="empty-state">查詢中…</div>') +
       '</div>';
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '<div class="eyebrow eyebrow--muted">ORDER STATUS</div>' +
+      '' +
       '<h1>訂單 #' + esc(o.id) + '</h1>' +
       '<div class="account-card">' +
         '<div class="account-rows">' +
@@ -1316,7 +1345,7 @@
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
         orderItemsHtml(o) +
-        '<a class="rule-link" style="margin-top:24px" href="#/">回到首頁</a>' +
+        '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
   }
@@ -1587,7 +1616,7 @@
   function searchRegion(m) {
     var s = state.search, box = m ? 'm-empty' : 'empty-state';
     if (s.status === 'idle') {
-      return '<div class="' + box + '">輸入關鍵字，或選擇上方的條件開始搜尋。<br><a class="rule-link" style="margin-top:16px" href="#/shop">瀏覽全部商品</a></div>';
+      return '<div class="' + box + '">輸入關鍵字，或選擇上方的條件開始搜尋。<br><a class="rule-link" href="#/shop">瀏覽全部商品</a></div>';
     }
     if (s.status === 'loading') return '<div class="' + box + '" role="status">搜尋中…</div>';
     if (s.status === 'error') {
@@ -1595,16 +1624,15 @@
         : s.error === 'offline' ? '網路連線失敗，請檢查網路後再試。'
         : '搜尋暫時無法使用，請稍後再試。';
       return '<div class="' + box + '" role="alert">' + esc(msg) +
-        (s.error === 'invalid' ? '' : '<br><button type="button" class="rule-link" style="margin-top:16px" data-act="sRetry">重新搜尋</button>') + '</div>';
+        (s.error === 'invalid' ? '' : '<br><button type="button" class="rule-link" data-act="sRetry">重新搜尋</button>') + '</div>';
     }
     var head = (cleanQ(s.q) ? '「' + esc(cleanQ(s.q)) + '」' : '') + '找到 ' + s.total + ' 件商品';
     return '<div class="' + (m ? 'm-count' : 'shop__count') + '" role="status">' + head + '</div>' +
       (s.fallback ? '<div class="search-note">目前使用簡易搜尋（只比對已載入商品的名稱、說明、分類、型號與選項），結果可能不完整。</div>' : '') +
       (s.products.length
         ? (m
-          ? '<div class="m-grid m-grid--shop">' + s.products.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') + '</div>'
-          : '<div class="grid-3 grid-3--shop">' + s.products.map(function (p) { return productCard(p, { fav: true }); }).join('') + '</div>')
-        : '<div class="' + box + '">沒有符合的商品。' + (filterCount(s) ? '<br><button type="button" class="rule-link" style="margin-top:16px" data-act="sClear">清除篩選</button>' : '') + '</div>') +
+          ? productGrid(s.products) : productGrid(s.products))
+        : '<div class="' + box + '">沒有符合的商品。' + (filterCount(s) ? '<br><button type="button" class="rule-link" data-act="sClear">清除篩選</button>' : '') + '</div>') +
       searchPager();
   }
 
@@ -1618,7 +1646,6 @@
 
   function searchView() {
     return '<div class="shop search-page">' +
-      '<div class="eyebrow eyebrow--muted">SEARCH</div>' +
       '<div class="shop__head"><h1>搜尋</h1></div>' +
       searchForm() + searchFilters(false) +
       '<div data-region="search" aria-live="polite">' + searchRegion(false) + '</div>' +
@@ -1660,7 +1687,7 @@
 
   function authShell(title, body) {
     return '<div class="simple-page auth-page">' +
-      '<div class="eyebrow eyebrow--muted">ACCOUNT</div><h1>' + esc(title) + '</h1>' + body +
+      '<h1>' + esc(title) + '</h1>' + body +
     '</div>';
   }
 
@@ -1686,7 +1713,7 @@
   function registerView() {
     var a = state.auth, pending = a.status === 'pending';
     return authShell('註冊',
-      '<p class="lede" style="font-size:13.5px">用 email 與密碼建立帳號，就能查看訂單與點數。如果你曾用這個 email 以訪客下單，註冊後那些訂單與點數會一併出現。</p>' +
+      '<p class="lede">用 email 與密碼建立帳號，就能查看訂單與點數。如果你曾用這個 email 以訪客下單，註冊後那些訂單與點數會一併出現。</p>' +
       '<form class="auth-form" data-submit="doRegister" novalidate>' +
         '<div class="fields">' +
           authField('auth', 'Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email' }) +
@@ -1704,7 +1731,7 @@
     var r = state.reset, pending = r.status === 'pending';
     if (r.unavailable) {
       return authShell('忘記密碼',
-        '<div class="empty-state">目前無法使用忘記密碼功能，請聯絡我們協助。<br><a class="rule-link" style="margin-top:16px" href="#/login">回到登入</a></div>');
+        '<div class="empty-state">目前無法使用忘記密碼功能，請聯絡我們協助。<br><a class="rule-link" href="#/login">回到登入</a></div>');
     }
     if (r.sent) {
       return authShell('忘記密碼',
@@ -1712,7 +1739,7 @@
         '<div class="auth-links"><a class="rule-link" href="#/login">回到登入</a></div>');
     }
     return authShell('忘記密碼',
-      '<p class="lede" style="font-size:13.5px">輸入註冊時使用的 email，我們會寄出重設密碼的連結。</p>' +
+      '<p class="lede">輸入註冊時使用的 email，我們會寄出重設密碼的連結。</p>' +
       '<form class="auth-form" data-submit="doForgot" novalidate>' +
         '<div class="fields">' + authField('reset', 'Email', 'email', { type: 'email', autocomplete: 'username', inputmode: 'email' }) + '</div>' +
         statusLine(pending ? '送出中，請稍候…' : r.error, pending) +
@@ -1726,7 +1753,7 @@
     if (r.unavailable) return forgotView();
     if (!r.token) {
       return authShell('重設密碼',
-        '<div class="empty-state">這個重設連結已失效或已使用。<br><a class="rule-link" style="margin-top:16px" href="#/forgot-password">重新寄送重設連結</a></div>');
+        '<div class="empty-state">這個重設連結已失效或已使用。<br><a class="rule-link" href="#/forgot-password">重新寄送重設連結</a></div>');
     }
     return authShell('重設密碼',
       '<form class="auth-form" data-submit="doReset" novalidate>' +
@@ -1771,7 +1798,7 @@
     if (!a.signedIn) {
       return '<div class="account-card">' +
         '<h4>訪客</h4>' +
-        '<p class="lede" style="font-size:13.5px">登入後可查看訂單、點數與等級。</p>' +
+        '<p class="lede">登入後可查看訂單、點數與等級。</p>' +
         '<div class="auth-actions"><a class="btn-primary auth-btn" href="#/login">登入</a><a class="rule-link" href="#/register">註冊</a></div>' +
       '</div>';
     }
@@ -1784,7 +1811,7 @@
         (lv && lv.discountPercent > 0 ? '<div class="account-row"><span>等級折扣</span><span>' + esc(lv.discountPercent) + '%（只折商品金額，運費不打折）</span></div>' : '') +
         '<div class="account-row"><span>點數</span><span>' + esc(p.data.points) + ' 點</span></div>' +
       '</div>' +
-      '<p class="lede" style="font-size:12px;margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p>';
+      '<p class="lede" style="margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p>';
     } else {
       prof = '<div class="account-rows"><div class="account-row"><span>Email</span><span>' + esc(a.email) + '</span></div></div>' + stateBlock(p);
     }
@@ -1802,7 +1829,7 @@
     '<div class="account-card" style="margin-top:20px">' +
       '<h4>最近訂單</h4>' + ord +
     '</div>' +
-    '<div style="margin-top:24px"><button class="btn-primary auth-btn" data-act="doLogout">登出</button></div>';
+    '<div><button class="btn-primary auth-btn" data-act="doLogout">登出</button></div>';
   }
 
   function acctShell(eyebrow, title, body, back) {
@@ -1822,7 +1849,7 @@
 
   function shipmentsHtml(ships) {
     if (!ships.length) return '';
-    return '<div class="order-ships"><div class="field-cap">SHIPMENTS</div>' + ships.map(function (s) {
+    return '<div class="order-ships"><h2>出貨紀錄</h2>' + ships.map(function (s) {
       var items = Array.isArray(s.items) ? s.items : [];
       return '<div class="order-ship">' +
         '<div class="account-row"><span>' + esc(s.carrier || '') + '</span><span>' + esc(SHIP_LABELS[s.status] || '未知') + '</span></div>' +
@@ -1863,7 +1890,7 @@
       ? '<div class="account-card"><div class="account-rows">' +
           '<div class="account-row"><span>目前點數</span><span>' + esc(p.data.points) + ' 點</span></div>' +
           '<div class="account-row"><span>會員等級</span><span>' + esc(p.data.level ? p.data.level.name : '尚未升級') + '</span></div>' +
-        '</div><p class="lede" style="font-size:12px;margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p></div>'
+        '</div><p class="lede" style="margin-top:10px">點數依實付商品金額每 100 元累積 1 點（運費不計）。</p></div>'
       : stateBlock(p);
     var list = pts.status === 'ready'
       ? (pts.tx.length
@@ -1882,7 +1909,6 @@
 
   function accountView() {
     return '<div class="simple-page">' +
-      '<div class="eyebrow eyebrow--muted">ACCOUNT</div>' +
       '<h1>我的</h1>' +
       accountPanel() +
       '<div class="account-card" style="margin-top:20px">' +
@@ -1891,7 +1917,7 @@
           '<div class="account-row"><span>收藏</span><span>' + state.fav.length + ' 件</span></div>' +
           '<div class="account-row"><span>門市</span><span>' + esc(CONTENT.store.addressShort) + '</span></div>' +
         '</div>' +
-        '<a class="rule-link" style="margin-top:24px" href="#/store">門市與配送</a>' +
+        '<a class="rule-link" href="#/store">門市與配送</a>' +
       '</div>' +
     '</div>';
   }
@@ -2247,7 +2273,7 @@
     }).join('') + '</ol>';
   }
   function bkShell(inner) {
-    return '<div class="simple-page bk-page"><div class="eyebrow eyebrow--muted">BOOKING</div><h1>線上預約</h1>' + inner + '</div>';
+    return '<div class="simple-page bk-page"><h1>線上預約</h1>' + inner + '</div>';
   }
   function bkStateBox(title, text, extra) {
     return bkShell('<div class="empty-state bk-state"><h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>' + esc(title) + '</h2><p>' + esc(text) + '</p>' + (extra || '') + '</div>');
@@ -2556,7 +2582,7 @@
         (m.error ? '<div class="field-error" id="bk-m-e" role="alert">' + esc(m.error) + '</div>' : '') + '</div></div>' +
         '<div class="auth-actions"><button class="btn-primary auth-btn" type="submit"' + (pending ? ' disabled aria-disabled="true"' : '') + '>' + (pending ? '查詢中…' : '查詢預約') + '</button></div></form>';
     }
-    return '<div class="simple-page bk-page"><div class="eyebrow eyebrow--muted">BOOKING</div><h1>管理預約</h1>' + body +
+    return '<div class="simple-page bk-page"><h1>管理預約</h1>' + body +
       '<p class="bk-foot"><a class="rule-link" href="#/booking">回到預約</a></p></div>';
   }
 
@@ -2876,7 +2902,7 @@
     '</div></footer>';
   }
 
-  function desktopPage() {
+  function pageMain() {
     var main;
     switch (state.route) {
       case 'shop': main = shopView(); break;
@@ -2901,6 +2927,11 @@
       case 'cart': main = favouritesView(); break; // desktop uses the drawer
       default: main = homeView();
     }
+    return main;
+  }
+
+  function desktopPage() {
+    var main = pageMain();
     return '<div class="page">' + header() + '<main>' + main + '</main>' + footer() + '</div>';
   }
 
@@ -2908,81 +2939,6 @@
      Mobile app views
      ============================================================ */
 
-  function mCats() {
-    return '<div class="m-cats">' + chipCats().map(function (c) {
-      return '<a class="' + cls('m-chip', state.cat === c.slug && 'is-on') + '" href="' + shopHref(c.slug) + '">' +
-        esc(c.name) + '</a>';
-    }).join('') + '</div>';
-  }
-
-  function mCard(p, opts) {
-    opts = opts || {};
-    return '<div>' +
-      '<a class="m-card__media" href="#/product/' + encodeURIComponent(p.slug) + '" style="' + imgCss(thumbOf(p)) + '" ' +
-         'aria-label="' + esc(p.title) + '">' +
-        (opts.fav
-          ? '<span class="' + cls('m-fav', state.fav.indexOf(p.id) >= 0 && 'is-on') + '" ' +
-              'data-act="fav" data-a="' + p.id + '" role="button" ' +
-              'aria-label="收藏 ' + esc(p.title) + '">♡</span>'
-          : '') +
-      '</a>' +
-      '<div class="' + cls('m-card__name', opts.small && 'm-card__name--shop') + '">' + esc(p.title) + '</div>' +
-      '<div class="m-card__price">' + esc(priceOf(p)) + '</div>' +
-    '</div>';
-  }
-
-  function mHomeView() {
-    var catalogReady = state.catalog.status === 'ready';
-    var mHero = heroPicks()[1];
-    return mCats() +
-      '<a class="m-hero" href="' + productHref(mHero) + '" style="' + imgCss(largeOf(mHero)) + '">' +
-        '<div class="m-hero__cap">' +
-          '<div class="eyebrow">' + esc(CONTENT.hero.eyebrow) + '</div>' +
-          '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
-        '</div>' +
-      '</a>' +
-      '<div class="m-sec-head"><h2>' + esc(CONTENT.featuredTitle) + '</h2><a href="#/shop">全部 ›</a></div>' +
-      (catalogReady
-        ? '<div class="m-grid">' + featuredProducts().map(function (p) { return mCard(p, { fav: true }); }).join('') + '</div>'
-        : catalogStatusBlock(true)) +
-      '<div class="m-promo">' +
-        '<div>' +
-          '<div class="m-promo__t">' + esc(CONTENT.promo.title) + '</div>' +
-          '<div class="m-promo__s">' + esc(CONTENT.promo.sub) + '</div>' +
-        '</div>' +
-        '<a class="m-promo__cta" href="#/story">' + esc(CONTENT.promo.cta) + '</a>' +
-      '</div>';
-  }
-
-  function mShopView() {
-    if (state.catalog.status !== 'ready') return '<h1 class="sr-only">' + esc(catTitle()) + '</h1>' + mCats() + catalogStatusBlock(true);
-    var list = visibleList();
-    return '<h1 class="sr-only">' + esc(catTitle()) + '</h1>' + mCats() +
-      '<div class="m-count">' + list.length + ' 件商品</div>' +
-      '<div class="m-grid m-grid--shop">' +
-        list.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') +
-      '</div>' +
-      (list.length === 0 ? '<div class="m-empty">這個分類目前沒有商品。</div>' : '');
-  }
-
-  function mProductView() {
-    if (state.catalog.status !== 'ready') return catalogStatusBlock(true);
-    var p = productBySlug(state.pslug);
-    if (!p) return '<div class="m-empty">找不到這項商品，可能已下架。</div>';
-
-    var sku = currentSku(p);
-    var u = sku ? sku.price_amount : null;
-
-    return '<div class="m-pdp__img" style="' + imgCss(largeOf(p)) + '"></div>' +
-      '<div class="m-pdp__body">' +
-        (p.subtitle ? '<div class="eyebrow">' + esc(p.subtitle) + '</div>' : '') +
-        '<h1>' + esc(p.title) + '</h1>' +
-        '<div class="m-pdp__price">' + esc(CONFIG.showPrices && u != null ? money(u) : '—') + '</div>' +
-        '<p class="lede">' + esc(p.description) + '</p>' +
-        optionGroups(p, 'm') +
-        '<div class="m-pdp__pad"></div>' +
-      '</div>';
-  }
 
   function mCartView() {
     var lines = cartLines();
@@ -3001,31 +2957,21 @@
               '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量">＋</button>' +
             '</div>' +
           '</div>' +
-          '<div class="m-cart__amt">' + esc(l.lineText) + '</div>' +
+          '<div class="m-cart__side"><span class="m-cart__amt">' + esc(l.lineText) + '</span>' +
+            '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '" aria-label="移除 ' + esc(l.name) + '">移除</a></div>' +
         '</div>';
       }).join('') +
-      (lines.length === 0 ? '<div class="m-empty">購物袋是空的</div>' : '') +
-      '<div class="m-cart__total"><span>合計</span><span class="mono">' +
-        esc(money(sub + shipFee())) + '</span></div>' +
+      (lines.length === 0 ? '<div class="m-empty">購物袋是空的<br><a class="rule-link" href="#/shop">看所有商品</a></div>' : '') +
+      (lines.length ? '<div class="m-cart__sum"><span>小計</span><span>' + esc(money(sub)) + '</span></div>' +
+        '<div class="m-cart__sum"><span>運費</span><span>' + esc(shipFee() ? money(shipFee()) : '免運') + '</span></div>' +
+        '<div class="m-cart__total"><span>合計</span><span>' + esc(money(sub + shipFee())) + '</span></div>' : '') +
       (lines.length
         ? '<button class="btn-primary" data-act="goCheckout" ' +
-            'style="width:100%;margin-top:20px;height:50px;border-radius:100px">前往結帳</button>'
+            'style="width:100%;margin-top:20px">前往結帳</button>'
         : '') +
     '</div>';
   }
 
-  function mFavView() {
-    if (state.catalog.status !== 'ready') {
-      return '<div class="m-cart"><h1>收藏</h1></div>' + catalogStatusBlock(true);
-    }
-    var list = state.catalog.products.filter(function (p) { return state.fav.indexOf(p.id) >= 0; });
-    return '<div class="m-cart"><h1>收藏</h1></div>' +
-      (list.length
-        ? '<div class="m-grid m-grid--shop">' +
-            list.map(function (p) { return mCard(p, { small: true, fav: true }); }).join('') +
-          '</div>'
-        : '<div class="m-empty">還沒有收藏的商品。</div>');
-  }
 
   function mAccountView() {
     return '<div class="m-cart m-account">' +
@@ -3046,40 +2992,6 @@
     '</div>';
   }
 
-  function mStoryView() {
-    return '<div class="m-story__head">' +
-        '<div class="eyebrow">' + esc(CONTENT.story.eyebrow) + '</div>' +
-        '<h1>' + lines(CONTENT.story.title) + '</h1>' +
-      '</div>' +
-      '<div class="m-story__img" style="' + imgCss(CONTENT.storyImage) + '"></div>' +
-      '<div class="m-story__body">' +
-        CONTENT.story.paragraphs.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') +
-        '<a class="rule-link" href="#/shop">VIEW COLLECTION</a>' +
-      '</div>';
-  }
-
-  function mStoreView() {
-    return '<div class="m-store__head">' +
-        '<div class="eyebrow">STORE &amp; DELIVERY</div>' +
-        '<h1>門市與配送</h1>' +
-      '</div>' +
-      '<div class="m-store__map">MAP PLACEHOLDER</div>' +
-      '<div class="m-store__card">' +
-        '<div class="m-store__cardHead">' +
-          '<h4>' + esc(CONTENT.store.name) + '</h4>' +
-          '<a class="m-store__nav" href="#" data-act="noop">導航 ›</a>' +
-        '</div>' +
-        '<div class="m-store__rows">' +
-          '<div class="m-store__row"><span>ADDR</span><span>' + esc(CONTENT.store.address) + '</span></div>' +
-          '<div class="m-store__row"><span>HOURS</span><span>' + esc(CONTENT.store.hours) + '</span></div>' +
-          '<div class="m-store__row"><span>TEL</span><span class="m-store__tel">' + esc(CONTENT.store.tel) + '</span></div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="m-store__faq">' +
-        '<div class="eyebrow eyebrow--muted">FAQ</div>' +
-        accordion(CONTENT.faq, state.faq, 'toggleFaq') +
-      '</div>';
-  }
 
   function currentCanBuy() {
     var p = productBySlug(state.pslug);
@@ -3090,33 +3002,30 @@
     var route = state.route;
     var body, activeTab = '';
 
-    switch (route) {
-      case 'shop': body = mShopView(); activeTab = 'shop'; break;
-      case 'product': body = mProductView(); activeTab = 'shop'; break;
+    switch (route) {   // the pages are the same as on a desk; only these three are laid out for a thumb
       case 'cart': body = mCartView(); break;
-      case 'favourites': body = mFavView(); activeTab = 'fav'; break;
-      case 'search': body = mSearchView(); activeTab = 'shop'; break;
-      case 'account': body = mAccountView(); activeTab = 'me'; break;
-      case 'story': body = mStoryView(); activeTab = 'home'; break;
-      case 'store': body = mStoreView(); activeTab = 'home'; break;
-      default: body = mHomeView(); activeTab = 'home';
+      case 'search': body = mSearchView(); break;
+      case 'account': body = mAccountView(); break;
+      default: body = pageMain();
     }
-
-    var showBack = ['product', 'shop', 'cart', 'story', 'store', 'search'].indexOf(route) >= 0;
+    activeTab = { shop: 'shop', product: 'shop', search: 'shop', favourites: 'fav', home: 'home', booking: 'booking', 'booking-manage': 'booking' }[route] ||
+      (/^(account|login|register|forgot|reset|order-status)/.test(route) ? 'me' : '');
+    var back = { product: '#/shop', shop: '#/', cart: '#/shop', story: '#/', store: '#/', search: '#/shop', checkout: '#/cart', login: '#/account', register: '#/account', forgot: '#/login', 'order-status': '#/',
+      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
 
     return '<div class="phone">' +
       '<div class="app-header">' +
-        (showBack
-          ? '<a class="app-back" href="#/" aria-label="返回">‹</a>'
+        (back
+          ? '<a class="app-back" href="' + back + '" aria-label="返回">' + icon('back') + '</a>'
           : '<span class="app-back app-back--ghost" aria-hidden="true"></span>') +
         '<span class="app-header__brand">' + esc(CONTENT.brand.name) + '</span>' +
         '<span class="app-actions">' +
-          '<a class="app-search" href="#/search" aria-label="搜尋">⌕</a>' +
-          '<a class="app-cart" href="#/cart" aria-label="購物袋">' + cartCount() + '</a>' +
+          '<a class="app-search" href="#/search" aria-label="搜尋">' + icon('search') + '</a>' +
+          '<a class="app-cart" href="#/cart" aria-label="購物袋，' + cartCount() + ' 件">' + icon('bag') + iconCount(cartCount()) + '</a>' +
         '</span>' +
       '</div>' +
 
-      '<div class="app-body" data-scroll="app-body">' + body + '</div>' +
+      '<main class="app-body" data-scroll="app-body">' + body + (route === 'cart' || route === 'checkout' ? '' : footer()) + '</main>' +
 
       (route === 'product'
         ? '<div class="m-buybar">' +
@@ -3132,9 +3041,9 @@
 
       '<div class="tabbar">' +
         '<div class="' + cls('tabbar__row', bkEnabled() && 'tabbar__row--5') + '">' +
-          TABS.concat(bkEnabled() ? [{ k: 'booking', icon: '◷', label: '預約', href: '#/booking' }] : []).map(function (t) {
+          TABS.concat(bkEnabled() ? [{ k: 'booking', icon: 'clock', label: '預約', href: '#/booking' }] : []).map(function (t) {
             return '<a class="' + cls('tab', activeTab === t.k && 'is-on') + '" href="' + t.href + '">' +
-              '<span class="tab__icon">' + t.icon + '</span>' +
+              '<span class="tab__icon">' + icon(t.icon) + '</span>' +
               '<span class="tab__label">' + esc(t.label) + '</span>' +
             '</a>';
           }).join('') +
@@ -3156,7 +3065,7 @@
       '<button class="drawer-scrim" data-act="closeCart" aria-label="關閉購物袋"></button>' +
       '<div class="drawer">' +
         '<div class="drawer__head">' +
-          '<span class="drawer__title">購物袋 (' + cartCount() + ')</span>' +
+          '<h2 class="drawer__title">購物袋' + (cartCount() ? '，' + cartCount() + ' 件' : '') + '</h2>' +
           '<a class="drawer__close" href="#" data-act="closeCart" aria-label="關閉">×</a>' +
         '</div>' +
         '<div class="drawer__body">' +
@@ -3166,7 +3075,7 @@
               '<div style="flex:1">' +
                 '<div class="drawer__lineTop">' +
                   '<span class="drawer__name">' + esc(l.name) + '</span>' +
-                  '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '">REMOVE</a>' +
+                  '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '">移除</a>' +
                 '</div>' +
                 '<div class="drawer__meta">' + esc(l.meta) + '</div>' +
                 '<div class="drawer__qtyRow">' +
@@ -3182,11 +3091,12 @@
           }).join('') +
           (lines.length === 0
             ? '<div class="empty-state">購物袋是空的<br>' +
-              '<a class="rule-link" style="margin-top:16px" href="#/shop" data-act="closeCart">去看看商品</a></div>'
+              '<a class="rule-link" href="#/shop" data-act="closeCart">去看看商品</a></div>'
             : '') +
         '</div>' +
         '<div class="drawer__foot">' +
           '<div class="drawer__sub"><span>小計</span><span class="mono">' + esc(money(sub)) + '</span></div>' +
+          (lines.length ? '<div class="drawer__sub"><span>運費</span><span>' + esc(fee ? money(fee) : '免運') + '</span></div>' : '') +
           '<div class="drawer__total"><span>合計</span><span class="mono">' + esc(money(sub + fee)) + '</span></div>' +
           '<button class="btn-primary" data-act="goCheckout">前往結帳</button>' +
         '</div>' +
@@ -3199,10 +3109,8 @@
      ============================================================ */
 
   // Routes the phone UI doesn't define — fall back to the (responsive) web layout.
-  var DESKTOP_ONLY = ['checkout', 'order-status', 'login', 'register', 'forgot', 'reset', 'account-orders', 'account-order', 'account-points', 'booking', 'booking-manage', 'account-bookings'];
-
   function view() {
-    var useMobile = state.mode === 'mobile' && DESKTOP_ONLY.indexOf(state.route) < 0;
+    var useMobile = state.mode === 'mobile';
     return (useMobile ? mobilePage() : desktopPage()) +
       (state.cartOpen ? cartDrawer() : '') +
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
@@ -3231,6 +3139,7 @@
     }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop) newScroller.scrollTop = scrollTop;
+    markTop();
     if (state.bk && state.bk.focus) {
       var bf = app.querySelector(state.bk.focus);
       state.bk.focus = '';
@@ -3516,17 +3425,8 @@
       render();
     },
 
-    quickAdd: function (slug) {
-      var p = productBySlug(slug);
-      if (!p) return;
-      // A product whose choice is more than a size goes to its page: a silent default colour would be a guess.
-      var axs = Commerce.variants.axes(p, {});
-      if (axs.length > 1 || (axs.length === 1 && axs[0].key !== 'size')) { go(productHref(p)); return; }
-      var sku = Commerce.variants.resolve(p, Commerce.variants.defaultSelection(p)).sku;
-      if (!sku || !Commerce.isSkuSellable(sku)) { flash('這項商品目前已售完'); return; }
-      addToCart(p, 1, sku, '');
-      render();
-    },
+    heroPick: function (i) { state.hero.stop = true; heroShow(Number(i) || 0); heroStopLook(); },
+    heroPause: function () { state.hero.stop = !state.hero.stop; heroStopLook(); },
 
     addCurrent: function () {
       var p = productBySlug(state.pslug);
@@ -3777,6 +3677,14 @@
   /* ============================================================
      Wiring
      ============================================================ */
+
+  // is the page at its very top? (the header of the home page is see-through only there)
+  function markTop() {
+    if (!app.classList) return;
+    var b = app.querySelector('.app-body');
+    app.classList.toggle('is-top', (b ? b.scrollTop : window.scrollY) < 12);
+  }
+  document.addEventListener('scroll', markTop, { capture: true, passive: true });
 
   app.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]');

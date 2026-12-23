@@ -40,19 +40,19 @@ window.SHOP_CONTENT = {
   storyImage: 'assets/story.png',
 
   hero: {
-    eyebrow: 'NEW COLLECTION',
-    title: '簡單，\n剛剛好',
-    lede: '這裡是你的商店首頁標語，請換成自己的文字。'
+    eyebrow: '',
+    title: '本季新品到了',
+    lede: '在這裡介紹這一季的重點商品，或是正在進行的活動。'
   },
 
   storyTeaser: {
-    eyebrow: 'ABOUT US',
+    eyebrow: '',
     title: '關於\n你的商店',
     lede: '用幾句話介紹你的品牌與理念。'
   },
 
   story: {
-    eyebrow: 'ABOUT US',
+    eyebrow: '',
     title: '關於\n你的商店',
     paragraphs: [
       '這是品牌故事的第一段，請換成你想對顧客說的話。',
@@ -77,7 +77,7 @@ window.SHOP_CONTENT = {
   },
 
   // Mobile home promo strip.
-  promo: { title: '會員專屬優惠', sub: '請填寫活動說明', cta: '了解' },
+  promo: { title: '', sub: '', cta: '了解' },
 
   // Header links that are pages, not categories (categories come from the API).
   navPages: [
@@ -93,6 +93,7 @@ window.SHOP_CONTENT = {
   // listed is shown as it is (a key `material` shows "material"), so add the ones your catalogue uses.
   optionLabels: {
     size: { label: '尺寸', values: { S: 'S · 小', M: 'M · 標準', L: 'L · 加大' } },
+    shoe: '鞋碼',
     color: '顏色',
     volume: '容量',
     material: '材質'
