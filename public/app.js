@@ -558,7 +558,7 @@
     }
     // Entering checkout (button or direct URL — same code path either way)
     // always resets the flow. See resetCheckout().
-    if (state.route === 'checkout' && prevRoute !== 'checkout') { resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
+    if (state.route === 'checkout' && prevRoute !== 'checkout') { state.toast = ''; resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
     if (state.route !== 'checkout') {
       state.done = false;
       state.errors = {};

@@ -173,6 +173,9 @@ try {
   await page.goto(SITE + '/#/product/tee'); await page.waitForSelector('.size-btn');
   await page.click('[data-act="setOpt"][data-a="1.1"]'); await page.click('[data-act="setOpt"][data-a="0.1"]'); await page.fill('.card-msg', '送到前先打電話 <b>x</b>'); await page.click('[data-act="addCurrent"]:visible'); await settle(page, 300);
   check('the cart drawer shows what the shopper wrote, as text', (await page.textContent('.drawer__note')).includes('送到前先打電話 <b>x</b>') && (await page.locator('.drawer__note b').count()) === 0, await page.textContent('.drawer__note'));
+  check('adding says so', (await page.locator('.toast').count()) === 1);
+  await page.goto(SITE + '/#/checkout'); await page.waitForSelector('#f-name');
+  check('the message does not follow into the checkout, where it would cover the form', (await page.locator('.toast').count()) === 0);
   const placed = await page.evaluate(async () => {
     const r = await window.ShopCommerce.checkout.placeOrder({ key: 'k-1', form: { email: 'a@b.test', name: '王', phone: '0912', addr: '台北', date: '' }, shipId: 1 });
     return { kind: r.kind };
