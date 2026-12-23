@@ -287,7 +287,8 @@ try {
   section('10. Checkout while signed out: one "已有帳號？登入" line that returns to checkout');
   ({ ctx, page } = await open());
   await page.evaluate(() => 0);
-  await page.goto(SITE + '/#/'); await page.evaluate(([k, l]) => localStorage.setItem(k, JSON.stringify([l])), [cartKey, CART_LINE]);
+  await page.goto(SITE + '/#/'); await settle(page, 700);   // the catalogue has loaded: it saves the (empty) bag once more, which would undo the next line
+  await page.evaluate(([k, l]) => localStorage.setItem(k, JSON.stringify([l])), [cartKey, CART_LINE]);
   await page.goto(SITE + '/#/checkout'); await page.reload(); await page.waitForSelector('[data-k="email"]'); await settle(page, 300);
   check('the email field is editable and the hint is there', (await page.getAttribute('[data-k="email"]', 'readonly')) === null && (await text(page, '.auth-hint')).includes('已有帳號'));
   await page.click('.auth-hint a'); await settle(page, 300);
