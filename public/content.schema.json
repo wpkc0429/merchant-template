@@ -154,14 +154,14 @@
               "title": {
                 "type": "string",
                 "title": "標題",
-                "default": "會員專屬優惠",
+                "default": "",
                 "maxLength": 100,
                 "x-editor-order": 0
               },
               "sub": {
                 "type": "string",
                 "title": "說明",
-                "default": "請填寫活動說明",
+                "default": "",
                 "maxLength": 200,
                 "x-editor-order": 1
               },
@@ -194,14 +194,14 @@
               "eyebrow": {
                 "type": "string",
                 "title": "小標",
-                "default": "NEW COLLECTION",
+                "default": "",
                 "maxLength": 100,
                 "x-editor-order": 0
               },
               "title": {
                 "type": "string",
                 "title": "標題（換行處會斷行）",
-                "default": "簡單，\n剛剛好",
+                "default": "本季新品到了",
                 "maxLength": 200,
                 "x-editor": "textarea",
                 "x-editor-order": 1
@@ -209,7 +209,7 @@
               "lede": {
                 "type": "string",
                 "title": "導語",
-                "default": "這裡是你的商店首頁標語，請換成自己的文字。",
+                "default": "在這裡介紹這一季的重點商品，或是正在進行的活動。",
                 "maxLength": 500,
                 "x-editor": "textarea",
                 "x-editor-order": 2
@@ -225,14 +225,14 @@
               "eyebrow": {
                 "type": "string",
                 "title": "小標",
-                "default": "ABOUT US",
+                "default": "",
                 "maxLength": 100,
                 "x-editor-order": 0
               },
               "title": {
                 "type": "string",
                 "title": "標題（換行處會斷行）",
-                "default": "關於\n你的商店",
+                "default": "關於你的商店",
                 "maxLength": 200,
                 "x-editor": "textarea",
                 "x-editor-order": 1
@@ -262,14 +262,14 @@
           "eyebrow": {
             "type": "string",
             "title": "小標",
-            "default": "ABOUT US",
+            "default": "",
             "maxLength": 100,
             "x-editor-order": 0
           },
           "title": {
             "type": "string",
             "title": "標題（換行處會斷行）",
-            "default": "關於\n你的商店",
+            "default": "關於你的商店",
             "maxLength": 200,
             "x-editor": "textarea",
             "x-editor-order": 1

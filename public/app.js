@@ -50,10 +50,10 @@
   var SORTS = CONTENT.sorts;
 
   var TABS = [
-    { k: 'home', icon: '⌂', label: '首頁', href: '#/' },
-    { k: 'shop', icon: '⌕', label: '探索', href: '#/shop' },
-    { k: 'fav', icon: '♡', label: '收藏', href: '#/favourites' },
-    { k: 'me', icon: '☺', label: '我的', href: '#/account' }
+    { k: 'home', icon: 'home', label: '首頁', href: '#/' },
+    { k: 'shop', icon: 'grid', label: '探索', href: '#/shop' },
+    { k: 'fav', icon: 'heart', label: '收藏', href: '#/favourites' },
+    { k: 'me', icon: 'user', label: '我的', href: '#/account' }
   ];
 
   /* ---------- State ---------- */
@@ -339,9 +339,6 @@
     if (state.catalog.status !== 'ready') return [];
     return state.catalog.products.filter(function (p) { return productImages(p).length > 0; });
   }
-  function heroPicks() { var pool = imagePool(); return [pool[0] || null, pool[1] || pool[0] || null]; }
-  function gridPicks() { var pool = imagePool(); return (pool.length >= 6 ? pool.slice(2, 6) : pool.slice(0, 4)); }
-
   function productHref(p) { return p ? '#/product/' + encodeURIComponent(p.slug) : '#/shop'; }
 
   var HAS = Object.prototype.hasOwnProperty;
@@ -815,6 +812,19 @@
     }).join('') + '</div>';
   }
 
+  // Line icons, drawn here so no icon font and no request is needed. Always next to a text or inside a link that has an aria-label.
+  var ICONS = {
+    search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
+    heart: '<path d="M12 19.5C7.5 16.4 4 13.3 4 9.6 4 7 6 5.2 8.2 5.2c1.6 0 3 .9 3.8 2.3.8-1.4 2.2-2.3 3.8-2.3C18 5.2 20 7 20 9.6c0 3.700-3.500 6.800-8 9.900z"/>',
+    bag: '<path d="M5.500 8.500h13l1 11h-15z"/><path d="M9 8.500V7.300a3 3 0 0 1 6 0v1.200"/>',
+    home: '<path d="M4 11.200 12 4.500l8 6.700V19.500h-5.500v-5h-5v5H4z"/>',
+    grid: '<rect x="4.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="4.500" y="13.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="13.500" width="6" height="6" rx="1.500"/>',
+    user: '<circle cx="12" cy="8.500" r="3.700"/><path d="M4.800 19.500c.9-3.600 3.700-5.400 7.200-5.400s6.300 1.800 7.200 5.400"/>',
+    clock: '<circle cx="12" cy="12" r="7.500"/><path d="M12 7.800V12l3 2"/>'
+  };
+  function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
+  function iconCount(n) { return n ? '<b class="icon-count">' + n + '</b>' : ''; }
+
   function productCard(p, opts) {
     opts = opts || {};
     var href = '#/product/' + encodeURIComponent(p.slug);
@@ -861,105 +871,113 @@
         '<div class="header-meta">' +
           '<a class="' + cls(state.route.indexOf('account') === 0 && 'is-active') + '" href="#/account">' + (state.acct.signedIn ? '我的' : '登入') + '</a>' +
           (bkEnabled() ? '<a class="' + cls(state.route.indexOf('booking') === 0 && 'is-active') + '" href="#/booking">預約</a>' : '') +
-          '<a class="' + cls(state.route === 'search' && 'is-active') + '" href="#/search">SEARCH</a>' +
-          '<a href="#/favourites">FAV (' + state.fav.length + ')</a>' +
-          '<a class="is-cart" href="#" data-act="openCart">CART (' + count + ')</a>' +
+          '<a class="' + cls('icon-link', state.route === 'search' && 'is-active') + '" href="#/search" aria-label="搜尋">' + icon('search') + '</a>' +
+          '<a class="' + cls('icon-link', state.route === 'favourites' && 'is-active') + '" href="#/favourites" aria-label="收藏，' + state.fav.length + ' 件">' + icon('heart') + iconCount(state.fav.length) + '</a>' +
+          '<a class="icon-link is-cart" href="#" data-act="openCart" aria-label="購物袋，' + count + ' 件">' + icon('bag') + iconCount(count) + '</a>' +
         '</div>' +
       '</div>' +
     '</header>';
   }
 
-  function homeView() {
-    var offsets = [0, 56, 22];
-    var catalogReady = state.catalog.status === 'ready';
-    var hero = heroPicks();
-    var cats = shopCategories();
+  /* The home page is ONE page for phone and desk; styles.css lays it out. Every block without data leaves no gap. */
 
-    return '<div class="wrap">' +
-      '<section class="hero">' +
-        '<a class="hero__img" href="' + productHref(hero[0]) + '" style="' + imgCss(largeOf(hero[0])) + '"' +
-          (hero[0] ? ' aria-label="' + esc(hero[0].title) + '"' : ' aria-label="商品列表"') + '></a>' +
-        '<div class="hero__copy">' +
-          '<div class="eyebrow">' + esc(CONTENT.hero.eyebrow) + '</div>' +
+  function homeCats() {   // shelves with a photograph; a shop with only one or two top categories shows what is inside them
+    var top = shopCategories(), list = top;
+    if (top.length < 3) {
+      var kids = [];
+      top.forEach(function (c) { (c.children || []).forEach(function (k) { if (productsInCat(k.slug).length) kids.push(k); }); });
+      if (kids.length > top.length) list = kids;
+    }
+    var used = {};
+    return list.slice(0, 8).map(function (c) {
+      var has = productsInCat(c.slug).filter(function (p) { return thumbOf(p); });
+      var p = find(has, function (x) { return !used[x.id]; }) || has[0];
+      if (p) used[p.id] = 1;
+      return { slug: c.slug, name: c.name, img: p ? largeOf(p) : null };
+    });
+  }
+
+  // The product in the opening photograph is not repeated below it.
+  function homePicks() {
+    var all = state.catalog.status === 'ready' ? state.catalog.products : [];
+    var picked = state.catalog.status === 'ready' ? state.catalog.featuredSlugs.map(productBySlug).filter(Boolean) : [];
+    var hero = find(picked.concat(all), function (p) { return largeOf(p); });
+    var rest = function (p) { return p !== hero; };
+    var first = (picked.length ? picked : all).filter(rest).slice(0, 4);
+    return { hero: hero, first: first, more: all.filter(function (p) { return rest(p) && first.indexOf(p) < 0; }).slice(0, 4) };
+  }
+
+  function homeCard(p) {
+    var on = state.fav.indexOf(p.id) >= 0;
+    return '<li class="hm-card">' +
+      '<a class="hm-card__link" href="' + productHref(p) + '">' +
+        '<span class="hm-card__pic"' + (thumbOf(p) ? ' style="' + imgCss(largeOf(p) || thumbOf(p)) + '"' : '') + '>' + (anySellable(p) ? '' : '<span class="hm-card__tag">售完</span>') + '</span>' +
+        '<span class="hm-card__name">' + esc(p.title) + '</span>' +
+        (p.subtitle ? '<span class="hm-card__sub">' + esc(p.subtitle) + '</span>' : '') +
+        '<span class="hm-card__price">' + esc(priceOf(p)) + '</span>' +
+      '</a>' +
+      '<button class="' + cls('hm-card__fav', on && 'is-on') + '" data-act="fav" data-a="' + p.id + '" aria-pressed="' + on + '" aria-label="收藏 ' + esc(p.title) + '">' + icon('heart') + '</button>' +
+    '</li>';
+  }
+
+  function homeShelf(title, list, more) {
+    return '<section class="hm-sec"><div class="hm-head"><h2>' + esc(title) + '</h2>' + (more || '') + '</div><ul class="hm-grid">' + list.map(homeCard).join('') + '</ul></section>';
+  }
+
+  function homeView() {
+    var ready = state.catalog.status === 'ready', wait = state.catalog.status === 'loading' || state.catalog.status === 'idle', picks = homePicks(), hero = picks.hero, cats = homeCats();
+    var all = '<a class="hm-more" href="#/shop">' + (ready ? '看全部 ' + state.catalog.products.length + ' 件' : '看全部') + '</a>';
+    var second = find(state.catalog.status === 'ready' ? state.catalog.products : [], function (p) { return productImages(p).length > 1; });
+    var story = CONTENT.storyImage === 'assets/story.png' && second ? imgUrl(productImages(second)[1], 'large') : CONTENT.storyImage;
+    if (!second && story === 'assets/story.png') story = '';   // the grey drawing of the template is not shown to customers
+
+    return '<div class="hm">' +
+      '<section class="' + cls('hm-hero', !hero && !wait && 'hm-hero--plain') + '">' +
+        '<div class="hm-hero__text">' +
+          (CONTENT.hero.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.hero.eyebrow) + '</p>' : '') +
           '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
-          '<p class="lede">' + esc(CONTENT.hero.lede) + '</p>' +
-          '<a class="rule-link" href="#/shop">SHOP NOW</a>' +
+          (CONTENT.hero.lede ? '<p class="hm-hero__lede">' + esc(CONTENT.hero.lede) + '</p>' : '') +
+          '<a class="hm-btn" href="#/shop">看所有商品</a>' +
         '</div>' +
-        '<a class="hero__img hero__img--b" href="' + productHref(hero[1]) + '" style="' + imgCss(largeOf(hero[1])) + '"' +
-          (hero[1] ? ' aria-label="' + esc(hero[1].title) + '"' : ' aria-label="商品列表"') + '></a>' +
+        (hero || wait
+          ? '<a class="hm-hero__pic" href="' + productHref(hero) + '" style="' + imgCss(largeOf(hero)) + '" aria-label="' + esc(hero ? hero.title : '商品列表') + '">' +
+              (hero ? '<span class="hm-hero__what"><b>' + esc(hero.title) + '</b><span>' + esc(priceOf(hero)) + '</span></span>' : '') + '</a>'
+          : '') +
       '</section>' +
 
-      (cats.length
-        ? '<nav class="cat-rails">' + cats.map(function (c, i) {
-            return '<a class="cat-rail" href="' + shopHref(c.slug) + '"><span class="cat-rail__name">' + esc(c.name) +
-              '</span><span class="cat-rail__no">' + ('0' + (i + 1)).slice(-2) + '</span></a>';
-          }).join('') + '</nav>'
+      (cats.length > 1
+        ? '<nav class="' + cls('hm-sec hm-cats', !cats.some(function (c) { return c.img; }) && 'hm-cats--names') + '" aria-label="商品分類"><ul>' + cats.map(function (c) {
+            return '<li><a href="' + shopHref(c.slug) + '">' + (cats.some(function (x) { return x.img; }) ? '<span class="hm-cats__pic"' + (c.img ? ' style="' + imgCss(c.img) + '"' : '') + '></span>' : '') + '<span>' + esc(c.name) + '</span></a></li>';
+          }).join('') + '</ul></nav>'
         : '') +
 
-      '<section class="featured">' +
-        '<div class="section-head">' +
-          '<h2>' + esc(CONTENT.featuredTitle) + '</h2>' +
-          '<a class="section-head__more" href="#/shop">ALL' + (catalogReady ? ' ' + state.catalog.products.length : '') + ' →</a>' +
+      (ready ? (picks.first.length ? homeShelf(CONTENT.featuredTitle, picks.first, all) : '') : '<section class="hm-sec">' + catalogStatusBlock(state.mode === 'mobile') + '</section>') +
+
+      (CONTENT.promo.title
+        ? '<section class="hm-promo"><div><h2>' + esc(CONTENT.promo.title) + '</h2><p>' + esc(CONTENT.promo.sub) + '</p></div>' +
+            '<a class="hm-btn hm-btn--line" href="#/story">' + esc(CONTENT.promo.cta) + '</a></section>'
+        : '') +
+
+      (picks.more.length > 1 ? homeShelf('更多商品', picks.more, picks.first.length ? '' : all) : '') +
+
+      '<section class="' + cls('hm-story', !story && 'hm-story--text') + '">' +
+        (story ? '<div class="hm-story__pic" style="' + imgCss(story) + '"></div>' : '') +
+        '<div class="hm-story__text">' +
+          (CONTENT.storyTeaser.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.storyTeaser.eyebrow) + '</p>' : '') +
+          '<h2>' + lines(CONTENT.storyTeaser.title) + '</h2>' +
+          '<p>' + esc(CONTENT.storyTeaser.lede) + '</p>' +
+          '<a class="hm-more" href="#/story">看品牌介紹</a>' +
         '</div>' +
-        (catalogReady
-          ? '<div class="grid-3">' +
-              featuredProducts().map(function (p, i) {
-                return productCard(p, { style: 'margin-top:' + (offsets[i] || 0) + 'px' });
-              }).join('') +
-            '</div>'
-          : catalogStatusBlock()) +
       '</section>' +
-    '</div>' +
 
-    '<section class="story-teaser">' +
-      '<div class="story-teaser__img" style="' + imgCss(CONTENT.storyImage) + '"></div>' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight">' + esc(CONTENT.storyTeaser.eyebrow) + '</div>' +
-        '<h3>' + lines(CONTENT.storyTeaser.title) + '</h3>' +
-        '<p class="lede">' + esc(CONTENT.storyTeaser.lede) + '</p>' +
-        '<a class="rule-link" href="#/story">READ MORE</a>' +
-      '</div>' +
-    '</section>' +
-
-    '<section class="ig">' +
-      '<div class="ig__head"><h3>' + esc(CONTENT.instagram.handle) + '</h3><span>FOLLOW</span></div>' +
-      '<div class="ig__grid">' +
-        gridPicks().map(function (p) {
-          return '<div class="ig__tile" style="' + imgCss(thumbOf(p)) + '"></div>';
-        }).join('') +
-      '</div>' +
-    '</section>' +
-
-    '<section class="info-band"><div class="info-band__inner">' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight eyebrow--clay">STORE</div>' +
-        '<h4>' + esc(CONTENT.store.name) + '</h4>' +
-        '<p class="lede">' + esc(CONTENT.store.address) + '<br>' + esc(CONTENT.store.hours) + '</p>' +
-        '<a class="info-band__link" href="#/store">門市與配送</a>' +
-      '</div>' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight eyebrow--clay">FAQ</div>' +
-        accordion(CONTENT.faq, state.faq, 'toggleFaq') +
-      '</div>' +
-    '</div></section>' +
-
-    '<section class="newsletter">' +
-      '<div>' +
-        '<div class="eyebrow eyebrow--tight">NEWSLETTER</div>' +
-        '<h4>' + esc(CONTENT.newsletter.title) + '</h4>' +
-      '</div>' +
-      '<div class="newsletter__form">' +
-        '<div class="newsletter__row">' +
-          '<input class="newsletter__input" data-k="email" data-act="input:email" ' +
-            'value="' + esc(state.email) + '" placeholder="your@email.com" ' +
-            'inputmode="email" aria-label="電子郵件">' +
-          '<button class="btn-pill" data-act="subscribe">訂閱</button>' +
-        '</div>' +
-        '<div class="' + cls('newsletter__msg', state.emailOk && 'is-ok') + '" role="status">' +
-          esc(state.emailMsg) +
-        '</div>' +
-      '</div>' +
-    '</section>';
+      '<section class="hm-help">' +
+        '<div class="hm-help__faq"><h2>常見問題</h2>' + accordion(CONTENT.faq, state.faq, 'toggleFaq') + '</div>' +
+        '<div class="hm-help__store"><h2>' + esc(CONTENT.store.name) + '</h2>' +
+          '<dl><div><dt>地址</dt><dd>' + esc(CONTENT.store.address) + '</dd></div><div><dt>時間</dt><dd>' + esc(CONTENT.store.hours) + '</dd></div>' +
+            '<div><dt>電話</dt><dd>' + esc(CONTENT.store.tel) + '</dd></div><div><dt>社群</dt><dd>' + esc(CONTENT.instagram.handle) + '</dd></div></dl>' +
+          '<a class="hm-more" href="#/store">門市與配送</a></div>' +
+      '</section>' +
+    '</div>';
   }
 
   function shopView() {
@@ -2931,29 +2949,6 @@
     '</div>';
   }
 
-  function mHomeView() {
-    var catalogReady = state.catalog.status === 'ready';
-    var mHero = heroPicks()[1];
-    return mCats() +
-      '<a class="m-hero" href="' + productHref(mHero) + '" style="' + imgCss(largeOf(mHero)) + '">' +
-        '<div class="m-hero__cap">' +
-          '<div class="eyebrow">' + esc(CONTENT.hero.eyebrow) + '</div>' +
-          '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
-        '</div>' +
-      '</a>' +
-      '<div class="m-sec-head"><h2>' + esc(CONTENT.featuredTitle) + '</h2><a href="#/shop">全部 ›</a></div>' +
-      (catalogReady
-        ? '<div class="m-grid">' + featuredProducts().map(function (p) { return mCard(p, { fav: true }); }).join('') + '</div>'
-        : catalogStatusBlock(true)) +
-      '<div class="m-promo">' +
-        '<div>' +
-          '<div class="m-promo__t">' + esc(CONTENT.promo.title) + '</div>' +
-          '<div class="m-promo__s">' + esc(CONTENT.promo.sub) + '</div>' +
-        '</div>' +
-        '<a class="m-promo__cta" href="#/story">' + esc(CONTENT.promo.cta) + '</a>' +
-      '</div>';
-  }
-
   function mShopView() {
     if (state.catalog.status !== 'ready') return '<h1 class="sr-only">' + esc(catTitle()) + '</h1>' + mCats() + catalogStatusBlock(true);
     var list = visibleList();
@@ -3099,7 +3094,7 @@
       case 'account': body = mAccountView(); activeTab = 'me'; break;
       case 'story': body = mStoryView(); activeTab = 'home'; break;
       case 'store': body = mStoreView(); activeTab = 'home'; break;
-      default: body = mHomeView(); activeTab = 'home';
+      default: body = homeView(); activeTab = 'home';
     }
 
     var showBack = ['product', 'shop', 'cart', 'story', 'store', 'search'].indexOf(route) >= 0;
@@ -3111,8 +3106,8 @@
           : '<span class="app-back app-back--ghost" aria-hidden="true"></span>') +
         '<span class="app-header__brand">' + esc(CONTENT.brand.name) + '</span>' +
         '<span class="app-actions">' +
-          '<a class="app-search" href="#/search" aria-label="搜尋">⌕</a>' +
-          '<a class="app-cart" href="#/cart" aria-label="購物袋">' + cartCount() + '</a>' +
+          '<a class="app-search" href="#/search" aria-label="搜尋">' + icon('search') + '</a>' +
+          '<a class="app-cart" href="#/cart" aria-label="購物袋，' + cartCount() + ' 件">' + icon('bag') + iconCount(cartCount()) + '</a>' +
         '</span>' +
       '</div>' +
 
@@ -3132,9 +3127,9 @@
 
       '<div class="tabbar">' +
         '<div class="' + cls('tabbar__row', bkEnabled() && 'tabbar__row--5') + '">' +
-          TABS.concat(bkEnabled() ? [{ k: 'booking', icon: '◷', label: '預約', href: '#/booking' }] : []).map(function (t) {
+          TABS.concat(bkEnabled() ? [{ k: 'booking', icon: 'clock', label: '預約', href: '#/booking' }] : []).map(function (t) {
             return '<a class="' + cls('tab', activeTab === t.k && 'is-on') + '" href="' + t.href + '">' +
-              '<span class="tab__icon">' + t.icon + '</span>' +
+              '<span class="tab__icon">' + icon(t.icon) + '</span>' +
               '<span class="tab__label">' + esc(t.label) + '</span>' +
             '</a>';
           }).join('') +
