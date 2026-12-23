@@ -36,6 +36,7 @@ const idOrNull = (v) => (v === null || v === "" || v === undefined ? null : Numb
  * form = { title, subtitle, slug, description, status (0|1),
  *          sizes: { S: {enabled, sku_code, price, stock, is_active}, M: ..., L: ... }   (price/stock are the raw text)
  *          category_ids: number[] | null }
+ * or, instead of `sizes`, rows: [{ id | null, name, sku_code, price, stock, is_active }] for choices of any name (see saveRows).
  * original = the product as the form loaded it, or null when creating. Stale-write and SKU-drop guards run in lib/catalog.js.
  */
 async function saveProduct(original, form) {
@@ -48,6 +49,7 @@ async function saveProduct(original, form) {
   if (subtitle.length > 200) f["/subtitle"] = t("v.subtitle.long");
   if (!slug) f["/slug"] = t("v.slug.required");
   else if (!isValidSlug(slug)) f["/slug"] = t("v.slug.invalid");
+  if (Array.isArray(form.rows)) return saveRows(original, form, { title, subtitle, slug }, f);
   const sizes = {};
   let enabled = 0;
   for (const size of catalog.SIZES) {
@@ -74,6 +76,51 @@ async function saveProduct(original, form) {
     title, subtitle, slug, description: String(form.description ?? ""), status: form.status === 1 ? 1 : 0,
     sizes, category_ids: Array.isArray(form.category_ids) ? form.category_ids.map(Number) : null,
   });
+}
+
+/**
+ * The same save for choices of any name (shoe sizes, one size, colours): one row per SKU, {id} for an existing one, {name} for a new one.
+ * A SKU without a row stays exactly as it is. An empty sku_code of a NEW row is filled in. lib/catalog.js writes only the fields that differ
+ * from what the screen had read, and refuses when somebody else changed the same field meanwhile.
+ */
+const ROWS_MAX = 200;
+async function saveRows(original, form, head, f) {
+  const known = new Map((original?.skus || []).map((s) => [s.id, s]));
+  const nameOf = (s) => Object.values(s.options || {}).join(" ").trim();
+  const names = new Set([...known.values()].map(nameOf));
+  const codes = new Set([...known.values()].map((s) => s.sku_code));
+  if (form.rows.length > ROWS_MAX) f["/rows"] = t("v.rows.max", { n: ROWS_MAX });
+  if (form.rows.some((r) => (r.id === null || r.id === undefined)) && !catalog.canAddChoice(original)) f["/rows"] = t("v.rows.axes");
+  const rows = form.rows.map((r, i) => {
+    const isNew = r.id === null || r.id === undefined;
+    const old = isNew ? null : known.get(r.id);
+    if (!isNew && !old) throw new catalog.StaleProductError();
+    const name = old ? nameOf(old) : String(r.name ?? "").trim();
+    let code = String(r.sku_code ?? "").trim();
+    if (!old && !code && head.slug) {
+      const tail = /^[A-Za-z0-9.]+$/.test(name) ? name : String(i + 1);
+      code = `${head.slug}-${tail}`;
+      for (let n = 2; codes.has(code); n++) code = `${head.slug}-${tail}-${n}`;
+    }
+    codes.add(code);
+    const out = { id: old ? old.id : null, name, sku_code: code, price_amount: parseInteger(r.price), stock_qty: parseInteger(r.stock), is_active: Boolean(r.is_active) };
+    const size = name || String(i + 1);
+    if (old && !code) f[`/rows/${i}/code`] = t("v.sku.code", { size });
+    if (Number.isNaN(out.price_amount)) f[`/rows/${i}/price`] = t("v.sku.price", { size });
+    if (Number.isNaN(out.stock_qty)) f[`/rows/${i}/stock`] = t("v.sku.stock", { size });
+    if (!old) {
+      if (!name || name.length > 40) f[`/rows/${i}/name`] = t("v.rows.name");
+      else if (names.has(name)) f[`/rows/${i}/name`] = t("v.rows.dup");
+      names.add(name);
+    }
+    return out;
+  });
+  if (!original && !rows.length) f["/rows"] = t("v.sku.none");
+  must(f);
+  return catalog.saveProductRows(S(), original, {
+    ...head, description: String(form.description ?? ""), status: form.status === 1 ? 1 : 0,
+    category_ids: Array.isArray(form.category_ids) ? form.category_ids.map(Number) : null,
+  }, rows);
 }
 
 async function deleteProduct(id) {

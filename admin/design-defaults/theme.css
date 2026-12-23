@@ -57,3 +57,17 @@
 .nav-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: auto; border-radius: 100px; background: var(--error); color: #fff; font-size: 12px; line-height: 1; }
 .tabbar .nav-badge { position: absolute; top: 4px; right: 18%; margin: 0; }
 .tabbar .tab { position: relative; }
+
+/* ── Choices of a product: one row each ── */
+.size-rows { display: grid; }
+.size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.size-row > .switch { grid-column: 1 / -1; min-height: 44px; }
+.size-add { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+.size-more { margin-top: 12px; border-top: 1px solid var(--line); }
+.size-more summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.size-codes { display: grid; gap: 12px; padding-bottom: 8px; }
+@media (min-width: 720px) {
+  .size-row { grid-template-columns: 1.2fr 1fr 1fr auto; }
+  .size-row > .switch { grid-column: auto; padding-top: 26px; }
+  .size-codes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

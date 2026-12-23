@@ -228,7 +228,7 @@ ORDERS_PAGE_SIZE MEMBERS_PAGE_SIZE REFUND CANCEL_REASON CANCEL_REASON_MAX REFUND
 ### `ctx.actions` (every one enforces permission + state + validation in the core)
 | Function | Notes |
 | --- | --- |
-| `saveProduct(original, form)` | `form = {title, subtitle, slug, description, status, sizes:{S,M,L:{enabled, sku_code, price, stock, is_active}}, category_ids}` (price/stock are the raw text). Validates, never drops a SKU, re-reads before the PUT, refuses a stale form (`e.name === "StaleProductError"`). Needs `product.create` / `product.edit`. |
+| `saveProduct(original, form)` | `form = {title, subtitle, slug, description, status, sizes:{S,M,L:{enabled, sku_code, price, stock, is_active}}, category_ids}` (price/stock are the raw text). Validates, never drops a SKU, re-reads before the PUT, refuses a stale form (`e.name === "StaleProductError"`). Needs `product.create` / `product.edit`. For choices of any name send `rows` instead of `sizes`: `[{id, name, sku_code, price, stock, is_active}]` with the SKU id of an existing choice or `null` for a new one (its empty `sku_code` is filled in). SKUs without a row stay as they are; only fields the form changed are written, so stock sold meanwhile is kept; the same field changed by somebody else refuses the save. Field errors: `/rows`, `/rows/{i}/name`, `/code`, `/price`, `/stock`. A product whose SKUs combine several options (colour x size) can be edited but not extended. |
 | `deleteProduct(id)` | confirm; `product.delete` |
 | `createNewArrivalsCategory()` | confirm; `category.create` |
 | `uploadProductImage(productId, file, {onStage, onProgress})`, `setImageAlt`, `moveImage`, `deleteImage` (confirm) | `product.edit`; limits and HEIC conversion in the core |

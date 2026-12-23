@@ -134,6 +134,53 @@ export async function saveProduct(shopID, original, form) {
   return api("PUT", `${base(shopID)}/products/${original.id}`, { ...head, skus });
 }
 
+/** The option key new choices of a product get: the one its SKUs already use ("size" for a new product); "" when they combine several (colour x size). */
+function choiceKey(product) {
+  const skus = product?.skus || [];
+  if (!skus.length) return "size";
+  const keys = new Set(skus.map((s) => Object.keys(s.options || {}).join("|")));
+  const [key] = keys;
+  return keys.size === 1 && key && !key.includes("|") ? key : "";
+}
+/** Whether a choice can be added by its name alone. */
+export const canAddChoice = (product) => choiceKey(product) !== "";
+
+/**
+ * Save by rows: {id | null, name, sku_code, price_amount, stock_qty, is_active}. The product is read again first; a field is written only when it
+ * differs from what the screen had read, so stock sold in the meantime is not written back. When the same field was changed by somebody else, or a
+ * SKU appeared or went away, nothing is saved (StaleProductError). No SKU is ever dropped.
+ */
+export async function saveProductRows(shopID, original, head, rows) {
+  const key = choiceKey(original);
+  const make = (r) => ({ ...newSku(r.name, r), options: { [key]: r.name } });
+  const added = rows.filter((r) => r.id === null);
+  if (added.length && !key) throw new Error("refusing to save: a new choice needs one option key");
+  if (!original) {
+    const { category_ids, ...rest } = head;
+    return api("POST", `${base(shopID)}/products`, { ...rest, ...(category_ids ? { category_ids } : {}), skus: added.map(make) });
+  }
+  const fresh = await getProduct(shopID, original.id);
+  const was = new Map((original.skus || []).map((s) => [s.id, s]));
+  if ((fresh.skus || []).length !== was.size || (fresh.skus || []).some((s) => !was.has(s.id))) throw new StaleProductError();
+  const merge = (mine, read, now) => {
+    if (mine === read) return now;
+    if (now !== read && now !== mine) throw new StaleProductError();
+    return mine;
+  };
+  const body = {};
+  for (const k of ["title", "subtitle", "slug", "description"]) body[k] = merge(head[k], original[k] ?? "", fresh[k] ?? "");
+  body.status = merge(head.status, original.status ?? 0, fresh.status ?? 0);
+  if (head.category_ids) body.category_ids = head.category_ids;
+  const edits = new Map(rows.filter((r) => r.id !== null).map((r) => [r.id, r]));
+  body.skus = (fresh.skus || []).map((sku) => {
+    const e = edits.get(sku.id), o = was.get(sku.id), out = { ...sku };
+    if (e) for (const k of ["sku_code", "price_amount", "stock_qty", "is_active"]) out[k] = merge(e[k], o[k], sku[k]);
+    return out;
+  });
+  body.skus.push(...added.map(make));
+  return api("PUT", `${base(shopID)}/products/${original.id}`, body);
+}
+
 function newSku(size, e) {
   return {
     sku_code: e.sku_code,
