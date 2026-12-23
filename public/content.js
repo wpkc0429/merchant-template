@@ -93,6 +93,7 @@ window.SHOP_CONTENT = {
   // listed is shown as it is (a key `material` shows "material"), so add the ones your catalogue uses.
   optionLabels: {
     size: { label: '尺寸', values: { S: 'S · 小', M: 'M · 標準', L: 'L · 加大' } },
+    shoe: '鞋碼',
     color: '顏色',
     volume: '容量',
     material: '材質'
