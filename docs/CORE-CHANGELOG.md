@@ -26,6 +26,12 @@ Design-layer action: none
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
 
+New default look (folded into this unreleased section; human-reviewed core change: `admin/design-defaults/tokens.css` is locked; no version bump, tag or release by this entry): the ground is a quiet warm grey (`--paper` `#f5f3ef`) and the secondary text `--muted` `#605f5c`, in `DESIGN.md`, both sites' tokens and the admin fallback copy. The template's own storefront (design layer, not synced to merchants) has a new home page and one set of pages for phone and desk.
+
+* A merchant keeps its own `DESIGN.md`, storefront and `admin/design/`; only the fallback copy in `admin/design-defaults/` changes there.
+
+Design-layer action: none
+
 Font packs (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): two more subset heading packs, both SIL OFL 1.1, installed but not selected (every DESIGN.md keeps `fonts.heading: "system"` until a human chooses).
 
 - `sans-tc-900`, family alias `Heading Sans Black`: Noto Sans TC (google/fonts commit 3be1884c48c3e45b52ecc725676a08f87776373e, `NotoSansTC[wght].ttf` version 2.004) instanced at wght 900, the same h2 character set as the serif packs; 376,776 bytes per copy (71.9% of the 524,288-byte guard). Renamed because the OFL header reserves the name "Source".
