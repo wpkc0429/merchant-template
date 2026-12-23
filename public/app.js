@@ -2953,6 +2953,12 @@
   }
 
 
+  // What the button at the bottom of a phone would put in the bag: the choices are often further down than the first screen.
+  function buyChoice() {
+    var p = productBySlug(state.pslug), sku = p && currentSku(p), t = sku ? optionsText(sku.options) : '';
+    return t ? '<small>' + esc(t) + (CONFIG.showPrices ? '，' + esc(money(sku.price_amount * state.qty)) : '') + '</small>' : '';
+  }
+
   function currentCanBuy() {
     var p = productBySlug(state.pslug);
     return !!p && Commerce.isSkuSellable(currentSku(p));
@@ -2995,7 +3001,7 @@
               '<button data-act="incQty" aria-label="增加數量">＋</button>' +
             '</div>' +
             '<button class="btn-primary" data-act="addCurrent"' + (currentCanBuy() ? '' : ' disabled') + '>' +
-              (currentCanBuy() ? '加入購物袋' : '已售完') + '</button>' +
+              (currentCanBuy() ? '<span>加入購物袋</span>' + buyChoice() : '已售完') + '</button>' +
           '</div>'
         : '') +
 
