@@ -90,6 +90,7 @@
     // amounts once an order exists, for the confirmation screen.
     // `paymentIssue`: '' | 'no-token' | 'init-failed' — see initiatePayment().
     submit: { status: 'idle', key: '', error: '', order: null, paymentIssue: '' },
+    paying: '',   // '' | 'busy' | 'failed': opening the payment page for an order that already exists
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
     // loadCatalog().
@@ -492,7 +493,6 @@
   // submit/done/error state, and a fresh idempotency key. Contact fields
   // are NOT touched here — see applyHash().
   function resetCheckout() {
-    state.step = 0;
     state.done = false;
     state.errors = {};
     state.submit = { status: 'idle', key: Commerce.checkout.newKey(), error: '', order: null, paymentIssue: '' };
@@ -590,7 +590,8 @@
     }
 
     state.cartOpen = false;
-    if (prevRoute !== state.route || prevSlug !== state.pslug) window.scrollTo(0, 0);
+    if (prevRoute !== state.route) state.paying = '';
+    if (prevRoute !== state.route || prevSlug !== state.pslug) { state.toTop = true; window.scrollTo(0, 0); }
   }
 
   function go(hash) {
@@ -1114,23 +1115,24 @@
     if (key === 'email' && state.acct.signedIn && state.acct.email) opts.readonly = true;   // the account email is used for the order (the core enforces it)
     var err = state.errors[key];
     var disabled = submitLocked();
-    return '<div>' +
-      '<div class="field-label">' + esc(label) + '</div>' +
+    return '<div' + (opts.wide ? ' class="is-wide"' : '') + '>' +
+      '<label class="field-label" for="f-' + key + '">' + esc(label) + '</label>' +
       '<input class="' + cls('field-input', opts.mono && 'field-input--mono', opts.date && 'field-input--date') + '" ' +
         (opts.date ? 'type="date" ' : '') +
+        'id="f-' + key + '" ' + (opts.auto ? 'autocomplete="' + opts.auto + '" ' : '') +
+        (opts.date ? 'min="' + todayStr() + '" ' : '') +
         'data-k="' + key + '" data-act="input:form:' + key + '" ' +
         'value="' + esc(state.form[key]) + '" ' +
         (opts.placeholder ? 'placeholder="' + esc(opts.placeholder) + '" ' : '') +
         (opts.inputmode ? 'inputmode="' + opts.inputmode + '" ' : '') +
-        'aria-label="' + esc(label) + '" ' +
         (opts.readonly ? 'readonly ' : '') +
         (disabled ? 'disabled ' : '') +
-        (err ? 'aria-invalid="true"' : '') + '>' +
-      (err ? '<div class="field-error">' + esc(err) + '</div>' : '') +
+        (err ? 'aria-invalid="true" aria-describedby="e-' + key + '"' : '') + '>' +
+      (err ? '<div class="field-error" id="e-' + key + '">' + esc(err) + '</div>' : '') +
     '</div>';
   }
 
-  function orderSummary() {
+  function orderSummary(foot) {
     var lines = cartLines();
     var sub = subtotal();
     var fee = shipFee();
@@ -1154,110 +1156,68 @@
         '<div class="summary__row"><span>運費</span><span class="mono">' + esc(fee ? money(fee) : '免運') + '</span></div>' +
         (disc ? '<div class="summary__row"><span>會員折扣預估（' + esc(disc.name) + ' ' + esc(disc.percent) + '%）</span><span class="mono">−' + esc(money(disc.amount)) + '</span></div>' : '') +
         '<div class="summary__row summary__row--total"><span>合計' + (disc ? '（預估）' : '') + '</span><span class="mono">' + esc(money(sub - (disc ? disc.amount : 0) + fee)) + '</span></div>' +
-        '<div class="summary__row">送出後將由系統計算實際金額</div>' +
-      '</div>' +
+      '</div>' + (foot || '') +
     '</aside>';
   }
 
+  // The delivery decides what the address field asks for: a street, or the name of the shop where the parcel is picked up.
+  function toStore() { var s = shipObj(); return !!s && /超商|門市|自取/.test(s.name); }
+
+  // The way to the payment page for an order that already exists: after it could not be opened, or later from the order page.
+  function payAgain() {
+    return '<div class="pay-again"><button class="btn-primary" type="button" data-act="payAgain"' + (state.paying === 'busy' ? ' disabled' : '') + '>' + (state.paying === 'busy' ? '正在前往付款頁…' : '前往付款') + '</button>' +
+      (state.paying === 'failed' ? '<p class="field-error" role="alert">目前打不開付款頁，請稍後再試，或與我們聯絡。訂單已經保留。</p>' : '') + '</div>';
+  }
+
+  // One page: who, how it is sent, what it costs. Nothing is asked twice and the total stands on the button.
   function checkoutView() {
-    if (state.submit.status === 'redirecting') {
-      return '<div class="checkout"><div class="confirm">' +
-        '<h1>訂單已送出</h1>' +
-        '<p class="lede" role="status" aria-live="polite">正在前往付款頁…</p>' +
-      '</div></div>';
+    var st = state.submit, o = st.order;
+    function notice(title, text, more) {
+      return '<div class="checkout"><div class="confirm" role="status"><h1>' + title + '</h1><p class="lede">' + esc(text) + '</p>' + (more || '') + '</div></div>';
     }
-
+    if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
     if (state.done) {
-      var o = state.submit.order;
-      var issue = state.submit.paymentIssue;
-      var issueMsg = issue === 'no-token'
-        ? '系統暫時無法建立付款連結。請以你填寫的 email 註冊會員即可查詢訂單，或與我們聯繫完成付款。'
-        : issue === 'init-failed'
-          ? '導向付款時發生問題。請與我們聯繫完成付款，或稍後至「訂單查詢」重新確認狀態。'
-          : '我們會以 email 與你確認到貨時段。';
-      return '<div class="checkout"><div class="confirm">' +
-        '<h1>謝謝你，我們已收到訂單</h1>' +
-        '<p class="lede">訂單編號 ' + esc(o ? o.id : '') + '。' + esc(issueMsg) + '</p>' +
-        '<a class="rule-link" href="#/">回到首頁</a>' +
-      '</div></div>';
+      return st.paymentIssue === 'no-token'
+        ? notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。系統暫時無法建立付款連結。請以你填寫的 email 註冊會員查詢訂單，或與我們聯絡完成付款。', '<a class="rule-link" href="#/">回到首頁</a>')
+        : notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。' + (st.paymentIssue === 'left' ? '如果還沒付款，可以從這裡回到付款頁。' : '這筆訂單還沒付款，剛才沒能打開付款頁。'), payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
     }
+    if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1>結帳</h1><div class="empty-state">購物袋是空的。<br>' + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
 
-    var stepNames = ['收件資訊', '配送方式', '付款'];
-    var locked = submitLocked();
-    var hasCart = !Commerce.cart.isEmpty();
-    var body = '';
-
-    if (state.step === 0) {
-      body = '<div><h2>收件資訊</h2>' +
-        (state.acct.signedIn && state.acct.email
-          ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
-          : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
-        '<div class="fields">' +
-        field('Email', 'email', { placeholder: 'you@example.com', inputmode: 'email' }) +
-        field('收件人', 'name') +
-        field('手機', 'phone', { placeholder: '09xxxxxxxx', inputmode: 'tel' }) +
-        field('配送地址', 'addr') +
-      '</div></div>';
-    } else if (state.step === 1) {
-      var methods = state.catalog.shippingMethods;
-      body = '<div><h2>配送方式</h2>' +
-        (state.catalog.status !== 'ready'
-          ? catalogStatusBlock()
-          : (methods.length
-            ? '<div class="ships">' +
-                methods.map(function (s) {
-                  return '<a class="' + cls('ship', state.ship === s.id && 'is-on') + '" href="#" ' +
-                    'data-act="setShip" data-a="' + s.id + '">' +
-                    '<div><div class="ship__label">' + esc(s.name) + '</div>' +
-                    '<div class="ship__note">' + esc(s.carrier) + '</div></div>' +
-                    '<div class="ship__fee">' + esc(s.flat_rate ? money(s.flat_rate) : '免運') + '</div>' +
-                  '</a>';
-                }).join('') +
-              '</div>'
-            : '<p class="lede">目前沒有設定配送方式，將以免運處理。</p>')) +
-        '<div style="margin-top:26px">' + field('希望到貨日', 'date', { date: true }) + '</div>' +
-      '</div>';
-    } else {
-      body = '<div><h2>確認送出</h2>' +
-        '<p class="lede">送出後會建立訂單並導向付款頁完成付款；完成付款後我們會以 email 與您確認到貨時段。</p>' +
-      '</div>';
-    }
-
-    // role=status / aria-live announces both "still working" and the
-    // failure reason — the full-rerender architecture has no other way to
-    // let a screen reader notice the change (see design.md Risks).
-    var statusMsg = state.submit.status === 'pending' ? '送出中，請稍候…' : state.submit.error;
-    var statusHtml = statusMsg
-      ? '<div class="submit-status' + (state.submit.status === 'pending' ? ' is-pending' : ' is-error') + '" role="status" aria-live="polite">' +
-          esc(statusMsg) +
-        '</div>'
-      : '';
-
-    var showSubmitBtn = state.step !== 2 || hasCart;
-    var submitLabel = state.step !== 2
-      ? '下一步'
-      : (state.submit.status === 'pending' ? '送出中…' : (state.submit.status === 'error' ? '重新送出' : '送出訂單'));
-
+    var locked = submitLocked(), methods = state.catalog.shippingMethods, sub = subtotal(), disc = discountEstimate(sub);
+    var total = sub - (disc ? disc.amount : 0) + shipFee();
     return '<div class="checkout">' +
-      '<div class="steps">' +
-        stepNames.map(function (l, i) {
-          return '<div class="' + cls('step', i === state.step && 'is-on') + '">' +
-            '<span class="step__n">' + (i + 1) + '</span>' + esc(l) + '</div>';
-        }).join('') +
-      '</div>' +
+      '<h1>結帳</h1>' +
       '<div class="checkout__cols">' +
-        '<div>' + body + statusHtml +
-          (hasCart ? '<p class="checkout__sum">合計 <b>' + esc(money(subtotal() + shipFee())) + '</b>，' + (shipFee() ? '含運費 ' + esc(money(shipFee())) : '免運') + '</p>' : '') +
-          '<div class="checkout__nav">' +
-            (showSubmitBtn
-              ? '<button class="btn-primary" data-act="nextStep"' + (locked ? ' disabled' : '') + '>' + esc(submitLabel) + '</button>'
-              : '<span class="lede">購物袋是空的</span>') +
-            '<a class="' + cls('checkout__back', locked && 'is-disabled') + '" href="#" data-act="prevStep"' +
-              (locked ? ' aria-disabled="true"' : '') + '>' +
-              (state.step === 0 ? '回到購物' : '上一步') + '</a>' +
-          '</div>' +
-        '</div>' +
-        orderSummary() +
+        '<form id="checkout-form" class="checkout__form" data-submit="placeOrder" novalidate>' +
+          '<fieldset><legend>收件資料</legend>' +
+            (state.acct.signedIn && state.acct.email
+              ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
+              : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
+            '<div class="fields fields--2">' +
+              field('收件人', 'name', { auto: 'name' }) +
+              field('手機', 'phone', { placeholder: '0912345678', inputmode: 'tel', auto: 'tel' }) +
+              field('Email', 'email', { placeholder: 'you@example.com', inputmode: 'email', auto: 'email', wide: true }) +
+            '</div></fieldset>' +
+          '<fieldset><legend>配送方式</legend>' +
+            (state.catalog.status !== 'ready'
+              ? catalogStatusBlock()
+              : (methods.length
+                ? '<div class="ships">' + methods.map(function (s) {
+                    return '<button type="button" class="' + cls('ship', state.ship === s.id && 'is-on') + '" data-act="setShip" data-a="' + s.id + '" aria-pressed="' + (state.ship === s.id) + '"' + (locked ? ' disabled' : '') + '>' +
+                      '<span><span class="ship__label">' + esc(s.name) + '</span>' + (s.carrier ? '<span class="ship__note">' + esc(s.carrier) + '</span>' : '') + '</span>' +
+                      '<span class="ship__fee">' + esc(s.flat_rate ? money(s.flat_rate) : '免運') + '</span></button>';
+                  }).join('') + '</div>' + (state.errors.ship ? '<div class="field-error" role="alert">' + esc(state.errors.ship) + '</div>' : '')
+                : '<p class="lede">目前沒有設定配送方式，將以免運處理。</p>')) +
+            '<div class="fields">' +
+              field(toStore() ? '取貨門市' : '配送地址', 'addr', { auto: toStore() ? 'off' : 'street-address', placeholder: toStore() ? '門市名稱' : '' }) +
+              field('希望到貨日（可以不填）', 'date', { date: true }) +
+            '</div></fieldset>' +
+        '</form>' +
+        orderSummary('<div class="summary__go">' +
+          (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
+          '<button class="btn-primary" type="submit" form="checkout-form"' + (locked ? ' disabled' : '') + '>' +
+            (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出，' : '送出訂單，') + esc(money(total))) + '</button>' +
+          '<p>下一步會前往付款頁。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p></div>') +
       '</div>' +
     '</div>';
   }
@@ -1336,7 +1296,6 @@
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '' +
       '<h1>訂單 #' + esc(o.id) + '</h1>' +
       '<div class="account-card">' +
         '<div class="account-rows">' +
@@ -1345,6 +1304,7 @@
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
         orderItemsHtml(o) +
+        (o.payment_status === 0 && o.status !== 1 ? payAgain() : '') +
         '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
@@ -3138,7 +3098,8 @@
       }
     }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
-    if (newScroller && scrollTop) newScroller.scrollTop = scrollTop;
+    if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top
+    state.toTop = false;
     markTop();
     if (state.bk && state.bk.focus) {
       var bf = app.querySelector(state.bk.focus);
@@ -3191,6 +3152,12 @@
     return d.getFullYear() + '-' + mm + '-' + dd;
   }
 
+  // After a refused form the first wrong field gets the focus, so nobody has to look for it.
+  function focusError() {
+    var el = app.querySelector('[aria-invalid="true"]') || app.querySelector('.checkout__form .field-error');
+    if (el) { if (el.focus) el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
+  }
+
   function submitOrder() {
     if (Commerce.cart.isEmpty()) {
       flash('購物袋是空的');
@@ -3229,6 +3196,7 @@
         state.submit.paymentIssue = 'no-token';
         state.submit.status = 'idle';
         state.done = true;
+        state.toTop = true;
         render();
         window.scrollTo(0, 0);
         return;
@@ -3258,6 +3226,7 @@
       state.submit.paymentIssue = 'init-failed';
       state.submit.status = 'idle';
       state.done = true;
+      state.toTop = true;
       render();
       window.scrollTo(0, 0);
     });
@@ -3284,7 +3253,6 @@
         go('#/shop');
         return;
       }
-      state.step = 2;
       state.submit.status = 'error';
       state.submit.error = (rc.soldOut || rc.removed)
         ? '部分商品已售完或下架，已從購物袋移除，請確認後重新送出'
@@ -3305,7 +3273,6 @@
         var f = POINTER_FIELD[d.pointer];
         if (f) {
           state.errors[f] = FIELD_MESSAGES[f] || d.message || '請確認這個欄位';
-          state.step = (f === 'date') ? 1 : 0;
           handledField = true;
         } else if (d.pointer === '/shipping_method_id') {
           sendToShip = true;
@@ -3315,9 +3282,10 @@
       });
 
       if (sendToShop) { recoverFromCartRejection(); return; }
-      if (sendToShip) { state.step = 1; flash('請重新選擇配送方式'); }
+      if (sendToShip) { state.ship = null; state.errors.ship = '請重新選擇配送方式'; }
       if (!handledField && !sendToShip) state.submit.error = r.message || '請確認輸入內容';
       render();
+      if (handledField || sendToShip) focusError();
       return;
     }
 
@@ -3410,7 +3378,7 @@
       render();
     },
     setPImg: function (i) { state.pImg = parseInt(i, 10) || 0; render(); },
-    setShip: function (id) { state.ship = parseInt(id, 10); render(); },
+    setShip: function (id) { if (submitLocked()) return; state.ship = parseInt(id, 10); delete state.errors.ship; delete state.errors.addr; render(); },
 
     incQty: function () { state.qty += 1; render(); },
     decQty: function () { state.qty = Math.max(1, state.qty - 1); render(); },
@@ -3447,41 +3415,32 @@
       go('#/checkout');
     },
 
-    prevStep: function () {
-      if (submitLocked()) return;
-      if (state.step === 0) { go('#/shop'); return; }
-      state.step -= 1;
-      state.errors = {};
-      render();
-    },
-
-    nextStep: function () {
+    placeOrder: function () {
       if (submitLocked()) return;
       var f = state.form, er = {};
-
-      if (state.step === 0) {
-        if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email)) er.email = FIELD_MESSAGES.email;
-        if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
-        if (!/^09\d{8}$/.test(f.phone.replace(/[\s-]/g, ''))) er.phone = FIELD_MESSAGES.phone;
-        if (f.addr.trim().length < 6) er.addr = FIELD_MESSAGES.addr;
-      }
-
-      if (state.step === 1) {
-        if (state.catalog.status === 'ready' && state.catalog.shippingMethods.length && state.ship == null) {
-          flash('請選擇配送方式');
-          return;
-        }
-        if (!f.date) er.date = FIELD_MESSAGES.date;
-        else if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) er.date = '日期格式不正確';
-        else if (f.date < todayStr()) er.date = '到貨日不能是過去的日期';
-      }
-
+      if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
+      if (!/^09\d{8}$/.test(f.phone.replace(/[\s-]/g, ''))) er.phone = FIELD_MESSAGES.phone;
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email)) er.email = FIELD_MESSAGES.email;
+      if (state.catalog.status === 'ready' && state.catalog.shippingMethods.length && state.ship == null) er.ship = '請選擇配送方式';
+      if (f.addr.trim().length < (toStore() ? 2 : 6)) er.addr = toStore() ? '請填寫取貨門市名稱' : FIELD_MESSAGES.addr;
+      if (f.date && !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) er.date = '日期格式不正確';
+      else if (f.date && f.date < todayStr()) er.date = '到貨日不能是過去的日期';
       state.errors = er;
-      if (Object.keys(er).length) { render(); return; }
-
-      if (state.step < 2) { state.step += 1; render(); return; }
-
+      state.submit.error = '';
+      if (Object.keys(er).length) { render(); focusError(); return; }
       submitOrder();
+    },
+
+    payAgain: function () {
+      if (state.paying === 'busy') return;
+      var token = Commerce.checkout.getOrderToken();
+      if (!token) { state.paying = 'failed'; render(); return; }
+      state.paying = 'busy';
+      render();
+      Commerce.checkout.startPayment(token).then(function (r) {
+        if (r.kind === 'failed') { state.paying = 'failed'; render(); return; }
+        Commerce.checkout.redirectToPayment(r);   // leaves the page
+      });
     },
 
     /* ---- customer account (v0.6.0) ---- */
@@ -3752,6 +3711,14 @@
   });
 
   window.addEventListener('hashchange', function () { applyHash(); render(); });
+  // Back from the payment page: the browser may show the page exactly as it was left, still saying "going to the payment page".
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    state.paying = '';
+    if (state.submit.status === 'redirecting') { state.submit.status = 'idle'; state.submit.paymentIssue = 'left'; state.done = true; }
+    if (state.route === 'order-status') loadOrderStatus();
+    render();
+  });
 
   window.addEventListener('resize', function () {
     // The layout follows the viewport, and nothing else can pin it.

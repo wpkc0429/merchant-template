@@ -279,9 +279,7 @@ try {
   await page.reload(); await page.waitForSelector('[data-k="email"]'); await settle(page, 800);
   check('after a reload (a restored session) the email is still the locked account email', (await page.inputValue('[data-k="email"]')) === 'ann@example.test' && (await page.getAttribute('[data-k="email"]', 'readonly')) !== null && (await text(page, '.summary')).includes('會員折扣預估'));
   await page.fill('[data-k="name"]', '王小明'); await page.fill('[data-k="phone"]', '0912345678'); await page.fill('[data-k="addr"]', '台北市信義區某路1號');
-  await page.click('[data-act="nextStep"]'); await settle(page, 200);
-  await page.fill('[data-k="date"]', '2099-01-01'); await page.click('[data-act="nextStep"]'); await settle(page, 200);
-  await page.click('[data-act="nextStep"]'); await settle(page, 800);
+  await page.fill('[data-k="date"]', '2099-01-01'); await page.click('.summary__go .btn-primary'); await settle(page, 800);
   const ck = (await stateOf()).checkouts;
   check('the guest-checkout body carries the account email', ck.length === 1 && ck[0].email === 'ann@example.test', JSON.stringify(ck));
   await ctx.close();
@@ -290,7 +288,7 @@ try {
   ({ ctx, page } = await open());
   await page.evaluate(() => 0);
   await page.goto(SITE + '/#/'); await page.evaluate(([k, l]) => localStorage.setItem(k, JSON.stringify([l])), [cartKey, CART_LINE]);
-  await page.goto(SITE + '/#/checkout'); await page.waitForSelector('[data-k="email"]'); await settle(page, 300);
+  await page.goto(SITE + '/#/checkout'); await page.reload(); await page.waitForSelector('[data-k="email"]'); await settle(page, 300);
   check('the email field is editable and the hint is there', (await page.getAttribute('[data-k="email"]', 'readonly')) === null && (await text(page, '.auth-hint')).includes('已有帳號'));
   await page.click('.auth-hint a'); await settle(page, 300);
   await page.fill('[data-k="auth_email"]', 'ann@example.test'); await page.fill('[data-k="auth_password"]', PW); await page.press('[data-k="auth_password"]', 'Enter');
