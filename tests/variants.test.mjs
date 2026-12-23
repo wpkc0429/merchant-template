@@ -25,6 +25,11 @@ test('size-only product (the v0.5.1 case): axis order S, M, L whatever the SKU o
 
 test('size-only product: values other than S/M/L follow them, in first-appearance order', () => {
   const p = prod(sku({ size: 'XL' }), sku({ size: 'Free' }), sku({ size: 'S' }));
+  const all = prod(...['M', 'XL', '2XL', 'L', 'XS', 'S', 'XXS'].map((size) => sku({ size })));
+  assert.deepEqual(plain(V.axes(all)[0].values.map((v) => v.value)), ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL'], 'letter sizes from small to large');
+  assert.equal(V.defaultSelection(all).size, 'M');
+  const shoes = prod(...['24', '24.5', '23'].map((size) => sku({ size })));
+  assert.deepEqual(plain(V.axes(shoes)[0].values.map((v) => v.value)), ['24', '24.5', '23'], 'number sizes keep the order of the merchant');
   assert.deepEqual(plain(V.axes(p)[0].values.map((v) => v.value)), ['S', 'XL', 'Free']);
 });
 

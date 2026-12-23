@@ -6,8 +6,8 @@
    the design layer owns every label (content.js `optionLabels`) and every screen. Values are
    plain strings; objects, arrays, null and empty strings are ignored, numbers and booleans are
    converted. Axis order: `size` first, then the other keys in the order they first appear among
-   the product's SKUs (by id). Value order inside an axis: for `size` S, M, L first, otherwise
-   first appearance (never alphabetical: the merchant controls the display order through the
+   the product's SKUs (by id). Value order inside an axis: for `size` the letter sizes from
+   small to large (XS, S, M, L, XL, ...), then any other size; otherwise first appearance (never alphabetical: the merchant controls the display order through the
    order in which SKUs are created).
 
    ShopCommerce.variants.{axes, resolve, defaultSelection, label, priceRange}
@@ -16,7 +16,7 @@
 (function (root) {
   'use strict';
   var C = root.ShopCommerce;
-  var SIZE_ORDER = ['S', 'M', 'L'];
+  var SIZE_ORDER = ['3XS', 'XXXS', '2XS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL'];
 
   function isPrimitive(v) { return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'; }
 

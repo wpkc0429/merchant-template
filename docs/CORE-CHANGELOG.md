@@ -26,6 +26,8 @@ Design-layer action: none
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
 
+Size order (folded into this unreleased section; human-reviewed core change, owner's yes of 2026-12-23; no version bump, tag or release by this entry): `ShopCommerce.variants` sorts the values of the `size` axis from small to large for all letter sizes (3XS to 5XL). Before, only S, M and L were known, so XS and XL came after L. Sizes that are not letters (numbers, "Free") still follow in the order the merchant created them; the default is still M. No API, storage or name changes.
+
 Choices of any name (folded into this unreleased section; human-reviewed core change; no version bump, tag or release by this entry): `ctx.actions.saveProduct` accepts `rows` next to `sizes`, so shoe sizes, one size or any other single choice can be created and edited, not only S / M / L. With `rows` only the fields the form changed are written: stock sold while the form was open is no longer written back, and an unrelated change by somebody else no longer refuses the save. The default product screen uses it.
 
 * `sizes` keeps working unchanged. The copy keys `product.sizes.tag.*`, `.offer` and `.extras` were removed with the old block and are not used by the default screen.
