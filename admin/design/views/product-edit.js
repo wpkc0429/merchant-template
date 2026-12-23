@@ -8,7 +8,6 @@ import { imagesSection } from "../parts/images-section.js";
 export default async function productEdit(root, ctx) {
   const { h, clear, button, busy, field, input, textarea, toggle, card, pageHeader, toast, showDialog, applyFieldErrors, clearFieldErrors, showFormError, setFieldError, badge } = ctx.ui;
   const { t, can, data, logic, format, actions, errorMessage } = ctx;
-  const SIZES = ctx.enums.SIZES;
   const NEW_ARRIVALS_SLUG = ctx.enums.NEW_ARRIVALS_SLUG;
 
   const isNew = ctx.route.id === "productNew";
@@ -40,7 +39,7 @@ export default async function productEdit(root, ctx) {
     let slugTouched = Boolean(product);
     slug.addEventListener("input", () => { slugTouched = true; });
     subtitle.addEventListener("input", () => {
-      if (!slugTouched && isNew) { slug.value = format.slugify(subtitle.value); syncCodes(); }
+      if (!slugTouched && isNew) { slug.value = format.slugify(subtitle.value); }
     });
 
     const basics = card(h("div", { class: "card__head" }, h("h2", {}, t("product.basics"))),
@@ -50,44 +49,45 @@ export default async function productEdit(root, ctx) {
       field(t("product.description"), desc, { pointer: "/description" }),
       active.el);
 
-    // ── Sizes ──────────────────────────────────────────────────────────
-    const rows = {};
-    const sizeCard = card(h("div", { class: "card__head" }, h("h2", {}, t("product.sizes.title"))),
-      h("p", { class: "field__hint" }, t("product.sizes.hint")));
-    for (const size of SIZES) {
-      const sku = product ? logic.skuForSize(product, size) : null;
-      const exists = Boolean(sku);
-      const on = toggle(t("product.sizes.offer"), exists || (isNew && size === "M"), { onChange: (v) => { body.hidden = !v; if (v && !rows[size].code.value) rows[size].autoCode(); } });
-      on.input.disabled = dis || exists;
-      on.input.dataset.testid = `size-${size}-enabled`;
-      const code = input({ value: sku?.sku_code ?? "", disabled: dis, "data-testid": `size-${size}-code`, autocomplete: "off", autocapitalize: "characters" });
-      const price = input({ value: sku ? String(sku.price_amount) : "", inputmode: "numeric", pattern: "[0-9]*", disabled: dis, "data-testid": `size-${size}-price` });
-      const stock = input({ value: sku ? String(sku.stock_qty) : "0", inputmode: "numeric", pattern: "[0-9]*", disabled: dis, "data-testid": `size-${size}-stock` });
+    // ── Choices: any name, one row each ────────────────────────────────
+    const skus = product?.skus || [];
+    const nameOf = (k) => Object.values(k.options || {}).join(" ") || t("product.sizes.single");
+    const oneAxis = skus.every((k) => Object.keys(k.options || {}).length === 1);
+    const rows = [];
+    const list = h("div", { class: "size-rows" });
+    const codes = h("div", { class: "size-codes" });
+    function addRow(sku, name = "") {
+      const i = rows.length, first = rows[0];
+      const what = input({ value: sku ? nameOf(sku) : name, maxlength: "40", disabled: dis || Boolean(sku), "data-testid": `size-${i}-name`, autocomplete: "off" });
+      const price = input({ value: sku ? String(sku.price_amount) : first ? first.price.value : "", inputmode: "numeric", disabled: dis, "data-testid": `size-${i}-price`, autocomplete: "off" });
+      const stock = input({ value: sku ? String(sku.stock_qty) : "0", inputmode: "numeric", disabled: dis, "data-testid": `size-${i}-stock`, autocomplete: "off" });
       const sell = toggle(t("product.sizes.sell"), sku ? sku.is_active : true);
       sell.input.disabled = dis;
-      sell.input.dataset.testid = `size-${size}-active`;
-      const preview = h("span", { class: "field__hint" });
-      const upd = () => { const n = format.parseInteger(price.value); preview.textContent = Number.isNaN(n) ? "" : format.money(n); };
-      price.addEventListener("input", upd); upd();
-      let codeTouched = exists;
-      code.addEventListener("input", () => { codeTouched = true; });
-      const body = h("div", { class: "size__body", hidden: !(exists || (isNew && size === "M")) },
-        h("div", { class: "grid-2" },
-          field(t("product.sizes.code"), code, { pointer: `/skus/${size}` }),
-          field(t("product.sizes.price"), price, { hint: "", pointer: `/skus/${size}/price` })),
-        preview,
-        h("div", { class: "grid-2" }, field(t("product.sizes.stock"), stock, { pointer: `/skus/${size}/stock` }), h("div", { class: "field" }, sell.el)));
-      rows[size] = { on, code, price, stock, sell, body, preview, sku, autoCode: () => { if (!codeTouched) code.value = slug.value ? `${slug.value}-${size}` : ""; } };
-      sizeCard.append(h("div", { class: "size", "data-size": size },
-        h("div", { class: "size__head" }, h("span", { class: "size__tag" }, t(`product.sizes.tag.${size}`)), on.el), body));
+      sell.input.dataset.testid = `size-${i}-active`;
+      const code = input({ value: sku?.sku_code ?? "", disabled: dis, placeholder: sku ? "" : t("product.sizes.codeAuto"), "data-testid": `size-${i}-code`, autocomplete: "off", autocapitalize: "characters" });
+      const cells = [field(t("product.sizes.name"), what, { pointer: `/rows/${i}/name` }), field(t("product.sizes.price"), price, { pointer: `/rows/${i}/price` }), field(t("product.sizes.stock"), stock, { pointer: `/rows/${i}/stock` })];
+      const codeField = field(what.value || t("product.sizes.name"), code, { pointer: `/rows/${i}/code` });
+      [what, price, stock].forEach((el, n) => el.addEventListener("input", () => setFieldError(cells[n], "")));
+      code.addEventListener("input", () => setFieldError(codeField, ""));
+      what.addEventListener("input", () => { const l = codeField.querySelector("label"); if (l) l.textContent = what.value || t("product.sizes.name"); });
+      rows.push({ sku, what, price, stock, sell, code });
+      list.append(h("div", { class: "size-row", "data-testid": "size-row" }, cells, sell.el));
+      codes.append(codeField);
+      return what;
     }
-    const syncCodes = () => SIZES.forEach((s) => rows[s].autoCode());
-    slug.addEventListener("input", syncCodes);
-    if (isNew) syncCodes();
-    const extras = (product?.skus || []).filter((s) => !SIZES.includes(s.options?.size));
-    if (extras.length) {
-      sizeCard.append(h("p", { class: "notice" }, t("product.sizes.extras", { n: extras.length, codes: extras.map((s) => s.sku_code).join("、") })));
-    }
+    skus.forEach((k) => addRow(k));
+    const quick = (label, names) => button(label, { small: true, onClick: () => {
+      const have = new Set(rows.map((r) => r.what.value.trim()));
+      names.forEach((n) => { if (!have.has(n)) addRow(null, n); });
+      if (rows.length) rows[0].price.focus();
+    } });
+    const codesBox = h("details", { class: "size-more" }, h("summary", {}, t("product.sizes.codes")), codes);
+    const sizeCard = card(h("div", { class: "card__head" }, h("h2", {}, t("product.sizes.title"))),
+      h("p", { class: "field__hint" }, t("product.sizes.hint")), list,
+      !editable ? "" : !oneAxis ? h("p", { class: "notice" }, t("product.sizes.axes"))
+        : h("div", { class: "size-add" }, button(t("product.sizes.add"), { small: true, "data-testid": "size-add", onClick: () => addRow(null).focus() }),
+          skus.length ? "" : [quick(t("product.sizes.quick.sml"), ["S", "M", "L"]), quick(t("product.sizes.quick.shoe"), ["23", "24", "25", "26", "27"]), quick(t("product.sizes.quick.one"), [t("product.sizes.one")])]),
+      codesBox);
 
     // ── Categories ─────────────────────────────────────────────────────
     let newArrivals = cats ? cats.find((c) => c.slug === NEW_ARRIVALS_SLUG) || null : null;
@@ -134,12 +134,9 @@ export default async function productEdit(root, ctx) {
     function collect() {
       const form = {
         title: title.value, subtitle: subtitle.value, slug: slug.value, description: desc.value, status: active.input.checked ? 1 : 0,
-        sizes: {}, category_ids: null,
+        category_ids: null,
+        rows: rows.map((r) => ({ id: r.sku ? r.sku.id : null, name: r.what.value, sku_code: r.code.value, price: r.price.value, stock: r.stock.value, is_active: r.sell.input.checked })),
       };
-      for (const size of SIZES) {
-        const r = rows[size];
-        form.sizes[size] = { enabled: r.on.input.checked, sku_code: r.code.value, price: r.price.value, stock: r.stock.value, is_active: r.sell.input.checked };
-      }
       if (cats) {
         const ids = catBoxes.filter((c) => c.box.checked).map((c) => c.id);
         if (naToggle.input.checked && newArrivals) ids.push(newArrivals.id);
@@ -157,6 +154,7 @@ export default async function productEdit(root, ctx) {
           else { toast(t("product.toast.saved")); if (ctx.alive()) render(saved, cats); }
         } catch (e) {
           if (e.fields) {
+            if (Object.keys(e.fields).some((k) => /^\/rows\/\d+\/code$/.test(k))) codesBox.open = true;
             for (const m of applyFieldErrors(formEl, e.fields)) toast(m, "error");
             formEl.querySelector(".has-error input, .has-error textarea")?.focus();
           } else if (e.name === "StaleProductError") {
