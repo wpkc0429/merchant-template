@@ -93,6 +93,7 @@
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
     // loadCatalog().
+    hero: { i: 0, stop: false },   // the opening of the home page: which product, stopped by the visitor
     catalog: { status: 'idle', products: [], shippingMethods: [], categories: [], featuredSlugs: [], error: '' },
     // Populated by loadOrderStatus() for the #/order-status route.
     orderStatus: { status: 'idle', order: null, error: '' },
@@ -820,6 +821,8 @@
     home: '<path d="M4 11.200 12 4.500l8 6.700V19.500h-5.500v-5h-5v5H4z"/>',
     grid: '<rect x="4.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="4.500" y="13.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="13.500" width="6" height="6" rx="1.500"/>',
     user: '<circle cx="12" cy="8.500" r="3.700"/><path d="M4.800 19.500c.9-3.600 3.700-5.400 7.200-5.400s6.300 1.800 7.200 5.400"/>',
+    pause: '<path d="M9 7v10M15 7v10"/>',
+    play: '<path d="M9 6.500v11l8-5.500z"/>',
     clock: '<circle cx="12" cy="12" r="7.500"/><path d="M12 7.800V12l3 2"/>'
   };
   function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
@@ -897,14 +900,68 @@
     });
   }
 
-  // The product in the opening photograph is not repeated below it.
+  // The opening shows up to four products with a photograph; they are not repeated below while there are enough others.
   function homePicks() {
-    var all = state.catalog.status === 'ready' ? state.catalog.products : [];
-    var picked = state.catalog.status === 'ready' ? state.catalog.featuredSlugs.map(productBySlug).filter(Boolean) : [];
-    var hero = find(picked.concat(all), function (p) { return largeOf(p); });
-    var rest = function (p) { return p !== hero; };
-    var first = (picked.length ? picked : all).filter(rest).slice(0, 4);
-    return { hero: hero, first: first, more: all.filter(function (p) { return rest(p) && first.indexOf(p) < 0; }).slice(0, 4) };
+    var ready = state.catalog.status === 'ready', all = ready ? state.catalog.products : [];
+    var picked = ready ? state.catalog.featuredSlugs.map(productBySlug).filter(Boolean) : [];
+    var line = picked.concat(all.filter(function (p) { return picked.indexOf(p) < 0; }));
+    var slides = line.filter(largeOf).slice(0, 4);
+    var shown = all.length - slides.length >= 4 ? slides : slides.slice(0, 1);
+    var rest = function (p) { return shown.indexOf(p) < 0; };
+    var first = picked.filter(rest).slice(0, 4);
+    if (first.length < 2) first = line.filter(rest).slice(0, 4);
+    return { slides: slides, first: first, more: all.filter(function (p) { return rest(p) && first.indexOf(p) < 0; }).slice(0, 4) };
+  }
+
+  /* The opening. Every slide is in the page; changing one only moves classes, so nothing is redrawn and the cross-fade is not cut. It goes
+     on by itself every 7 seconds until the visitor touches it, presses pause, or asks the system for less motion. */
+  var still = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  function heroShow(i) {
+    state.hero.i = i;
+    app.querySelectorAll('[data-slide]').forEach(function (el) {
+      var on = Number(el.getAttribute('data-slide')) === i;
+      el.classList.toggle('is-on', on);
+      if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(on));
+      if (el.tagName === 'A') { if (on) { el.removeAttribute('tabindex'); el.removeAttribute('aria-hidden'); } else { el.setAttribute('tabindex', '-1'); el.setAttribute('aria-hidden', 'true'); } }
+    });
+  }
+  setInterval(function () {
+    var n = app.querySelectorAll('.hm-hero__pick').length;
+    if (n < 2 || state.hero.stop || still.matches || document.hidden || state.cartOpen || app.querySelector('.hm-hero:hover, .hm-hero:focus-within')) return;
+    heroShow((state.hero.i + 1) % n);
+  }, 7000);
+
+  function heroStopLook() {
+    var b = app.querySelector('.hm-hero__pause'), h = app.querySelector('.hm-hero');
+    if (h) h.classList.toggle('is-stopped', state.hero.stop);
+    if (b) { b.setAttribute('aria-pressed', String(state.hero.stop)); b.innerHTML = icon(state.hero.stop ? 'play' : 'pause'); }
+  }
+
+  function heroBlock(slides, wait) {
+    var at = state.hero.i < slides.length ? state.hero.i : 0;
+    var on = function (i, base) { return cls(base, i === at && 'is-on'); };
+    return '<section class="' + cls('hm-hero', !slides.length && !wait && 'hm-hero--plain', wait && 'is-waiting', state.hero.stop && 'is-stopped') + '">' +
+      (slides.length ? '<div class="hm-hero__stage" aria-hidden="true">' +
+        slides.map(function (p, i) { return '<span class="' + on(i, 'hm-hero__air') + '" data-slide="' + i + '" style="' + imgCss(thumbOf(p) || largeOf(p)) + '"></span>'; }).join('') +
+        slides.map(function (p, i) { return '<span class="' + on(i, 'hm-hero__pic') + '" data-slide="' + i + '" style="' + imgCss(largeOf(p)) + '"></span>'; }).join('') +
+        '<span class="hm-hero__veil"></span></div>' : '') +
+      '<div class="hm-hero__in">' +
+        '<div class="hm-hero__text">' +
+          (CONTENT.hero.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.hero.eyebrow) + '</p>' : '') +
+          '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
+          (CONTENT.hero.lede ? '<p class="hm-hero__lede">' + esc(CONTENT.hero.lede) + '</p>' : '') +
+          '<a class="hm-btn" href="#/shop">看所有商品</a>' +
+        '</div>' +
+        (slides.length ? '<div class="hm-hero__show">' +
+          '<div class="hm-hero__names">' + slides.map(function (p, i) {
+            return '<a class="' + on(i, 'hm-hero__what') + '" data-slide="' + i + '" href="' + productHref(p) + '"' + (i === at ? '' : ' tabindex="-1" aria-hidden="true"') + '><b>' + esc(p.title) + '</b><span>' + esc(priceOf(p)) + '</span><i aria-hidden="true">→</i></a>';
+          }).join('') + '</div>' +
+          (slides.length > 1 ? '<div class="hm-hero__picks">' + slides.map(function (p, i) {
+            return '<button class="' + on(i, 'hm-hero__pick') + '" data-act="heroPick" data-a="' + i + '" data-slide="' + i + '" aria-pressed="' + (i === at) + '" aria-label="看 ' + esc(p.title) + '"><i></i></button>';
+          }).join('') + '<button class="hm-hero__pause" data-act="heroPause" aria-pressed="' + state.hero.stop + '" aria-label="停止自動換圖">' + icon(state.hero.stop ? 'play' : 'pause') + '</button></div>' : '') +
+        '</div>' : '') +
+      '</div>' +
+    '</section>';
   }
 
   function homeCard(p) {
@@ -925,25 +982,14 @@
   }
 
   function homeView() {
-    var ready = state.catalog.status === 'ready', wait = state.catalog.status === 'loading' || state.catalog.status === 'idle', picks = homePicks(), hero = picks.hero, cats = homeCats();
+    var ready = state.catalog.status === 'ready', wait = state.catalog.status === 'loading' || state.catalog.status === 'idle', picks = homePicks(), cats = homeCats();
     var all = '<a class="hm-more" href="#/shop">' + (ready ? '看全部 ' + state.catalog.products.length + ' 件' : '看全部') + '</a>';
     var second = find(state.catalog.status === 'ready' ? state.catalog.products : [], function (p) { return productImages(p).length > 1; });
     var story = CONTENT.storyImage === 'assets/story.png' && second ? imgUrl(productImages(second)[1], 'large') : CONTENT.storyImage;
     if (!second && story === 'assets/story.png') story = '';   // the grey drawing of the template is not shown to customers
 
     return '<div class="hm">' +
-      '<section class="' + cls('hm-hero', !hero && !wait && 'hm-hero--plain') + '">' +
-        '<div class="hm-hero__text">' +
-          (CONTENT.hero.eyebrow ? '<p class="hm-hero__small">' + esc(CONTENT.hero.eyebrow) + '</p>' : '') +
-          '<h1>' + lines(CONTENT.hero.title) + '</h1>' +
-          (CONTENT.hero.lede ? '<p class="hm-hero__lede">' + esc(CONTENT.hero.lede) + '</p>' : '') +
-          '<a class="hm-btn" href="#/shop">看所有商品</a>' +
-        '</div>' +
-        (hero || wait
-          ? '<a class="hm-hero__pic" href="' + productHref(hero) + '" style="' + imgCss(largeOf(hero)) + '" aria-label="' + esc(hero ? hero.title : '商品列表') + '">' +
-              (hero ? '<span class="hm-hero__what"><b>' + esc(hero.title) + '</b><span>' + esc(priceOf(hero)) + '</span></span>' : '') + '</a>'
-          : '') +
-      '</section>' +
+      heroBlock(picks.slides, wait) +
 
       (cats.length > 1
         ? '<nav class="' + cls('hm-sec hm-cats', !cats.some(function (c) { return c.img; }) && 'hm-cats--names') + '" aria-label="商品分類"><ul>' + cats.map(function (c) {
@@ -3226,6 +3272,7 @@
     }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop) newScroller.scrollTop = scrollTop;
+    markTop();
     if (state.bk && state.bk.focus) {
       var bf = app.querySelector(state.bk.focus);
       state.bk.focus = '';
@@ -3511,6 +3558,9 @@
       render();
     },
 
+    heroPick: function (i) { state.hero.stop = true; heroShow(Number(i) || 0); heroStopLook(); },
+    heroPause: function () { state.hero.stop = !state.hero.stop; heroStopLook(); },
+
     quickAdd: function (slug) {
       var p = productBySlug(slug);
       if (!p) return;
@@ -3772,6 +3822,13 @@
   /* ============================================================
      Wiring
      ============================================================ */
+
+  // is the page at its very top? (the header of the home page is see-through only there)
+  function markTop() {
+    var b = app.querySelector('.app-body');
+    app.classList.toggle('is-top', (b ? b.scrollTop : window.scrollY) < 12);
+  }
+  document.addEventListener('scroll', markTop, { capture: true, passive: true });
 
   app.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]');
