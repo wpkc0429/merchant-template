@@ -977,3 +977,5 @@ a.m-cart__amt { display: grid; place-items: center end; min-height: 44px; }
   .phone .site-footer { margin-top: 20px; } .phone .site-footer__inner { padding: 20px var(--gutter); }
   .phone .confirm { padding: 60px 0; }
 }
+.m-cart__side { display: grid; gap: 18px; justify-items: end; align-self: stretch; align-content: space-between; }
+.checkout__sum { display: none; } @media (max-width: 719px) { .checkout__sum { display: block; margin: 24px 0 -10px; } .checkout__sum b { font-size: var(--t-lead); } }

@@ -114,7 +114,7 @@ test('no external reference, markup, hidden or control characters', () => {
 
 test('tokens: DESIGN.md must equal both sites (palette, radius, button, fonts)', () => {
   const one = (file, from, to, re) => assert.ok(has(fails(tree({ [file]: sub(from, to) })), re), `${file} ${from}`);
-  one('public/styles.css', '--paper: #fafafa', '--paper: #fafafb', /public\/styles\.css --paper is #fafafb but DESIGN\.md palette\.paper is #fafafa/);
+  one('public/styles.css', '--paper: #f5f3ef', '--paper: #fafafb', /public\/styles\.css --paper is #fafafb but DESIGN\.md palette\.paper is #f5f3ef/);
   one('public/styles.css', '--error: #b3261e', '--error: #b3261f', /--error/);
   one('admin/design/tokens.css', '--card: #ffffff', '--card: #fefefe', /admin\/design\/tokens\.css --card/);
   one('admin/design/tokens.css', '--warn: #8a6a1f', '--warn: #8a6a20', /--warn/);
@@ -135,7 +135,7 @@ test('tokens: DESIGN.md must equal both sites (palette, radius, button, fonts)',
   const soft = tree({ 'DESIGN.md': withBrand((j) => { j.button.shape = 'soft'; }), 'public/styles.css': sub('--btn-r: 100px', '--btn-r: 12px'), 'admin/design/tokens.css': sub('--btn-r: 100px', '--btn-r: 12px') });
   assert.deepEqual(fails(soft), []);
   // an edit of DESIGN.md that the tokens do not follow is caught (the reverse drift)
-  assert.ok(has(fails(tree({ 'DESIGN.md': withBrand((j) => { j.palette.muted = '#777777'; }) })), /--muted is #636366 but DESIGN\.md palette\.muted is #777777/));
+  assert.ok(has(fails(tree({ 'DESIGN.md': withBrand((j) => { j.palette.muted = '#777777'; }) })), /--muted is #605f5c but DESIGN\.md palette\.muted is #777777/));
 });
 
 test('brand colours: read-only mirrors, checked against 品牌設定 values and against a base ref', () => {
@@ -255,11 +255,11 @@ test('bundle scope: tokens and DESIGN.md changing together pass, tokens alone fa
   git(d, 'switch', '-c', 'design/bundle-b1');
   const sc = (site) => node(['scripts/check-scope.mjs', site, '--base', base], d);
   // storefront-only recolour of --muted without DESIGN.md: refused (the brand base must change in a bundle)
-  write(d, 'public/styles.css', read(d, 'public/styles.css').replace('--muted: #636366', '--muted: #626266'));
+  write(d, 'public/styles.css', read(d, 'public/styles.css').replace('--muted: #605f5c', '--muted: #626266'));
   let r = sc('bundle'); assert.equal(r.status, 1, r.out); assert.match(r.out, /--muted is #626266/);
   r = sc('storefront'); assert.equal(r.status, 1, r.out);
   // both together, admin too: a bundle passes
-  write(d, 'admin/design/tokens.css', read(d, 'admin/design/tokens.css').replace('--muted: #636366', '--muted: #626266'));
+  write(d, 'admin/design/tokens.css', read(d, 'admin/design/tokens.css').replace('--muted: #605f5c', '--muted: #626266'));
   write(d, 'DESIGN.md', withBrand((j) => { j.palette.muted = '#626266'; })(read(d, 'DESIGN.md')));
   r = sc('bundle'); assert.equal(r.status, 0, r.out); assert.match(r.out, /design-md guard ok/);
   // a single-site session cannot change DESIGN.md at all

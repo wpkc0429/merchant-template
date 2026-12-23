@@ -901,7 +901,7 @@
       if (el.tagName === 'A') { if (on) { el.removeAttribute('tabindex'); el.removeAttribute('aria-hidden'); } else { el.setAttribute('tabindex', '-1'); el.setAttribute('aria-hidden', 'true'); } }
     });
   }
-  setInterval(function () {
+  if (window.setInterval) window.setInterval(function () {
     var n = app.querySelectorAll('.hm-hero__pick').length;
     if (n < 2 || state.hero.stop || still.matches || document.hidden || state.cartOpen || app.querySelector('.hm-hero:hover, .hm-hero:focus-within')) return;
     heroShow((state.hero.i + 1) % n);
@@ -1247,6 +1247,7 @@
       '</div>' +
       '<div class="checkout__cols">' +
         '<div>' + body + statusHtml +
+          (hasCart ? '<p class="checkout__sum">合計 <b>' + esc(money(subtotal() + shipFee())) + '</b>，' + (shipFee() ? '含運費 ' + esc(money(shipFee())) : '免運') + '</p>' : '') +
           '<div class="checkout__nav">' +
             (showSubmitBtn
               ? '<button class="btn-primary" data-act="nextStep"' + (locked ? ' disabled' : '') + '>' + esc(submitLabel) + '</button>'
@@ -2956,7 +2957,8 @@
               '<button data-act="lineInc" data-a="' + esc(l.key) + '" aria-label="增加數量">＋</button>' +
             '</div>' +
           '</div>' +
-          '<div class="m-cart__amt">' + esc(l.lineText) + '</div>' +
+          '<div class="m-cart__side"><span class="m-cart__amt">' + esc(l.lineText) + '</span>' +
+            '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '" aria-label="移除 ' + esc(l.name) + '">移除</a></div>' +
         '</div>';
       }).join('') +
       (lines.length === 0 ? '<div class="m-empty">購物袋是空的<br><a class="rule-link" href="#/shop">看所有商品</a></div>' : '') +
@@ -3426,18 +3428,6 @@
     heroPick: function (i) { state.hero.stop = true; heroShow(Number(i) || 0); heroStopLook(); },
     heroPause: function () { state.hero.stop = !state.hero.stop; heroStopLook(); },
 
-    quickAdd: function (slug) {
-      var p = productBySlug(slug);
-      if (!p) return;
-      // A product whose choice is more than a size goes to its page: a silent default colour would be a guess.
-      var axs = Commerce.variants.axes(p, {});
-      if (axs.length > 1 || (axs.length === 1 && axs[0].key !== 'size')) { go(productHref(p)); return; }
-      var sku = Commerce.variants.resolve(p, Commerce.variants.defaultSelection(p)).sku;
-      if (!sku || !Commerce.isSkuSellable(sku)) { flash('這項商品目前已售完'); return; }
-      addToCart(p, 1, sku, '');
-      render();
-    },
-
     addCurrent: function () {
       var p = productBySlug(state.pslug);
       if (!p) return;
@@ -3690,6 +3680,7 @@
 
   // is the page at its very top? (the header of the home page is see-through only there)
   function markTop() {
+    if (!app.classList) return;
     var b = app.querySelector('.app-body');
     app.classList.toggle('is-top', (b ? b.scrollTop : window.scrollY) < 12);
   }

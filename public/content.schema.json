@@ -232,7 +232,7 @@
               "title": {
                 "type": "string",
                 "title": "標題（換行處會斷行）",
-                "default": "關於你的商店",
+                "default": "關於\n你的商店",
                 "maxLength": 200,
                 "x-editor": "textarea",
                 "x-editor-order": 1
@@ -269,7 +269,7 @@
           "title": {
             "type": "string",
             "title": "標題（換行處會斷行）",
-            "default": "關於你的商店",
+            "default": "關於\n你的商店",
             "maxLength": 200,
             "x-editor": "textarea",
             "x-editor-order": 1

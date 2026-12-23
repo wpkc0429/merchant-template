@@ -397,9 +397,9 @@ test('D38 config and wiring: the real tree runs the h1 check on public/app.js, t
   // the default design reaches an h1 on every route (v0.12.4 gave the five phone views theirs); a regression reappears as h1-missing
   const hits = scanH1(rd('public/app.js'), 'public/app.js');
   assert.deepEqual(hits.map((x) => x.rule + ' ' + x.text), []);
-  // each phone view holds its own h1 literal and no h2 title; the runtime proof is tests/e2e/search-storefront.mjs section 8
+  // each view (shop and favourites are one page for phone and desk) holds its own h1 literal and no h2 title; the runtime proof is tests/e2e/search-storefront.mjs section 8
   const app = rd('public/app.js');
-  for (const fn of ['mShopView', 'mCartView', 'mFavView', 'mSearchView', 'mAccountView']) {
+  for (const fn of ['shopView', 'favouritesView', 'mCartView', 'mSearchView', 'mAccountView']) {
     const at = app.indexOf('function ' + fn + '()');
     const body = app.slice(at, app.indexOf('\n  }\n', at));
     assert.ok(at > 0 && /<h1[\s>]/.test(body) && !/<h2[\s>]/.test(body), fn + ' holds an <h1 literal and no <h2 title');
