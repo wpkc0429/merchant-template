@@ -985,3 +985,4 @@ a.m-cart__amt { display: grid; place-items: center end; min-height: 44px; }
 }
 .m-cart__side { display: grid; gap: 18px; justify-items: end; align-self: stretch; align-content: space-between; }
 .m-buybar .btn-primary { min-width: 0; line-height: 1.25; } .m-buybar .btn-primary span, .m-buybar .btn-primary small { display: block; } .m-buybar .btn-primary small { overflow: hidden; font-size: var(--t-note); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.summary__note, .drawer__note, .m-cart__note { overflow-wrap: anywhere; white-space: pre-line; }

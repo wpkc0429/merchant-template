@@ -469,6 +469,7 @@
         img: l.img,
         qty: l.qty,
         meta: (lineOptions(l) ? lineOptions(l) + ' · ' : '') + money(l.unitPrice),
+        note: l.msg ? CONTENT.noteLabel + '：' + l.msg : '',   // what the shopper wrote on the product page
         lineText: money(l.unitPrice * l.qty)
       };
     });
@@ -1051,7 +1052,7 @@
     }
     var p = productBySlug(state.pslug);
     if (!p) {
-      return '<div class="pdp"><div class="empty-state">找不到這項商品，可能已下架。<br>' +
+      return '<div class="pdp"><div class="empty-state"><h1>找不到這項商品</h1>可能已經下架。<br>' +
         '<a class="rule-link" href="#/shop">回到商品列表</a></div></div>';
     }
 
@@ -1145,7 +1146,7 @@
             '<div class="summary__thumb" style="' + imgCss(l.img) + '"></div>' +
             '<div style="flex:1">' +
               '<div class="summary__name">' + esc(l.name) + '</div>' +
-              '<div class="summary__meta">' + esc(l.meta) + '</div>' +
+              '<div class="summary__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="summary__meta summary__note">' + esc(l.note) + '</div>' : '') +
             '</div>' +
             '<div class="summary__amt">' + esc(l.lineText) + '</div>' +
           '</div>';
@@ -2910,7 +2911,7 @@
           '<div class="m-cart__thumb" style="' + imgCss(l.img) + '"></div>' +
           '<div style="flex:1">' +
             '<div class="m-cart__name">' + esc(l.name) + '</div>' +
-            '<div class="m-cart__meta">' + esc(l.meta) + '</div>' +
+            '<div class="m-cart__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="m-cart__meta m-cart__note">' + esc(l.note) + '</div>' : '') +
             '<div class="m-qty">' +
               '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
               '<span>' + l.qty + '</span>' +
@@ -3043,7 +3044,7 @@
                   '<span class="drawer__name">' + esc(l.name) + '</span>' +
                   '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '">移除</a>' +
                 '</div>' +
-                '<div class="drawer__meta">' + esc(l.meta) + '</div>' +
+                '<div class="drawer__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="drawer__meta drawer__note">' + esc(l.note) + '</div>' : '') +
                 '<div class="drawer__qtyRow">' +
                   '<div class="qty-sq">' +
                     '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
