@@ -483,6 +483,9 @@
     return find(state.catalog.shippingMethods, function (s) { return s.id === state.ship; });
   }
 
+  // Before the checkout the fee is that of one of several ways: say which.
+  function shipName() { var s = shipObj(); return s && state.catalog.shippingMethods.length > 1 ? '（' + esc(s.name) + '）' : ''; }
+
   function shipFee() {
     if (Commerce.cart.isEmpty()) return 0;
     var s = shipObj();
@@ -2925,7 +2928,7 @@
       }).join('') +
       (lines.length === 0 ? '<div class="m-empty">購物袋是空的<br><a class="rule-link" href="#/shop">看所有商品</a></div>' : '') +
       (lines.length ? '<div class="m-cart__sum"><span>小計</span><span>' + esc(money(sub)) + '</span></div>' +
-        '<div class="m-cart__sum"><span>運費</span><span>' + esc(shipFee() ? money(shipFee()) : '免運') + '</span></div>' +
+        '<div class="m-cart__sum"><span>運費' + shipName() + '</span><span>' + esc(shipFee() ? money(shipFee()) : '免運') + '</span></div>' +
         '<div class="m-cart__total"><span>合計</span><span>' + esc(money(sub + shipFee())) + '</span></div>' : '') +
       (lines.length
         ? '<button class="btn-primary" data-act="goCheckout" ' +
@@ -3064,7 +3067,7 @@
         '</div>' +
         '<div class="drawer__foot">' +
           '<div class="drawer__sub"><span>小計</span><span class="mono">' + esc(money(sub)) + '</span></div>' +
-          (lines.length ? '<div class="drawer__sub"><span>運費</span><span>' + esc(fee ? money(fee) : '免運') + '</span></div>' : '') +
+          (lines.length ? '<div class="drawer__sub"><span>運費' + shipName() + '</span><span>' + esc(fee ? money(fee) : '免運') + '</span></div>' : '') +
           '<div class="drawer__total"><span>合計</span><span class="mono">' + esc(money(sub + fee)) + '</span></div>' +
           '<button class="btn-primary" data-act="goCheckout">前往結帳</button>' +
         '</div>' +
