@@ -1219,7 +1219,7 @@
           (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
           '<button class="btn-primary" type="submit" form="checkout-form"' + (locked ? ' disabled' : '') + '>' +
             (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出，' : '送出訂單，') + esc(money(total))) + '</button>' +
-          '<p>下一步會前往付款頁。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p></div>') +
+          '<p>按下後訂單就成立，接著到付款頁付款。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p></div>') +
       '</div>' +
     '</div>';
   }
