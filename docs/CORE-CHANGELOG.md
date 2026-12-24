@@ -89,6 +89,10 @@ Booking review round 2 (same unreleased section): `api.js` passes a request's `c
 Design-layer action: optional. A merchant design that wants booking screens adopts the `Commerce.booking.*` calls (the template's `public/app.js` shows the screens, routes `#/booking`, `#/booking/manage`, `#/account/bookings`); `public/index.html` must load `commerce/booking.js` between `member.js` and `content-allowlist.js`. A merchant design that never calls `Commerce.booking` keeps working unchanged, but `check-layers` warns (merchant repo; an error in the template repo) when `index.html` does not load `commerce/booking.js`, and errors on a wrong load order.
 
 
+Heading font `sans-tc-900` (folded into this unreleased section; owner-approved 2026-12-24; no version bump, tag or release by this entry): subset version h4 adds the characters 剪 and 瀏. Nothing else in the pack changed.
+
+Design-layer action: only a site whose `DESIGN.md` selects `sans-tc-900` must copy the new `heading-sans-900.woff2` into `public/assets/fonts/` and `admin/design/assets/fonts/`.
+
 ## v0.14.3 (2026-12-10)
 
 Heading font packs (human-reviewed core change: `fonts/` and the two woff2 asset directories are shipped by the template). Catches up the changelog for PR #67 (which added the packs without a version) and extends the character set. No guard, script, `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). No behaviour change: no pack is selected (`DESIGN.md` still `fonts.heading: "system"`) and no `@font-face` is added, so a shop renders exactly as before until a human chooses a pack.

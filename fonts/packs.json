@@ -54,7 +54,7 @@
       "id": "sans-tc-900",
       "family": "Heading Sans Black",
       "role": "heading",
-      "subsetVersion": "h3",
+      "subsetVersion": "h4",
       "license": {
         "id": "OFL-1.1",
         "file": "fonts/licenses/OFL-NotoSansTC.txt"
@@ -63,8 +63,8 @@
         "storefront": "public/assets/fonts/heading-sans-900.woff2",
         "admin": "admin/design/assets/fonts/heading-sans-900.woff2"
       },
-      "bytes": 378908,
-      "sha256": "aab42688800aab17bc7824e4cce45c78ca64c844e37020a32a8e90e8a58c86fc"
+      "bytes": 379096,
+      "sha256": "f83ce5066e82562202004fe00978c192cfe27f70f2849e453dafaf57062fac7c"
     },
     {
       "id": "mono-500",
