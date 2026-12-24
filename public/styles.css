@@ -863,6 +863,8 @@ button { cursor: pointer; }
 .app-actions { display: flex; gap: 8px; flex: none; }
 .app-search { width: 44px; height: 44px; border-radius: 50%; background: rgba(28, 28, 30, .06); display: flex; align-items: center; justify-content: center; font-size: var(--t-lead); flex: none; }
 .app-header__brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one button on the left, two on the right: the difference (44px and a gap of 8px) keeps the name in the middle; narrow phones give it back to the name */
+.app-header > .app-back { margin-right: clamp(0px, calc(100vw - 330px), 52px); }
 
 /* ---------- Appointment booking (v0.15.0) ---------- */
 /* Tokens only (no colour literals). Selected state is also shown by a heavier border and a check mark, never by colour alone.
