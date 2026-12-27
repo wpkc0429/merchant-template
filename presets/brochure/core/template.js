@@ -24,6 +24,7 @@ const ATTRS = list('alt autocomplete checked class colspan cx cy d datetime deco
 const TEXT_ATTRS = list('alt title datetime placeholder aria-label data-label');
 // Rich text brings its own block elements, so it must not sit inside an element that a block element or a link would close.
 const NO_RICH = list('a button h1 h2 h3 h4 h5 h6 label p pre span strong em small summary table');
+const RESERVED = /(?:^|\s)core-/i;
 const BAD_NAMES = new Set(['__proto__', 'prototype', 'constructor']);
 
 const SLOT = /\{\{([^{}\n]*)\}\}/g;
@@ -42,7 +43,9 @@ function parseSlot(src) {
   return null;
 }
 
-/** Compiles one view to { bodyClass, nodes }. Throws an Error that names the view and the line. */
+/** Compiles one view to { bodyClass, form, fields, nodes }. `form` is the key of its form on the platform, or ''; `fields` what that
+    form sends: { name, type, required, options }, with the platform's names for the types (options: null = not known here).
+    Throws an Error that names the view and the line. */
 export function compile(source, name = 'view') {
   const src = String(source).replace(/\r\n?/g, '\n');
   const slots = [];
@@ -64,7 +67,8 @@ export function compile(source, name = 'view') {
   const root = { nodes: [] };
   const blocks = [];  // open {{#if}} and {{#each}}
   const open = [];    // open elements
-  let nodes = root.nodes, used = 0, bodyClass = '', bodyState = 'none';
+  let nodes = root.nodes, used = 0, bodyClass = '', bodyState = 'none', form = '';
+  const fields = new Map();
   const emit = (text) => { if (text) nodes.push(text); };
 
   function value(slot) {
@@ -107,6 +111,7 @@ export function compile(source, name = 'view') {
     const isData = /^(?:data|aria)-[a-z][a-z0-9-]*$/.test(a.name);
     if (!ATTRS.has(a.name) && !isData) fail(`attribute ${a.name.replace(MARK, '{{...}}')} is not allowed`);
     if (a.name === 'aria-current') fail('aria-current is set by the core');
+    if (['class', 'id'].includes(a.name) && RESERVED.test(decodeRefs(a.value))) fail(`${a.name} "${a.value}": names that start with core- belong to the core`);
     const marks = [...a.value.matchAll(MARK)];
     if (!marks.length) {
       const v = decodeRefs(a.value);
@@ -134,11 +139,31 @@ export function compile(source, name = 'view') {
     emit(`${escapeMarkupText(a.value.slice(at))}"`);
   }
 
+  // What public/_core/form.js would send for a control. Anything it cannot send as the platform wants it is refused here.
+  function field(t) {
+    const attr = (k) => t.attrs.find((a) => a.name === k)?.value, has = (k) => t.attrs.some((a) => a.name === k);
+    const kind = t.name === 'input' ? (attr('type') ?? 'text').toLowerCase() : t.name, name = attr('name') ?? '';
+    if (['submit', 'button', 'reset'].includes(kind)) { if (name) fail('a button is no field: it needs no name'); return; }
+    const boxes = kind === 'checkbox' && name !== 'consent' && open.includes('fieldset');
+    const type = boxes ? 'multiselect' : { text: 'text', email: 'email', tel: 'phone', date: 'date', textarea: 'textarea', select: 'select', radio: 'select', checkbox: 'consent' }[kind];
+    if (!type || (kind === 'select' && has('multiple'))) fail(`the platform has no field for <${t.name}${kind === t.name ? ' multiple' : ` type="${kind}"`}>`);
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(name)) fail(`a field needs a name of a-z, 0-9 and _, not "${name}"`);
+    if (type === 'consent' && name !== 'consent') fail(`a checkbox by itself must be called consent, not "${name}"; boxes of one question belong in a <fieldset>`);
+    const old = fields.get(name), several = kind === 'radio' || boxes;
+    if (old && (old.kind !== kind || !several)) fail(`two fields are called "${name}"`);
+    if (several && !attr('value')) fail(`a choice of "${name}" needs a value, the text of its option on the platform`);
+    const f = old ?? { name, kind, type, required: false, options: [], line: offset };
+    f.required ||= has('required');
+    if (several) f.options.push(decodeRefs(attr('value')));
+    fields.set(name, f);
+  }
+  let option = null; // the <option> that is open: { select, value, text }
+
   const tokens = tokenize(html);
   if (html && tokens.at(-1)?.end !== html.length) fail('a tag is cut off', tokens.at(-1)?.end ?? 0);
   for (const t of tokens) {
     offset = t.start;
-    if (t.type === 'text') { text(t.start, t.end); continue; }
+    if (t.type === 'text') { if (option) option.text += html.slice(t.start, t.end); text(t.start, t.end); continue; }
     if (t.type === 'comment') continue; // comments are not published; a slot in one is caught by the count below
     if (t.type === 'raw') { emit(escapeMarkupText(html.slice(t.start, t.end))); continue; }
     if (t.name === 'body') { // optional wrapper that carries the page's body class
@@ -146,6 +171,7 @@ export function compile(source, name = 'view') {
         if (bodyState !== 'none' || root.nodes.some((n) => typeof n !== 'string' || n.trim()) || t.attrs.some((a) => a.name !== 'class')) fail('<body> may only wrap the whole view and carry a class');
         bodyClass = t.attrs[0]?.value ?? '';
         if (!/^[A-Za-z0-9_ -]*$/.test(bodyClass)) fail('unexpected character in the body class');
+        if (RESERVED.test(bodyClass)) fail('names that start with core- belong to the core');
       } else if (bodyState !== 'open' || open.length) fail('unexpected </body>');
       bodyState = t.type === 'start' ? 'open' : 'closed';
       continue;
@@ -154,10 +180,29 @@ export function compile(source, name = 'view') {
     if (!isSvg && !ELEMENTS.has(t.name)) fail(`element <${t.name.replace(MARK, '{{...}}')}> is not allowed`);
     if (t.type === 'end') {
       if (open.pop() !== t.name) fail(`</${t.name}> does not close the last open element`);
+      if (t.name === 'option' && option) {
+        const v = option.value ?? decodeRefs(option.text).replace(/[\t\n\f ]+/g, ' ').replace(/^ | $/g, ''); // as option.value in a browser
+        if (/\ue000/.test(v)) option.select.options = null; else if (v) option.select.options?.push(v);
+        option = null;
+      }
+      if (t.name === 'form') nodes.push({ op: 'form' }); // what the core adds to a form comes last in it
       emit(`</${t.name}>`);
       continue;
     }
-    if (t.name === 'form' && t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
+    if (t.name === 'form') {
+      if (t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
+      const key = t.attrs.find((a) => a.name === 'data-form')?.value ?? '';
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(key)) fail('a form needs data-form="...", the key of the form on the platform');
+      if (form || blocks.some((b) => b.node.op === 'each')) fail('a view has at most one form, outside {{#each}}');
+      form = key;
+    }
+    if (open.includes('form')) {
+      if (['input', 'select', 'textarea'].includes(t.name)) field(t);
+      if (t.name === 'option' && open.includes('select')) {
+        const v = t.attrs.find((a) => a.name === 'value');
+        option = { select: [...fields.values()].at(-1), value: v && decodeRefs(v.value), text: '' };
+      }
+    }
     emit(`<${t.name}`);
     // A link that opens another window gets the same rel as in rich text; the view may add words such as nofollow.
     const newWindow = t.name === 'a' && t.attrs.some((a) => a.name === 'target');
@@ -178,7 +223,8 @@ export function compile(source, name = 'view') {
   if (open.length) fail(`<${open.at(-1)}> is not closed`);
   if (bodyState === 'open') fail('<body> is not closed');
   if (used !== slots.length) fail('a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)');
-  return { bodyClass, nodes: root.nodes };
+  for (const f of fields.values()) if (f.type === 'multiselect' && f.options.length < 2) fail(`"${f.name}" is a single box in a <fieldset> and would be sent as a list; a yes is called consent`, f.line);
+  return { bodyClass, form, fields: [...fields.values()].map(({ name: n, type, required, options }) => ({ name: n, type, required, options })), nodes: root.nodes };
 }
 
 function lookup(scope, path) {
@@ -191,12 +237,13 @@ function lookup(scope, path) {
 }
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 
-/** Renders a compiled view. `path` is the page's own path (for aria-current). */
-export function render(view, data, { path = '/', imageOrigin = '' } = {}) {
+/** Renders a compiled view. `path` is the page's own path (for aria-current), `form` trusted core markup for the end of a form. */
+export function render(view, data, { path = '/', imageOrigin = '', form = '' } = {}) {
   const out = [];
   const run = (nodes, scope) => {
     for (const n of nodes) {
       if (typeof n === 'string') { out.push(n); continue; }
+      if (n.op === 'form') { out.push(form); continue; }
       if (n.op === 'current') {
         if (n.href === path) out.push(' aria-current="page"');
         else if (n.href !== '/' && path.startsWith(`${n.href}/`)) out.push(' aria-current="true"');

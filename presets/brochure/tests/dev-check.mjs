@@ -53,6 +53,11 @@ try {
     assert.deepEqual([a.status, /<p>內文 hello<\/p>/.test(a.html)], [200, true]);
     assert.equal((await get('/news/none')).status, 404);
   });
+  await check('sitemap.xml and robots.txt come from the Worker', async () => {
+    const [map, robots] = [await get('/sitemap.xml'), await get('/robots.txt')];
+    assert.deepEqual([map.status, /<loc>[^<]*\/news\/hello<\/loc>/.test(map.html), robots.status, /^Sitemap: /m.test(robots.html)], [200, true, 200, true]);
+    assert.equal(map.headers.get('x-robots-tag'), 'noindex'); // 127.0.0.1 is not the site's own address
+  });
   await check('security headers on pages and on static files', async () => {
     const page = await get('/'), css = await get('/styles.css');
     for (const h of ['content-security-policy', 'x-content-type-options', 'strict-transport-security', 'x-frame-options']) assert.ok(page.headers.get(h) && page.headers.get(h) === css.headers.get(h), h);
@@ -73,7 +78,7 @@ try {
   await check('platform offline: every page still answers from KV', async () => {
     for (const p of ['/', '/about', '/services', '/news', '/news/hello', '/news/second', '/contact']) assert.equal((await get(p)).status, 200, p);
     assert.match((await get('/news/second')).html, /內文 second/);
-    assert.equal((await get('/none')).status, 404);
+    assert.equal((await get('/none')).status, 503); // it may have moved, and nobody can say
   });
   stop(); await sleep(2_000);
   await check('KV on disk holds the published text, and no draft or token', () => {

@@ -1,6 +1,6 @@
 // Reads site.config.json into the shape the core uses. Throws on a value that could weaken the page or the CSP.
 
-import { safeHref } from './urls.js';
+import { safeHref, safeImage } from './urls.js';
 
 /** A bare origin: https, or http on this machine for local work. '' when it is anything else. */
 export function originOf(v) {
@@ -43,6 +43,11 @@ export function readConfig(raw) {
   };
   if (!cfg.site.name) throw new Error('site.config.json: name is required');
   cfg.shareImage = text(raw.shareImage);
+  if (cfg.shareImage && !safeImage(cfg.shareImage, cfg.imageOrigin)) throw new Error('site.config.json: shareImage must be a file under /assets/ or a picture of imageOrigin, or empty');
+  cfg.traffic = raw.traffic ?? false;
+  if (typeof cfg.traffic !== 'boolean') throw new Error('site.config.json: traffic must be true or false');
+  cfg.turnstileSiteKey = raw.turnstileSiteKey ?? '';
+  if (typeof cfg.turnstileSiteKey !== 'string' || !/^(?:[0-9]x[A-Za-z0-9_-]{10,60})?$/.test(cfg.turnstileSiteKey)) throw new Error('site.config.json: turnstileSiteKey must be the site key of a Turnstile widget (0x...), or empty');
   cfg.pages = raw.pages ?? {};
   return cfg;
 }

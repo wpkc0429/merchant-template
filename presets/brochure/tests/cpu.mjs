@@ -3,26 +3,38 @@
 //   node tests/cpu.mjs        one line per page, then the first fill of a new site
 // "cold" = the first request of a new instance: nothing in memory, the snapshot comes from KV. "start" = compiling the views,
 // which a Worker does once while it loads (Cloudflare counts that apart from the request).
-import { doc, site, fakeKv, fakeApi } from './helpers.mjs';
+import { config, doc, read, site, fakeKv, fakeApi, views } from './helpers.mjs';
 
 const para = `<p>${'這是一段測試用的內文，長度接近一般公司消息的一段。'.repeat(4)}<strong>重點</strong> <a href="https://example.com/a?b=1&amp;c=2">連結</a></p>`;
 const body = (kb) => `<h2>小標題</h2>${para.repeat(Math.ceil((kb * 1024) / Buffer.byteLength(para)))}`;
 const docs = Array.from({ length: 98 }, (_, i) => doc(`d${i}`, { content: { body: body(8), category: '公告', tags: ['一', '二'] } }));
 docs.push(doc('typical', { content: { body: body(8) } }), doc('largest', { content: { body: body(100) } }));
 const kv = fakeKv(), api = fakeApi(docs);
+// With everything on: a form, Turnstile, page views.
+const extra = { api, kv, config: { ...config, turnstileSiteKey: '1x00000000000000000000AA', traffic: true }, sources: { ...views, contact: views.contact.replace('</main>', () => `${read('tests/fixtures/form.html')}</main>`) } };
 const warmup = site({ api, kv });
 await warmup.fill();
 api.mode = 'down';
 
 const cpu = async (fn, n) => { const t = process.cpuUsage(); for (let i = 0; i < n; i++) await fn(i); const u = process.cpuUsage(t); return (u.user + u.system) / 1000 / n; };
 const show = (name, ...v) => console.log(name.padEnd(16) + v.map((x) => x.toFixed(2).padStart(10)).join(''));
-show('start', await cpu(() => site({ api, kv }), 50));
+show('start', await cpu(() => site(extra), 50));
 console.log('page               cold ms   warm ms');
-for (const path of ['/', '/about', '/news', '/news/typical', '/news/largest', '/none']) {
-  const fresh = Array.from({ length: 100 }, () => site({ api, kv }));
+for (const path of ['/', '/about', '/news', '/news/typical', '/news/largest', '/contact', '/none', '/robots.txt', '/sitemap.xml']) {
+  const fresh = Array.from({ length: 100 }, () => site(extra));
   const cold = await cpu((i) => fresh[i].request(path), 100);
   await fresh[0].request(path);
   show(path, cold, await cpu(() => fresh[0].request(path), 500));
+}
+
+// A sitemap of a big site. Its index alone is read from KV and parsed.
+for (const count of [500, 1000]) {
+  const big = fakeKv(), index = JSON.parse(kv.data.get('v1:index'));
+  const [d] = index.docs;
+  big.data.set('v1:index', JSON.stringify({ ...index, docs: Array.from({ length: count }, (_, i) => ({ ...d, key: `n${i}`, seo: { ...d.seo, slug: `slug-of-article-${i}` } })) }));
+  const fresh = Array.from({ length: 50 }, () => site({ ...extra, kv: big }));
+  const cold = await cpu((i) => fresh[i].request('/sitemap.xml'), 50);
+  show(`sitemap ${count}`, cold, await cpu(() => fresh[0].request('/sitemap.xml'), 100));
 }
 
 // A new site: every run loads a few documents. The highest and the mean cost of one run. The answers

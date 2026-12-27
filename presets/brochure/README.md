@@ -18,6 +18,7 @@ npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要（N
 npm run dev                             # 本機模擬，不需要帳號
 npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
+node scripts/form-definitions.mjs       # 印出 setup/forms.json 的表單，交給平台後台建立
 node tests/dev-check.mjs                # 用 wrangler dev 加假平台跑一遍（範本 repo 才有）
 node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有）
 ```
@@ -83,11 +84,52 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 
 - `site`：`name`、`description`、`phone`、`phone_url`、`email`、`email_url`、`address`、`hours`、`map_url`、`line_url`、`year`
   - `map_url`（地圖）與 `line_url`（LINE 加好友）在 `site.config.json` 的 `contact` 填，可以留空。只收完整的 `https://` 網址，填錯時守門會失敗。樣板用 `{{#if site.map_url}}` 包住按鈕，沒填就不顯示
-- `page`：`title`、`description`、`path`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`、`content`（後台內容的原始欄位，例如 `page.content.body`）
-- `articles`（只有 `home` 與 `news`，最近發佈的在前）：`title`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`
+- `page`：`title`、`description`、`path`、`summary`、`image`、`tags`、`category`、`published`、`published_text`、`last_published`、`last_published_text`、`url`、`content`（後台內容的原始欄位，例如 `page.content.body`）
+- `articles`（只有 `home` 與 `news`，新的在前）：`title`、`summary`、`image`、`tags`、`category`、`published`、`published_text`、`last_published`、`last_published_text`、`url`
 
-`last_published` 是**最後一次**發佈的日期（網站時區），改一個錯字再發佈也會變，所以樣板寫成「更新」，搜尋資料也不輸出
-`article:published_time`。平台提供首次發佈日期後，會另外加一個名稱（位置在 `core/pages.js` 的 `summarise()`）。
+日期都用網站時區。`published` 是**首次**發佈的日期，之後修改不會變。平台不知道時是空的，不能當日期顯示，也不會出現在搜尋資料。
+`last_published` 是**最後一次**發佈的日期，改一個錯字再發佈也會變，所以要寫成「更新」：
+
+```html
+{{#if page.published}}{{text page.published_text}}{{else}}{{#if page.last_published}}{{text page.last_published_text}}更新{{/if}}{{/if}}
+```
+
+## 表單
+
+樣板寫欄位，其餘由核心加上：防機器人的隱藏欄位、狀態文字、錯誤訊息、送不出去時的電話與信箱、瀏覽器程式。
+
+```html
+<form method="post" data-form="contact"> … <button type="submit">送出</button></form>
+```
+
+- `data-form` 是平台上那份表單的鍵，欄位的 `name` 是欄位的鍵。每頁最多一個表單，不能放在 `{{#each}}` 裡。
+- 表單要先在平台後台建立。`node scripts/form-definitions.mjs` 會印出主題帶來的定義，並填入網站名稱。
+- 可用的欄位：文字、`email`、`tel`、`date`、`textarea`、`select`、單選，以及核取方塊。單獨一個核取方塊代表「同意」，`name` 一定要是 `consent`；放在 `<fieldset>` 裡、`name` 相同的一組代表可複選，至少兩個，`value` 是平台上那個選項的文字。其他寫法守門會失敗。
+- 有 `setup/forms.json` 時，守門會比對欄位名稱、類型、選項與必填欄位。不同就失敗，因為平台每次都會拒絕那樣的表單。
+- `core-` 開頭的 `class` 與 `id` 留給核心，樣板不能用。
+- 表單旁邊（同一個父元素）可以放 `data-state="sent"` 與 `data-state="failed"` 兩個區塊，平常加上 `hidden`。送出後核心會打開其中一個，並換掉第一個 `<p>` 的文字。`sent` 裡的 `<dl>` 會換成客人填的值，沒有對應欄位的那一列會拿掉。
+- 送出後沒有收到平台的回應時，畫面會說「不確定有沒有送到」，網站不會自己重送：平台沒有辦法認出重複的一筆。只有送出前就沒有網路，才會說「還沒有送出」。
+- **防機器人驗證**：平台的表單預設要驗證。把 Cloudflare Turnstile 的**網站金鑰**（公開的那一把）填在 `site.config.json` 的 `turnstileSiteKey`，**密鑰**只放在平台。沒填時，平台會拒絕這個表單送出的資料，除非在平台上把那份表單的驗證關掉。Cloudflare 公開的測試金鑰只能在本機用，`check-live.mjs` 會擋下；有表單卻沒填金鑰時，它會提醒，但不擋。
+
+內容安全政策只在需要的頁面放寬：有表單的頁面可以連到平台；同時有網站金鑰時，才加上 `https://challenges.cloudflare.com`。其他頁面與 `public/_headers` 不變。
+
+## 流量統計
+
+`site.config.json` 的 `"traffic": true` 讓每次看頁面送出一筆紀錄：路徑、來源網站的主機、`utm_source`。平台的流量功能開啟後再打開，否則每一頁都會有一個失敗的請求（畫面不受影響）。
+
+不使用 cookie，也不送任何識別碼。瀏覽器設定「不要追蹤」或 GPC 時不送。
+網址帶有 `utm_*` 時，這些標籤會留在那個分頁（`sessionStorage`），送出表單或關掉分頁就清除，用來得知客人從哪個活動來填表單。有表單或開啟流量統計時才會這樣做；網站的隱私說明應該寫到這一點。
+
+## 搜尋引擎
+
+- `/sitemap.xml`：所有頁面，不含設為 noindex 的，也不含設定還沒載入的。
+- `/robots.txt`：後台的 robots 內容，沒有時允許全部，最後都附上 sitemap 的網址。這兩個檔案都來自快照，平台離線時照常回應。快照讀不到、平台也沒有回應時回 503，因為不知道網站擁有者設了什麼規則。設為 noindex 的頁面不要在 robots 裡禁止，否則搜尋引擎看不到 noindex。
+- 不是 `siteUrl` 主機的網址（例如 `workers.dev`），所有頁面都回 `X-Robots-Tag: noindex`。靜態檔案由 Cloudflare 直接回應，不會有這個標頭。
+- **轉址**：找不到頁面時才向平台查，結果在記憶體放 5 分鐘。網址結尾有 `/` 時，先看去掉 `/` 之後有沒有這一頁，沒有才查轉址：先查原本的寫法，再查去掉 `/` 的。目的地必須是這個網站現在有的頁面，否則當作沒有這筆轉址（記在日誌 `redirect_to_no_page`）；所以不會轉到別的網站，也不會繞圈。查詢字串會保留。
+- 改了 slug 時，平台**不會**自動建立舊網址的轉址，要在後台另外新增。
+- 平台沒有回應時，沿用記憶體裡先前的答案；沒有查過的網址回 503 而不是 404，因為它可能已經搬走。
+- 每個執行個體每分鐘最多查 30 個不同的網址（最多 60 次請求；有中文又以 `/` 結尾的算兩個），超過時和上一項相同。`/favicon.ico`、`/apple-touch-icon…` 與 `/.` 開頭的網址不查，直接回 404。
+- 分享圖：依序用搜尋設定的分享圖、文章的封面、`site.config.json` 的 `shareImage`（只能是 `/assets/…` 或設定的圖片來源）。
 
 ## 內容怎麼更新
 

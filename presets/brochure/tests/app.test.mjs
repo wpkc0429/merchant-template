@@ -21,7 +21,7 @@ test('routes', async () => {
   for (const [path, status] of Object.entries({
     '/': 200, '/about': 200, '/services': 200, '/news': 200, '/contact': 200, '/news/old': 200, '/news/my-slug': 200, '/news/new': 301, '/privacy': 200,
     '/news/privacy': 404, '/old': 404, '/robots': 404, '/tax': 404, '/news/none': 404, '/none': 404, '/home': 404, '/article': 404, '/not-found': 404,
-    '/news/a/b': 404, '/About': 404, '/__proto__': 404, '/constructor': 404, '/news/__proto__': 404, '/sitemap.xml': 404, '/views/home.html': 404, '/%0d%0aX:1': 404,
+    '/news/a/b': 404, '/About': 404, '/__proto__': 404, '/constructor': 404, '/news/__proto__': 404, '/sitemap.xml': 200, '/robots.txt': 200, '/views/home.html': 404, '/%0d%0aX:1': 404,
   })) assert.equal((await s.request(path)).status, status, path);
   const nf = await s.request('/none');
   assert.match(nf.html, /找不到頁面/);
@@ -110,7 +110,7 @@ test('hostile content stays text in the page and in <head>', async () => {
   const s = site({ docs: [doc('x', { title: bad, content: { summary: bad, body: `<p>ok</p>${bad}`, cover_image: 'javascript:alert(1)', category: bad, tags: [bad] }, seo: { seo_title: bad, seo_description: bad, og_image_key: '"><script>1</script>' } })] });
   for (const p of ['/', '/news', '/news/x']) {
     const { html } = await s.request(p);
-    assert.ok(!/<script|javascript:|<\/title>[\s\S]*<\/title>| onload="x/.test(html), p);
+    assert.ok(!/<script(?! type="application\/ld\+json">)|javascript:|<\/title>[\s\S]*<\/title>| onload="x/.test(html), p);
   }
 });
 
@@ -215,7 +215,7 @@ test('a preview shows the draft and says so; other visitors keep the published t
   const p = await s.preview('/news/old');
   assert.match(p.html, /草稿標題[\s\S]*<p>草稿內文<\/p>/);
   assert.match(p.html, /class="core-preview"[\s\S]*這一頁顯示的是草稿/);
-  assert.ok(!p.html.includes('<script'));
+  assert.ok(!/<script(?! type="application\/ld\+json">)/.test(p.html));
   assert.equal(p.headers.get('cache-control'), 'no-store');
   assert.match(p.headers.get('x-robots-tag'), /noindex/);
   assert.match(p.html, /<meta name="robots" content="noindex">/);
@@ -277,7 +277,7 @@ test('an expired or malformed token: published content with a note', async () =>
 
 test('the page builder touches neither network nor KV', () => {
   for (const f of readdirSync(new URL('../core/', import.meta.url))) {
-    if (!['html.js', 'urls.js', 'richtext.js', 'template.js', 'pages.js', 'headers.js', 'config.js'].includes(f)) continue;
+    if (!['html.js', 'urls.js', 'richtext.js', 'template.js', 'pages.js', 'forms.js', 'seo.js', 'headers.js', 'config.js'].includes(f)) continue;
     const src = readFileSync(new URL(`../core/${f}`, import.meta.url), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/\bfetch\b|\bkv\b|\benv\b|Date\.now|\bcaches\b|from '\.\/(?:api|store|app)\.js'/.test(src), f);
   }

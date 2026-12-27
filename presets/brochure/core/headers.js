@@ -1,10 +1,14 @@
 // The one source of the security headers. The Worker adds them to every response it builds; scripts/render-headers.mjs
 // writes the same values to public/_headers, because Cloudflare applies that file to static files only.
 
-export function securityHeaders(cfg) {
+const TURNSTILE = 'https://challenges.cloudflare.com';
+
+/** `api`: a script of the page calls the platform. `turnstile`: its form has the check against bots. Only the answers that
+    need them get these two; static files and every other page keep the shorter policy. */
+export function securityHeaders(cfg, { api = false, turnstile = false } = {}) {
   const csp = {
     'default-src': "'none'",
-    'script-src': "'self'",
+    'script-src': `'self'${turnstile ? ` ${TURNSTILE}` : ''}`,
     'style-src': "'self'",
     'img-src': `'self' ${cfg.imageOrigin}`,
     'font-src': "'self'",
@@ -12,6 +16,8 @@ export function securityHeaders(cfg) {
     'frame-ancestors': "'none'",
     'base-uri': "'none'",
     'object-src': "'none'",
+    ...(api ? { 'connect-src': cfg.apiOrigin } : {}),
+    ...(turnstile ? { 'frame-src': TURNSTILE } : {}),
   };
   return {
     'Content-Security-Policy': Object.entries(csp).map(([k, v]) => `${k} ${v}`).join('; '),

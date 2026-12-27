@@ -55,7 +55,7 @@ for (const mode of ['down', '500', 'html', 'empty-body', 'shape', 'redirect']) {
     const good = new Map(s.kv.data);
     s.api.mode = mode;
     s.instance().later(); // a new Worker instance has nothing in memory
-    for (const [path, status] of [['/', 200], ['/about', 200], ['/services', 200], ['/news', 200], ['/news/a', 200], ['/contact', 200], ['/nope', 404]]) assert.equal((await s.request(path)).status, status, path);
+    for (const [path, status] of [['/', 200], ['/about', 200], ['/services', 200], ['/news', 200], ['/news/a', 200], ['/contact', 200], ['/nope', mode === 'shape' ? 404 : 503]]) assert.equal((await s.request(path)).status, status, path);
     assert.match((await s.request('/news/a')).html, /內文 a/);
     assert.deepEqual(s.kv.data, good);
     assert.equal(s.api.calls.filter((c) => c.path === '/api/v1/site/content').length, 2);
@@ -237,7 +237,7 @@ test('nothing is known about what is published: 503 with Retry-After, never 404'
       assert.deepEqual([r.status, r.headers.get('retry-after')], [503, '60'], `${mode} ${p}`);
     }
     for (const p of ['/', '/news', '/about', '/news/s']) assert.equal((await s.request(p)).status, 200, p);
-    assert.equal((await s.request('/a/b/c')).status, 404); // no document can ever have this address
+    assert.equal((await s.request('/a/b/c')).status, 503); // no document can have this address, but it may have moved
     assert.ok(s.api.calls.length <= 1, `${s.api.calls.length}`);
   }
 });

@@ -58,8 +58,21 @@ test('the current page is marked by the core', () => {
 });
 
 test('body class', () => {
-  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', nodes: ['<p', '>', 'a', '</p>', '\n'] });
+  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', form: '', fields: [], nodes: ['<p', '>', 'a', '</p>', '\n'] });
   for (const bad of ['<p>a</p><body></body>', '<body id="x"></body>', '<body>', '<body><p></body></p>', '<body></body><body></body>', '<body class="a&quot;b"></body>', '<div></body></div>']) assert.throws(() => compile(bad), /<\/?body>|does not close|is not closed|element <body>|body class/, bad);
+});
+
+const inForm = (html) => `<form method="post" data-form="contact">${html}</form>`;
+test('what a form sends', () => {
+  const v = compile(inForm(`<input name="name" required><input type="tel" name="phone"><select name="size"><option value="">請選擇</option><option>\n 1&nbsp;到  2 位 </option><option value="b&amp;c">x</option></select>
+<fieldset><input type="checkbox" name="days" value="一"><input type="checkbox" name="days" value="二"></fieldset><fieldset><input type="checkbox" name="consent" required></fieldset><button type="submit">送出</button>`));
+  assert.deepEqual(v.fields, [
+    { name: 'name', type: 'text', required: true, options: [] }, { name: 'phone', type: 'phone', required: false, options: [] },
+    { name: 'size', type: 'select', required: false, options: ['1\u00a0到 2 位', 'b&c'] }, { name: 'days', type: 'multiselect', required: false, options: ['一', '二'] },
+    { name: 'consent', type: 'consent', required: true, options: [] },
+  ]);
+  assert.equal(compile(inForm('<select name="a"><option>{{text site.name}}</option></select>')).fields[0].options, null);
+  assert.deepEqual(compile('<input type="checkbox" class="b-toggle" id="menu">').fields, []); // outside a form nothing is sent
 });
 
 // name: [view, the exact reason]. The reason matters: a view may also be refused for something else in it.
@@ -120,7 +133,25 @@ const REFUSED = {
   'style attribute': ['<p style="color:red">x</p>', 'attribute style is not allowed'],
   'srcdoc': ['<p srcdoc="x">x</p>', 'attribute srcdoc is not allowed'],
   'formaction': ['<button formaction="https://evil.test">x</button>', 'attribute formaction is not allowed'],
-  'form action': ['<form method="post" action="https://evil.test"></form>', 'attribute action is not allowed'],
+  'form action': ['<form method="post" data-form="contact" action="https://evil.test"></form>', 'attribute action is not allowed'],
+  'form without a key': ['<form method="post"><button>x</button></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'form with a bad key': ['<form method="post" data-form="../x"></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'form key from content': ['<form method="post" data-form="{{text a}}"></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'class of the core': ['<p class="b core-trap">x</p>', 'class "b core-trap": names that start with core- belong to the core'],
+  'class of the core, written with a reference': ['<p class="&#99;ore-status">x</p>', 'class "&#99;ore-status": names that start with core- belong to the core'],
+  'id of the core': ['<p id="core-website">x</p>', 'id "core-website": names that start with core- belong to the core'],
+  'body class of the core': ['<body class="core-page"><p>x</p></body>', 'names that start with core- belong to the core'],
+  'field without a name': [inForm('<input type="text">'), 'a field needs a name of a-z, 0-9 and _, not ""'],
+  'field with a bad name': [inForm('<input name="First-Name">'), 'a field needs a name of a-z, 0-9 and _, not "First-Name"'],
+  'file': [inForm('<input type="file" name="cv">'), 'the platform has no field for <input type="file">'],
+  'select with several answers': [inForm('<select name="a" multiple><option>x</option></select>'), 'the platform has no field for <select multiple>'],
+  'button with a name': [inForm('<input type="submit" name="go">'), 'a button is no field: it needs no name'],
+  'two fields of one name': [inForm('<input name="a"><textarea name="a"></textarea>'), 'two fields are called "a"'],
+  'a box alone with another name': [inForm('<label><input type="checkbox" name="agree">x</label>'), 'a checkbox by itself must be called consent, not "agree"; boxes of one question belong in a <fieldset>'],
+  'a single box in a fieldset': [inForm('<fieldset><input type="checkbox" name="agree" value="x"></fieldset>'), '"agree" is a single box in a <fieldset> and would be sent as a list; a yes is called consent'],
+  'a box without a value': [inForm('<fieldset><input type="checkbox" name="a"><input type="checkbox" name="a" value="x"></fieldset>'), 'a choice of "a" needs a value, the text of its option on the platform'],
+  'two forms': ['<form method="post" data-form="a"></form><form method="post" data-form="b"></form>', 'a view has at most one form, outside {{#each}}'],
+  'form in a loop': ['{{#each a}}<form method="post" data-form="a"></form>{{/each}}', 'a view has at most one form, outside {{#each}}'],
   'form without post': ['<form data-form="contact"></form>', 'a form needs method="post", so that its fields can never end up in a URL'],
   'javascript: link': ['<a href="javascript:alert(1)">x</a>', 'unsafe href "javascript:alert(1)"'],
   'encoded javascript: link': ['<a href="java&#115;cript&colon;alert(1)">x</a>', 'unsafe href "java&#115;cript&colon;alert(1)"'],

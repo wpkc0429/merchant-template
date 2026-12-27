@@ -13,7 +13,8 @@
    the key comes after it. Never use them with sample content; "npm run dev" starts without the keys.
 
    Refused: the template itself; a site that fails its layer guard (that includes a wrangler.jsonc without exactly
-   this build step, or other settings that wrangler would read instead); placeholders and example origins; the text of the preset;
+   this build step, or other settings that wrangler would read instead); placeholders, example origins and Turnstile test
+   keys; the text of the preset;
    and sample content:
      * site.theme.json without a readable setup/theme-report.json, or the report without the record
      * views that a theme made (data-block), or any other file of one in setup/, without either file
@@ -124,7 +125,8 @@ export function sampleProblems({ record, report, views, traces = [] }) {
 /* ---- the site ---- */
 const EXAMPLE = /(?:^|\.)(?:example(?:\.(?:com|net|org))?|test|invalid|localhost|local)$/i;
 
-export function liveProblems(root) {
+/** Every reason why this site may not go online. `warn` gets what the guard only warns about. */
+export function liveProblems(root, warn = () => {}) {
   const read = (f) => {
     const s = lstatSync(path.join(root, f), { throwIfNoEntry: false });
     if (!s) return null;
@@ -135,7 +137,8 @@ export function liveProblems(root) {
   try { template = JSON.parse(read('template.json')); } catch { /* not false below */ }
   if (template?.isTemplate !== false) out.push('template.json: this is the template, not a site made by scripts/new-merchant.mjs --preset brochure');
   const guard = spawnSync(process.execPath, ['scripts/check-layers.mjs', '--check'], { cwd: root, encoding: 'utf8' });
-  if (guard.status !== 0) out.push(`the layer guard fails:\n${`${guard.stdout}${guard.stderr}`.trimEnd()}`);
+  for (const [line] of guard.stdout.matchAll(/^WARN .*$/gm)) warn(line);
+  if (guard.status !== 0) out.push(`the layer guard fails:\n${`${guard.stdout}${guard.stderr}`.replace(/^WARN .*\n/gm, '').trimEnd()}`);
   for (const f of ['site.config.json', 'wrangler.jsonc']) if (/REPLACE_WITH_/.test(read(f) ?? '')) out.push(`${f} still holds REPLACE_WITH_ values`);
   try { config = JSON.parse(read('site.config.json')) ?? {}; } catch { /* the guard says so */ }
   for (const k of ['siteUrl', 'apiOrigin', 'imageOrigin']) {
@@ -143,6 +146,8 @@ export function liveProblems(root) {
     try { u = new URL(config[k]); } catch { /* refused below */ }
     if (u?.protocol !== 'https:' || EXAMPLE.test(u.hostname) || /^[\d.]+$|^\[/.test(u.hostname)) out.push(`site.config.json: ${k} is ${JSON.stringify(config[k])}, not a public https origin`);
   }
+  // Cloudflare's public test keys let every bot through (or no one), and the platform's real secret refuses their tokens.
+  if (/^[123]x0+/.test(config.turnstileSiteKey ?? '')) out.push('site.config.json: turnstileSiteKey is a public test key');
   const views = Object.fromEntries(VIEWS.map((v) => [v, read(`views/${v}.html`) ?? '']));
   for (const v of VIEWS) if (views[v].includes(PRESET_TEXT)) out.push(`views/${v}.html still holds the text of the preset (${PRESET_TEXT})`);
   out.push(...sampleProblems({ record: read(RECORD), report: read(REPORT), views, traces: TRACES.filter((f) => read(f) !== null) }));
@@ -152,11 +157,12 @@ export function liveProblems(root) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args[0] && args[0] !== '--build')) { console.error('usage: node scripts/check-live.mjs [--build]'); process.exit(2); }
-  const problems = liveProblems(ROOT);
+  const warnings = [], problems = liveProblems(ROOT, (w) => warnings.push(w));
   if (args[0] && ['dev', 'types'].includes(process.env.WRANGLER_COMMAND)) {
     console.log(problems.length ? `preview: ${problems.length} thing(s) keep this site offline (node scripts/check-live.mjs). Never with --tunnel or --remote: they make it reachable from outside` : 'check-live ok');
     process.exit(0);
   }
+  for (const w of warnings) console.log(w);
   for (const p of problems) console.log(`FAIL  ${p}`);
   console.log(problems.length ? `check-live: this site may not go online, ${problems.length} reason(s)` : 'check-live ok');
   process.exit(problems.length ? 1 : 0);

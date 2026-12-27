@@ -50,7 +50,7 @@ test('a brochure site has nothing of a shop in front, and nothing of the templat
   assert.deepEqual(files.filter((f) => /cart|checkout|catalog|commerce/i.test(f) && !f.startsWith('admin/')), []);
   for (const f of files.filter((x) => /^(?:core|views|public|setup)\/|^site\.config\.json$|^CLAUDE\.md$/.test(x))) assert.doesNotMatch(readFileSync(path.join(d, f), 'latin1'), /cart\b|checkout/i, f);
   assert.deepEqual(files.filter((f) => /^(?:presets|tests|catalog|docs|\.claude|fonts\/tools)\/|new-merchant|sync-core|import-catalog/.test(f)), []);
-  assert.deepEqual(readdirSync(path.join(d, 'scripts')).sort(), ['check-design-md.mjs', 'check-layers.mjs', 'check-live.mjs', 'check-locked.mjs', 'check-scope.mjs', 'check-uiux.mjs', 'core.manifest.json', 'lib', 'render-headers.mjs', 'uiux.config.json']);
+  assert.deepEqual(readdirSync(path.join(d, 'scripts')).sort(), ['check-design-md.mjs', 'check-layers.mjs', 'check-live.mjs', 'check-locked.mjs', 'check-scope.mjs', 'check-uiux.mjs', 'core.manifest.json', 'form-definitions.mjs', 'lib', 'render-headers.mjs', 'uiux.config.json']);
   // Line ends: the lock and the headers compare bytes, so the site needs the template's rule.
   assert.equal(read(d, '.gitattributes'), read(TPL, '.gitattributes'));
   assert.match(git(d, 'check-attr', 'eol', 'core/app.js').out, /eol: lf/);

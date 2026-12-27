@@ -18,6 +18,7 @@ export function createApi(cfg, fetchFn) {
     }
   }
   return {
+    redirect: (path, timeout) => get(`/api/v1/site/seo/redirect?path=${encodeURIComponent(path)}`, { timeout }),
     list: (etag, timeout) => get('/api/v1/site/content', { timeout, headers: etag ? { 'If-None-Match': `"${etag}"` } : {} }),
     doc: (key, timeout) => get(`/api/v1/site/content/${key}`, { timeout }),
     draft: (key, token, timeout) => get(`/api/v1/site/content/${key}/preview`, { timeout, headers: { 'X-Preview-Token': token } }),
