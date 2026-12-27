@@ -48,10 +48,12 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 
 沒有原樣輸出、運算式或函式呼叫。文字裡的 `<` 要寫成 `&lt;`。插槽放錯位置、白名單以外的元素與屬性、沒有關好的標籤，都會在守門時失敗並指出行號。
 樣板可以用一個 `<body class="…">` 包住全部內容來指定 class；`<head>` 由核心產生。`<nav>` 裡指向目前頁面的連結由核心加上 `aria-current`。
+有 `target` 的連結由核心加上 `rel="noopener noreferrer"`，和富文字相同；樣板寫的 `nofollow` 之類會保留，`opener` 會拿掉。
 
 ## 樣板可以用的資料
 
-- `site`：`name`、`description`、`phone`、`phone_url`、`email`、`email_url`、`address`、`hours`、`year`
+- `site`：`name`、`description`、`phone`、`phone_url`、`email`、`email_url`、`address`、`hours`、`map_url`、`line_url`、`year`
+  - `map_url`（地圖）與 `line_url`（LINE 加好友）在 `site.config.json` 的 `contact` 填，可以留空。只收完整的 `https://` 網址，填錯時守門會失敗。樣板用 `{{#if site.map_url}}` 包住按鈕，沒填就不顯示
 - `page`：`title`、`description`、`path`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`、`content`（後台內容的原始欄位，例如 `page.content.body`）
 - `articles`（只有 `home` 與 `news`，最近發佈的在前）：`title`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`
 

@@ -22,6 +22,8 @@
   {{#if site.email}}<div><dt>信箱</dt><dd><a href="{{link site.email_url}}">{{text site.email}}</a></dd></div>{{/if}}
   {{#if site.address}}<div><dt>地址</dt><dd>{{text site.address}}</dd></div>{{/if}}
   {{#if site.hours}}<div><dt>服務時間</dt><dd>{{text site.hours}}</dd></div>{{/if}}
+  {{#if site.map_url}}<div><dt>地圖</dt><dd><a href="{{link site.map_url}}" target="_blank">在地圖上查看</a></dd></div>{{/if}}
+  {{#if site.line_url}}<div><dt>LINE</dt><dd><a href="{{link site.line_url}}" target="_blank">加入 LINE 好友</a></dd></div>{{/if}}
 </dl>
 </main>
 <footer class="foot">

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createApp } from '../core/app.js';
 import { headersFile, securityHeaders } from '../core/headers.js';
-import { originOf, readConfig } from '../core/config.js';
+import { httpsLink, originOf, readConfig } from '../core/config.js';
 import { TOKEN, config, doc, read, site, views } from './helpers.mjs';
 
 const docs = [
@@ -145,6 +145,33 @@ test('site.config.json values that would weaken the CSP are refused', () => {
   }
   assert.equal(originOf('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
   assert.throws(() => readConfig({ ...config, publishableKey: 'secret' }), /publishableKey/);
+});
+
+const withContact = (over) => ({ ...config, contact: { ...config.contact, ...over } });
+const LINKS = { map_url: 'https://maps.example.com/?q=台北&z=16', line_url: 'https://line.example.com/R/ti/p/@example' };
+
+test('the map and LINE links are full https links or nothing', () => {
+  for (const [k, v] of Object.entries(LINKS)) assert.equal(readConfig(withContact({ [k]: v })).site[k], v);
+  for (const v of ['http://a.test/x', 'HTTPS://a.test/x', 'https:/a.test', 'https:a.test', 'https:///a.test', '//a.test/x', '/map', '#', 'a.test/x', 'javascript:alert(1)', 'data:text/html,x', 'mailto:a@a.test', 'tel:1', 'line://ti/p/x', 'https://', 'https://a', 'https://u@a.test/', 'https://u:p@a.test/', 'https://a.test/ x', ' https://a.test/', 'https://a.test/\n', 'https://a.test/\u0085', 'https://a.test\\@b.test/', 'https://a.test/"x', 'https://a.test/<x>', 'https://a.test:99999/', `https://a.test/${'a'.repeat(2048)}`, ' ', null, 0, false, {}, ['https://a.test/']]) {
+    assert.equal(httpsLink(v), '', String(v));
+    for (const k of Object.keys(LINKS)) assert.throws(() => readConfig(withContact({ [k]: v })), { message: `site.config.json: contact.${k} must be a full https link such as https://www.example.com/x, or empty` }, String(v));
+  }
+  for (const v of ['', undefined]) assert.equal(readConfig(withContact({ map_url: v, line_url: v })).site.map_url, '');
+  const { contact, ...none } = config;
+  assert.deepEqual([readConfig(none).site.map_url, readConfig(none).site.line_url], ['', '']);
+});
+
+test('the map and LINE buttons show when the link is set and are left out when it is not', async () => {
+  const page = async (over) => {
+    const app = createApp({ config: withContact(over), views, seed: null, fetch: async () => { throw new TypeError('network'); }, log() {} });
+    return (await app.fetch(new Request('https://www.example.com/contact'), {}, { waitUntil() {} })).text();
+  };
+  const both = await page(LINKS);
+  assert.ok(both.includes('<a href="https://maps.example.com/?q=台北&amp;z=16" target="_blank" rel="noopener noreferrer">'));
+  assert.ok(both.includes('<a href="https://line.example.com/R/ti/p/@example" target="_blank" rel="noopener noreferrer">'));
+  const one = await page({ line_url: LINKS.line_url });
+  assert.ok(!one.includes('在地圖上查看') && one.includes('加入 LINE 好友'));
+  assert.ok(!/在地圖上查看|LINE|target=/.test(await page({ map_url: '', line_url: '' })));
 });
 
 /* ---- draft preview ---- */

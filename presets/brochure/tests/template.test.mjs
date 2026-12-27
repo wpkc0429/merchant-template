@@ -34,6 +34,18 @@ test('links and images are checked and leave no attribute behind when unsafe', (
   assert.equal(run('<img src="{{image u}}" alt="a">', { u: 'https://images.example.com/x.png' }), '<img src="https://images.example.com/x.png" alt="a">');
 });
 
+test('a link that opens another window gets the same rel as in rich text', () => {
+  const plain = '<a href="https://a.test/" target="_blank" rel="noopener noreferrer">x</a>';
+  const src = '<a href="https://a.test/" target="_blank">x</a>';
+  assert.equal(run(src), plain);
+  assert.equal(run('<div>{{rich b}}</div>', { b: src }), `<div>${plain}</div>`);
+  assert.equal(run('<a href="{{link u}}" target="_blank">x</a>', { u: 'https://a.test/' }), plain);
+  for (const rel of ['opener', 'OPENER', '&#111;pener', '', 'noreferrer opener']) assert.equal(run(`<a rel="${rel}" href="https://a.test/" target="_blank">x</a>`), plain, rel);
+  assert.equal(run('<a rel="nofollow &quot;x" href="/" target="other">x</a>'), '<a href="/" target="other" rel="noopener noreferrer nofollow &quot;x">x</a>');
+  assert.equal(run('<a rel="nofollow" href="https://a.test/">x</a>'), '<a rel="nofollow" href="https://a.test/">x</a>');
+  assert.throws(() => compile('<a target="_blank" rel="{{text a}}" href="/">x</a>'), /no slot is allowed in rel/);
+});
+
 test('rich text is sanitized on the way out', () => {
   assert.equal(run('<div>{{rich b}}</div>', { b: '<p onclick=x>a</p><script>1</script></div>' }), '<div><p>a</p></div>');
 });

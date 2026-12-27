@@ -159,7 +159,15 @@ export function compile(source, name = 'view') {
     }
     if (t.name === 'form' && t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
     emit(`<${t.name}`);
-    for (const a of t.attrs) attribute(t, a);
+    // A link that opens another window gets the same rel as in rich text; the view may add words such as nofollow.
+    const newWindow = t.name === 'a' && t.attrs.some((a) => a.name === 'target');
+    let rel = 'noopener noreferrer';
+    for (const a of t.attrs) {
+      if (newWindow && a.name === 'rel' && !a.value.match(MARK)) {
+        for (const w of decodeRefs(a.value).toLowerCase().split(/\s+/)) if (w && !/^(?:opener|noopener|noreferrer)$/.test(w)) rel += ` ${w}`;
+      } else attribute(t, a);
+    }
+    if (newWindow) emit(` rel="${escapeHtml(rel)}"`);
     const href = t.name === 'a' && open.includes('nav') && t.attrs.find((a) => a.name === 'href' && /^\/[a-z0-9/-]*$/.test(a.value));
     if (href) nodes.push({ op: 'current', href: href.value });
     emit(isSvg && t.selfClosing ? '/>' : '>');

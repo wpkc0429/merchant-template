@@ -8,7 +8,7 @@
   "imageOrigin": "https://images.example.com",
   "publishableKey": "pk_REPLACE_WITH_PUBLISHABLE_KEY",
   "shareImage": "",
-  "contact": { "phone": "", "email": "hello@example.com", "address": "", "hours": "" },
+  "contact": { "phone": "", "email": "hello@example.com", "address": "", "hours": "", "map_url": "", "line_url": "" },
   "pages": {
     "home": { "title": "", "description": "" },
     "about": { "title": "關於我們", "description": "" },
