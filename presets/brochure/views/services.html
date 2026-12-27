@@ -1,0 +1,29 @@
+<body class="site">
+<a class="skip" href="#main">跳到主要內容</a>
+<header class="top">
+  <div class="wrap top__bar">
+    <a class="brand" href="/">{{text site.name}}</a>
+    <nav aria-label="主要導覽">
+      <ul>
+        <li><a href="/">首頁</a></li>
+        <li><a href="/about">關於我們</a></li>
+        <li><a href="/services">服務</a></li>
+        <li><a href="/news">最新消息</a></li>
+        <li><a href="/contact">聯絡我們</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+<h1>服務</h1>
+<p class="lede">這一頁介紹服務。套用主題後，這裡會換成主題的內容。</p>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>{{text site.name}}</p>
+    {{#if site.phone}}<p>電話 <a href="{{link site.phone_url}}">{{text site.phone}}</a></p>{{/if}}
+    {{#if site.email}}<p>信箱 <a href="{{link site.email_url}}">{{text site.email}}</a></p>{{/if}}
+    <p>© {{text site.year}} {{text site.name}}</p>
+  </div>
+</footer>
+</body>

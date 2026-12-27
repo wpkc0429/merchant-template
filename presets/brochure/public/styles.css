@@ -1,0 +1,47 @@
+/* Placeholder design of the brochure preset. The tokens equal DESIGN.md (scripts/check-design-md.mjs). */
+:root {
+  --f-display: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --f-serif: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --f-sans: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --accent: #2f5d8a;
+  --paper: #f5f3ef;
+  --ink: #1c1c1e;
+  --ink-soft: #3a3a3c;
+  --muted: #605f5c;
+  --error: #b3261e;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --btn-r: 100px;
+  --line: rgba(28, 28, 30, .18);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.8 var(--f-sans); overflow-wrap: anywhere; }
+img { display: block; max-width: 100%; height: auto; border-radius: var(--r-md); }
+a { color: var(--accent); }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.3; text-wrap: balance; }
+h1 { font-size: 40px; margin: 0 0 16px; }
+.wrap { width: min(100% - 40px, 960px); margin-inline: auto; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; padding: 12px; background: var(--paper); }
+.top { border-bottom: 1px solid var(--line); }
+.top__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding-block: 8px; }
+.brand { font-weight: 700; text-decoration: none; color: var(--ink); }
+nav ul { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; list-style: none; }
+nav a { display: inline-block; padding: 10px 0; text-decoration: none; }
+nav a[aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+main { padding-block: 48px 72px; }
+.lede { font-size: 20px; color: var(--ink-soft); }
+.meta { color: var(--muted); font-size: 14px; }
+.news { display: grid; gap: 32px; padding: 0; list-style: none; }
+.news h2, .news h3 { margin: 0; font-size: 22px; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+.tags li { padding: 2px 12px; border: 1px solid var(--line); border-radius: var(--btn-r); font-size: 14px; }
+.prose table { display: block; overflow-x: auto; border-collapse: collapse; }
+.prose th, .prose td { padding: 8px 12px; border: 1px solid var(--line); text-align: left; }
+dt { color: var(--muted); }
+dd { margin: 0 0 16px; }
+.foot { border-top: 1px solid var(--line); padding-block: 24px; color: var(--ink-soft); font-size: 14px; }
+@media (max-width: 480px) { h1 { font-size: 30px; } .lede { font-size: 18px; } }

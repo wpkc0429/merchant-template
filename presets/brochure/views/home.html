@@ -1,0 +1,47 @@
+<body class="site">
+<a class="skip" href="#main">跳到主要內容</a>
+<header class="top">
+  <div class="wrap top__bar">
+    <a class="brand" href="/">{{text site.name}}</a>
+    <nav aria-label="主要導覽">
+      <ul>
+        <li><a href="/">首頁</a></li>
+        <li><a href="/about">關於我們</a></li>
+        <li><a href="/services">服務</a></li>
+        <li><a href="/news">最新消息</a></li>
+        <li><a href="/contact">聯絡我們</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+<h1>{{text site.name}}</h1>
+<p class="lede">{{text site.description}}</p>
+<section aria-labelledby="latest">
+  <h2 id="latest">最新消息</h2>
+  {{#if articles}}
+  <ul class="news">
+    {{#each articles 3}}
+    <li>
+      {{#if item.image}}<img src="{{image item.image}}" alt="" loading="lazy">{{/if}}
+      <p class="meta"><time datetime="{{text item.date}}">{{text item.date_text}}</time>{{#if item.category}} <span>{{text item.category}}</span>{{/if}}</p>
+      <h3><a href="{{link item.url}}">{{text item.title}}</a></h3>
+      {{#if item.summary}}<p>{{text item.summary}}</p>{{/if}}
+    </li>
+    {{/each}}
+  </ul>
+  <p><a href="/news">看全部消息</a></p>
+  {{else}}
+  <p>目前還沒有消息。</p>
+  {{/if}}
+</section>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>{{text site.name}}</p>
+    {{#if site.phone}}<p>電話 <a href="{{link site.phone_url}}">{{text site.phone}}</a></p>{{/if}}
+    {{#if site.email}}<p>信箱 <a href="{{link site.email_url}}">{{text site.email}}</a></p>{{/if}}
+    <p>© {{text site.year}} {{text site.name}}</p>
+  </div>
+</footer>
+</body>
