@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --show-interactive-dev-session=false",
+    "deploy": "node scripts/check-live.mjs && wrangler deploy --config wrangler.jsonc",
     "check": "node scripts/check-layers.mjs --check"
   },
   "devDependencies": {

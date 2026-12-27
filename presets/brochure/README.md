@@ -16,6 +16,7 @@ node scripts/check-layers.mjs --check   # 守門：樣板、公開檔案、設�
 node scripts/render-headers.mjs         # 改了 site.config.json 的來源後，重寫 public/_headers
 npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要（Node 22.19 以上）
 npm run dev                             # 本機模擬，不需要帳號
+npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
 node tests/dev-check.mjs                # 用 wrangler dev 加假平台跑一遍（範本 repo 才有）
 node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有）
@@ -23,7 +24,7 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 
 ## 上線前檢查
 
-主題帶來的文字是虛構的，只能在本機看。`wrangler.jsonc` 的 `build` 讓 `wrangler` 在每次執行前先跑 `check-live.mjs --build`，
+主題帶來的文字是虛構的，只能在本機預覽。`wrangler.jsonc` 的 `build` 讓 `wrangler` 在每次執行前先跑 `check-live.mjs --build`，
 判斷依據是 `wrangler` 自己填的指令名稱：
 
 | 指令 | 示範內容 |
@@ -35,7 +36,18 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 `sample_content` 改成 `false`；某一句剛好適用時，在那一筆寫上 `"confirmation": { "by": "姓名", "at": "日期" }`。
 檢查只看文字有沒有換，不判斷新文字是否屬實，也看不到圖片內容。
 
-不要拿掉 `build` 那一段：拿掉之後 `wrangler deploy` 就不會檢查。
+沒有套主題時，範本的「套用主題後，這裡會換成主題的內容」也要先換掉。
+
+**這兩種用法擋不住，不要用：**
+
+- `wrangler dev --tunnel`，或在 `wrangler dev` 的終端畫面按 `t`：會開一個公開網址，外人看得到示範內容。
+- `wrangler dev --remote`：在 Cloudflare 上執行，不是本機。
+
+`wrangler` 對它們回報的都是 `dev`，檢查分不出來；按鍵更是在檢查之後才發生。`npm run dev` 已關掉那些按鍵，請用它預覽。
+
+`wrangler.jsonc` 的 `build` 必須和範本完全相同，多一個 `cwd` 也不行。資料夾裡也不能有 `wrangler.json`、`wrangler.toml` 或
+`.wrangler/deploy/config.json`：`wrangler` 會改讀它們，直接執行 `wrangler deploy` 時就不會檢查。守門會指出這些情況；
+`npm run deploy` 先跑檢查，再指定 `wrangler.jsonc`，所以不受影響。
 
 ## 頁面
 

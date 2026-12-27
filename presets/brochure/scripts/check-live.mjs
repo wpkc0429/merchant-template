@@ -4,15 +4,19 @@
      node scripts/check-live.mjs           every reason why not
      node scripts/check-live.mjs --build   the same, as the build step of wrangler (wrangler.jsonc, "build")
 
-   Sample content of a theme may be looked at on this machine and nowhere else. The two are told apart by what wrangler itself
-   says it is doing: it runs the build step with WRANGLER_COMMAND set, over any value from outside. Only "dev" (the local
+   Sample content of a theme is for a preview on this machine only. What may run is decided by what wrangler itself says it is
+   doing: it runs the build step with WRANGLER_COMMAND set, over any value from outside. Only "dev" (the local
    preview) and "types" (writes a type file) may go on with sample content. A deploy, an upload of a version, a command that
    is not known here and a missing name all need the full check. No setting, argument or host name turns it off.
+   NOT stopped here: "wrangler dev --tunnel" (or the key t in its terminal session), which opens a public address, and
+   "wrangler dev --remote", which runs on Cloudflare. wrangler calls all of them "dev" and does not tell the build step more, and
+   the key comes after it. Never use them with sample content; "npm run dev" starts without the keys.
 
-   Refused: the template itself; a site that fails its layer guard; a wrangler.jsonc without this build step; placeholders and
-   example origins; and sample content:
+   Refused: the template itself; a site that fails its layer guard (that includes a wrangler.jsonc without exactly
+   this build step, or other settings that wrangler would read instead); placeholders and example origins; the text of the preset;
+   and sample content:
      * site.theme.json without a readable setup/theme-report.json, or the report without the record
-     * views that a theme made (data-block) without either file
+     * views that a theme made (data-block), or any other file of one in setup/, without either file
      * sample_content other than false; a report that is not the one the theme was applied with (sample_content and the
        confirmations may differ, nothing else)
      * the words 本頁為設計示意 in a view
@@ -28,7 +32,9 @@ import { decodeRefs, tokenize } from '../core/html.js';
 import { VIEWS } from '../core/pages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const RECORD = 'site.theme.json', REPORT = 'setup/theme-report.json', MARKER = '本頁為設計示意';
+const RECORD = 'site.theme.json', REPORT = 'setup/theme-report.json', MARKER = '本頁為設計示意', PRESET_TEXT = '套用主題後，這裡會換成主題的內容';
+// What a theme leaves in setup/ besides the report. setup/forms.json is not listed: a site without a theme may have its own.
+const TRACES = ['setup/theme-sample.json', 'setup/theme-licenses.json', 'setup/licenses'];
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 /* ---- the texts of a view ----
@@ -84,13 +90,14 @@ function isWhole(report, record) {
 }
 
 /** Every reason why sample content keeps the site offline. `record` and `report` are the texts of the two files, or null;
-    `views` is { name: html }. */
-export function sampleProblems({ record, report, views }) {
+    `views` is { name: html }, `traces` the names of TRACES that exist. */
+export function sampleProblems({ record, report, views, traces = [] }) {
   const out = [];
   for (const [v, html] of Object.entries(views)) if (html.includes(MARKER)) out.push(`views/${v}.html still says ${MARKER}`);
   if (record === null && report === null) {
     const made = Object.keys(views).filter((v) => /\sdata-block\s*=/i.test(views[v]));
     if (made.length) out.push(`${made.map((v) => `views/${v}.html`).join(', ')}: made by a theme (data-block), but ${RECORD} and ${REPORT} are gone: restore them from git`);
+    if (traces.length) out.push(`a theme was applied (${traces.join(', ')}), but ${RECORD} and ${REPORT} are gone: restore them from git`);
     return out;
   }
   const read = (name, text, ok) => {
@@ -115,7 +122,6 @@ export function sampleProblems({ record, report, views }) {
 }
 
 /* ---- the site ---- */
-const BUILD = 'node scripts/check-live.mjs --build';
 const EXAMPLE = /(?:^|\.)(?:example(?:\.(?:com|net|org))?|test|invalid|localhost|local)$/i;
 
 export function liveProblems(root) {
@@ -131,16 +137,15 @@ export function liveProblems(root) {
   const guard = spawnSync(process.execPath, ['scripts/check-layers.mjs', '--check'], { cwd: root, encoding: 'utf8' });
   if (guard.status !== 0) out.push(`the layer guard fails:\n${`${guard.stdout}${guard.stderr}`.trimEnd()}`);
   for (const f of ['site.config.json', 'wrangler.jsonc']) if (/REPLACE_WITH_/.test(read(f) ?? '')) out.push(`${f} still holds REPLACE_WITH_ values`);
-  let build;
-  try { build = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')).build?.command; } catch { /* undefined below */ }
-  if (build !== BUILD) out.push(`wrangler.jsonc: build.command must be "${BUILD}", so that every upload runs this check`);
   try { config = JSON.parse(read('site.config.json')) ?? {}; } catch { /* the guard says so */ }
   for (const k of ['siteUrl', 'apiOrigin', 'imageOrigin']) {
     let u = null;
     try { u = new URL(config[k]); } catch { /* refused below */ }
     if (u?.protocol !== 'https:' || EXAMPLE.test(u.hostname) || /^[\d.]+$|^\[/.test(u.hostname)) out.push(`site.config.json: ${k} is ${JSON.stringify(config[k])}, not a public https origin`);
   }
-  out.push(...sampleProblems({ record: read(RECORD), report: read(REPORT), views: Object.fromEntries(VIEWS.map((v) => [v, read(`views/${v}.html`) ?? ''])) }));
+  const views = Object.fromEntries(VIEWS.map((v) => [v, read(`views/${v}.html`) ?? '']));
+  for (const v of VIEWS) if (views[v].includes(PRESET_TEXT)) out.push(`views/${v}.html still holds the text of the preset (${PRESET_TEXT})`);
+  out.push(...sampleProblems({ record: read(RECORD), report: read(REPORT), views, traces: TRACES.filter((f) => read(f) !== null) }));
   return out;
 }
 
@@ -149,7 +154,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (args.length > 1 || (args[0] && args[0] !== '--build')) { console.error('usage: node scripts/check-live.mjs [--build]'); process.exit(2); }
   const problems = liveProblems(ROOT);
   if (args[0] && ['dev', 'types'].includes(process.env.WRANGLER_COMMAND)) {
-    console.log(problems.length ? `preview on this machine only: ${problems.length} thing(s) keep this site offline (node scripts/check-live.mjs)` : 'check-live ok');
+    console.log(problems.length ? `preview: ${problems.length} thing(s) keep this site offline (node scripts/check-live.mjs). Never with --tunnel or --remote: they make it reachable from outside` : 'check-live ok');
     process.exit(0);
   }
   for (const p of problems) console.log(`FAIL  ${p}`);

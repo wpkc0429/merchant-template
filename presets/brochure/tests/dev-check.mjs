@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Runs the preset in `wrangler dev` (local simulation, no account) against a fake platform API and checks it over HTTP.
+// Runs the preset in `wrangler dev` (local simulation, no account) against a fake platform API and checks it over HTTP, and
+// lets the real wrangler refuse a deploy (always --dry-run, without an account) while the site holds sample content.
 //   cd presets/brochure && npm ci --ignore-scripts && node tests/dev-check.mjs
 // It works in a temporary copy, stops only what it started, and is not part of tests/run.mjs because it needs wrangler.
 import http from 'node:http';
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -36,7 +37,7 @@ try {
   const base = `http://127.0.0.1:${port}`;
   let output = '';
   const start = async () => {
-    child = spawn(process.execPath, [path.join(PRESET, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--ip', '127.0.0.1', '--port', String(port), '--show-interactive-dev-session=false'],
+    child = spawn(process.execPath, [path.join(PRESET, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--ip', '127.0.0.1', '--port', String(port), ...JSON.parse(readFileSync(path.join(PRESET, 'package.json'), 'utf8')).scripts.dev.split(' ').slice(2)],
       { cwd: dir, detached: process.platform !== 'win32', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_API_TOKEN: '', CLOUDFLARE_ACCOUNT_ID: '', CI: '1' } });
     child.stdout.on('data', (d) => { output += d; }); child.stderr.on('data', (d) => { output += d; });
     for (let i = 0; i < 120; i++) { try { await fetch(`${base}/styles.css`); return; } catch { if (/\[ERROR\]|ERROR/.test(output)) break; await sleep(500); } }
@@ -79,6 +80,32 @@ try {
     const files = all(path.join(dir, '.wrangler/state')).map((f) => readFileSync(f).toString('utf8'));
     assert.ok(files.some((t) => t.includes('內文 hello')));
     assert.ok(!files.some((t) => t.includes('草稿內文') || t.includes(TOKEN)));
+  });
+  await check('a deploy with sample content is refused by wrangler itself; the finished site passes', () => {
+    const edit = (f, fn) => writeFileSync(path.join(dir, f), fn(readFileSync(path.join(dir, f), 'utf8')));
+    const run = (...a) => { const r = spawnSync(process.execPath, a, { cwd: dir, encoding: 'utf8', env: { ...process.env, WRANGLER_COMMAND: 'dev', WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_API_TOKEN: '', CLOUDFLARE_ACCOUNT_ID: '', CI: '1' } }); return { code: r.status, out: r.stdout + r.stderr }; };
+    const out = path.join(dir, 'out'), deploy = () => { rmSync(out, { recursive: true, force: true }); return run(path.join(PRESET, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', out); };
+    edit('template.json', (t) => t.replace('"isTemplate": true', '"isTemplate": false'));
+    edit('site.config.json', (t) => JSON.stringify({ ...JSON.parse(t), siteUrl: 'https://www.brochure-site.dev', apiOrigin: 'https://api.brochure-site.dev', imageOrigin: 'https://img.brochure-site.dev', publishableKey: 'pk_testkey123456' }));
+    edit('wrangler.jsonc', (t) => t.replace('REPLACE_WITH_KV_NAMESPACE_ID', '0'.repeat(32)));
+    for (const f of ['views/about.html', 'views/services.html']) edit(f, (t) => t.replace('套用主題後，這裡會換成主題的內容。', ''));
+    assert.equal(run('scripts/render-headers.mjs').code, 0);
+    assert.equal(run('scripts/check-layers.mjs', '--update').code, 0); // the lock of this temporary copy only
+    let r = deploy();
+    assert.equal(r.code, 0, r.out);
+    assert.ok(existsSync(out));
+    const about = readFileSync(path.join(dir, 'views/about.html'), 'utf8');
+    edit('views/about.html', (t) => t.replace('</main>', '<p>本頁為設計示意，內容虛構</p></main>'));
+    r = deploy();
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /check-live\.mjs --build/);
+    assert.match(r.out, /views\/about\.html still says 本頁為設計示意/);
+    assert.equal(existsSync(out), false, 'nothing was bundled');
+    writeFileSync(path.join(dir, 'views/about.html'), about);
+    writeFileSync(path.join(dir, 'setup/theme-sample.json'), '{}');
+    r = deploy();
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /a theme was applied/);
   });
   await check('no worker error was logged', () => assert.ok(!/page_failed|Uncaught|kv_\w+_failed/.test(output), output.slice(-1500)));
 } catch (e) { failed++; console.log(`FAIL  ${e.message}`); } finally {

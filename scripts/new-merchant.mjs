@@ -32,7 +32,7 @@
    from site to site, so a preset that does not match its own lock is refused before anything is written.
    ============================================================ */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { originProblem } from './render-headers.mjs';
@@ -212,10 +212,24 @@ function createBrochure({ dest, tpl, name, slug, api, site, admin, img, publisha
   const root = path.join(templateRoot, 'presets', 'brochure');
   const own = readJson(path.join(root, 'template.json'));
   if (own.preset !== 'brochure' || own.isTemplate !== true) throw new Error('presets/brochure/template.json is not the brochure preset');
+  if (/[{}]/.test(name)) throw new Error('--name must not contain { or } (the admin copy reads them as placeholders)');
   // The lock of the new site is the reviewed one of the template: a changed core must not become valid by making a site from it.
   run(root, ['scripts/check-layers.mjs', '--check']);
+  const made = []; // the folders that were not there, the innermost first
+  for (let d = dest; !existsSync(d); d = path.dirname(d)) made.push(d);
   mkdirSync(dest, { recursive: true });
+  try { return fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }); }
+  catch (e) {
+    // The target was empty or not there, so all of it is ours; a folder above goes only when nothing else is in it.
+    try {
+      for (const f of readdirSync(dest)) rmSync(path.join(dest, f), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      for (const d of made) rmdirSync(d);
+    } catch (e2) { throw new Error(`${e.message}\nCould not remove everything that was written to ${dest}: ${e2.message}`); }
+    throw e;
+  }
+}
 
+function fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }) {
   const all = listFiles(templateRoot), at = 'presets/brochure/';
   const files = [
     ...all.filter((f) => inPaths(f, SHARED) && !inPaths(f, tpl.templateOnlyPaths || [])).map((f) => [f, f]),
@@ -272,11 +286,14 @@ node scripts/check-layers.mjs --check   # 守門
 node scripts/render-headers.mjs         # 改了 site.config.json 的來源後執行
 npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要
 npm run dev                             # 本機預覽，示範內容可以用
+npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
 \`\`\`
 
-上線前檢查由 \`wrangler.jsonc\` 的 \`build\` 執行：除了本機預覽，所有上傳到 Cloudflare 的指令都會先跑，沒過就停止，沒有略過的選項。
-請不要拿掉那一段設定。
+上線前檢查由 \`wrangler.jsonc\` 的 \`build\` 執行：所有上傳到 Cloudflare 的指令都會先跑，沒過就停止，沒有略過的選項。
+請不要更動那一段設定，也不要另外放 \`wrangler.json\` 或 \`wrangler.toml\`。
+
+預覽示範內容只用 \`npm run dev\`。不要用 \`wrangler dev --tunnel\` 或 \`--remote\`：外人會看得到，而檢查擋不住。
 ${admin ? `\n後台網址：${admin.origin}\n` : ''}`;
 }
 

@@ -2,7 +2,7 @@
 // disk, so these tests also run while a reviewed core change waits for its new lock.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { TEMPLATE, V1, tmp, cleanup, node, git, read, write, makeMerchant } from './helpers.mjs';
 import { createMerchant } from '../scripts/new-merchant.mjs';
@@ -40,9 +40,9 @@ test('a brochure site: values, records, one clean commit and every guard', () =>
   const called = [...read(d, '.github/workflows/guards.yml').matchAll(/node (\S+\.mjs)/g)].map((m) => m[1]);
   assert.ok(called.length >= 6);
   for (const f of called) assert.ok(existsSync(path.join(d, f)), f);
-  // What is left before it may go online is the KV id.
+  // What is left before it may go online is the KV id, and the texts of the preset.
   const live = node(['scripts/check-live.mjs'], d);
-  assert.deepEqual(live.out.match(/^FAIL .*/gm), ['FAIL  wrangler.jsonc still holds REPLACE_WITH_ values']);
+  assert.deepEqual(live.out.match(/^FAIL .*/gm), ['FAIL  wrangler.jsonc still holds REPLACE_WITH_ values', ...['about', 'services'].map((v) => `FAIL  views/${v}.html still holds the text of the preset (套用主題後，這裡會換成主題的內容)`)]);
 });
 
 test('a brochure site has nothing of a shop in front, and nothing of the template', () => {
@@ -83,6 +83,32 @@ test('bad input is refused before anything is written', () => {
   write(target, 'keep.txt', 'mine');
   assert.throws(() => make({ target }), /not empty/);
   assert.deepEqual(readdirSync(target), ['keep.txt']);
+});
+
+test('a name with braces is refused before anything is written; the admin copy reads them as placeholders', () => {
+  const target = path.join(tmp(), 'a', 'site');
+  for (const name of ['{x}', 'A {', '} B']) assert.throws(() => make({ name, target }), /--name must not contain \{ or \}/, name);
+  assert.equal(existsSync(path.dirname(target)), false);
+});
+
+test('a run that fails halfway leaves nothing behind, and an empty folder that was there stays', () => {
+  const bad = templateCopy();
+  write(bad, 'scripts/check-design-md.mjs', 'console.log("no contrast"); process.exit(1);');
+  const outer = tmp(), fresh = path.join(outer, 'a', 'b', 'site'), empty = path.join(tmp(), 'site');
+  mkdirSync(empty);
+  assert.throws(() => make({ templateRoot: bad, target: fresh }), /no contrast/);
+  assert.deepEqual(readdirSync(outer), []);
+  assert.throws(() => make({ templateRoot: bad, target: empty }), /no contrast/);
+  assert.deepEqual(readdirSync(empty), []);
+  // The last step: git, whose object files are read-only.
+  const hooks = path.join(tmp(), 'hooks'), was = { ...process.env };
+  write(hooks, 'pre-commit', '#!/bin/sh\necho not today >&2\nexit 1\n');
+  chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: hooks });
+  try { for (const target of [fresh, empty]) assert.throws(() => make({ target }), /git .*not today/s); }
+  finally { for (const k of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) if (k in was) process.env[k] = was[k]; else delete process.env[k]; }
+  assert.deepEqual([readdirSync(outer), readdirSync(empty)], [[], []]);
+  assert.ok(existsSync(path.join(make({ target: empty }), 'core/app.js')), 'and then it works');
 });
 
 test('the contrast check of a brochure site: the admin part is the template\'s, no pair is left unchecked', () => {

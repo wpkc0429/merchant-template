@@ -44,6 +44,17 @@ const BROKEN = {
   'public version URLs': [(d) => edit(d, 'wrangler.jsonc', '"preview_urls": false', '"preview_urls": true'), /preview_urls/],
   'usage reports': [(d) => edit(d, 'wrangler.jsonc', '"send_metrics": false', '"send_metrics": true'), /send_metrics/],
   'other entry file': [(d) => edit(d, 'wrangler.jsonc', 'core/worker.js', 'other.js'), /wrangler\.jsonc needs main/],
+  'a wrangler.json, which wrangler would read instead': [(d) => put(d, 'wrangler.json', '{}'), /wrangler\.json: wrangler would read it/],
+  'the same in other letters': [(d) => put(d, 'Wrangler.JSON', '{}'), /Wrangler\.JSON: wrangler would read it/],
+  'a wrangler.toml': [(d) => put(d, 'wrangler.toml', ''), /wrangler\.toml: wrangler would read it/],
+  'a settings file of the new kind': [(d) => put(d, 'cloudflare.config.ts', ''), /cloudflare\.config\.ts: wrangler would read it/],
+  'a redirect to other settings': [(d) => put(d, '.wrangler/deploy/config.json', '{"configPath":"../../x.json"}'), /\.wrangler\/deploy\/config\.json: wrangler would read it/],
+  'no build step': [(d) => edit(d, 'wrangler.jsonc', '"build": {', '"bild": {'), /wrangler\.jsonc needs build to be exactly/],
+  'another build step': [(d) => edit(d, 'wrangler.jsonc', 'check-live.mjs --build', 'render-headers.mjs'), /needs build to be exactly/],
+  'the build step in another folder': [(d) => edit(d, 'wrangler.jsonc', '"watch_dir": "setup"', '"watch_dir": "setup", "cwd": "other"'), /needs build to be exactly/],
+  'another watched folder': [(d) => edit(d, 'wrangler.jsonc', '"watch_dir": "setup"', '"watch_dir": "views"'), /needs build to be exactly/],
+  'an environment with its own build step': [(d) => edit(d, 'wrangler.jsonc', '"main":', '"env": { "live": { "build": { "command": "exit 0" } } },\n  "main":'), /wrangler\.jsonc needs no "env" section/],
+  'a core module replaced while bundling': [(d) => edit(d, 'wrangler.jsonc', '"main":', '"alias": { "./app.js": "./other.js" },\n  "main":'), /wrangler\.jsonc needs no "alias"/],
   'runtime dependency': [(d) => edit(d, 'package.json', '"devDependencies"', '"dependencies": { "x": "1.0.0" },\n  "devDependencies"'), /no runtime dependencies/],
   'version range': [(d) => edit(d, 'package.json', '"wrangler": "', '"wrangler": "^'), /one exact version/],
   'changed core': [(d) => appendFileSync(path.join(d, 'core/urls.js'), '\n'), /core\/urls\.js: the locked core was changed/],
@@ -60,6 +71,34 @@ test('the guard refuses', async (t) => {
       assert.equal(r.code, 1, r.out);
       assert.match(r.out, message);
     });
+  }
+});
+
+test('a wrangler.json in a folder above is refused: wrangler looks there before it takes wrangler.jsonc', () => {
+  const outer = path.join(tmp, 'outer'), dir = path.join(outer, 'a', 'site');
+  mkdirSync(path.dirname(dir), { recursive: true });
+  cpSync(copy(), dir, { recursive: true });
+  assert.equal(node(dir, 'scripts/check-layers.mjs').code, 0);
+  put(outer, 'wrangler.json', '{}');
+  const r = node(dir, 'scripts/check-layers.mjs');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /wrangler\.json: wrangler would read it/);
+});
+
+test('the lock holds the deploy check and the contrast settings; without --check the guard says that it did not compare', () => {
+  for (const f of ['scripts/check-live.mjs', 'scripts/uiux.config.json']) {
+    const dir = copy();
+    assert.equal(node(dir, 'scripts/check-layers.mjs', '--update').code, 0); // this scratch copy only
+    let r = node(dir, 'scripts/check-layers.mjs', '--check');
+    assert.deepEqual([r.code, r.out], [0, 'layer guard ok\n']);
+    appendFileSync(path.join(dir, f), '\n');
+    r = node(dir, 'scripts/check-layers.mjs');
+    assert.deepEqual([r.code, r.out], [0, 'layer guard ok (locked core NOT compared; use --check)\n']);
+    r = node(dir, 'scripts/check-layers.mjs', '--check');
+    assert.equal(r.code, 1);
+    assert.match(r.out, new RegExp(`FAIL  ${f.replaceAll('.', '\\.')}: the locked core was changed`));
+    rmSync(path.join(dir, f));
+    assert.match(node(dir, 'scripts/check-layers.mjs', '--check').out, new RegExp(`FAIL  ${f.replaceAll('.', '\\.')}: the locked core lost this file`));
   }
 });
 

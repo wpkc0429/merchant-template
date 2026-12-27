@@ -11,6 +11,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { readConfig } from '../core/config.js';
 import { headersFile } from '../core/headers.js';
 import { tokenize } from '../core/html.js';
@@ -74,6 +75,18 @@ const cfg = raw && attempt('', () => readConfig(raw));
 if (cfg && (!existsSync(path.join(ROOT, 'public/_headers')) || read('public/_headers') !== headersFile(cfg))) fail('public/_headers differs from core/headers.js and site.config.json: run node scripts/render-headers.mjs');
 attempt('setup/seed.json: ', () => { if (!Array.isArray(JSON.parse(read('setup/seed.json')).documents)) throw new Error('needs a "documents" list'); });
 
+// wrangler takes the first wrangler.json here or in any folder above before it looks for wrangler.jsonc, and a deploy follows
+// .wrangler/deploy/config.json. Then nothing in wrangler.jsonc counts, the build step (scripts/check-live.mjs) neither.
+const other = (f) => fail(`${f}: wrangler would read it instead of wrangler.jsonc, without the deploy check: remove it`);
+for (const n of readdirSync(ROOT)) if (/^(?:wrangler|cloudflare)\./i.test(n) && n !== 'wrangler.jsonc') other(n);
+if (existsSync(path.join(ROOT, '.wrangler/deploy/config.json'))) other('.wrangler/deploy/config.json');
+for (let d = path.dirname(ROOT); ; d = path.dirname(d)) {
+  if (existsSync(path.join(d, 'wrangler.json'))) other(path.join(d, 'wrangler.json'));
+  if (d === path.dirname(d)) break;
+}
+
+// Whole, because any other key changes what runs: "cwd" would take a script of the same name from another folder.
+const BUILD = { command: 'node scripts/check-live.mjs --build', watch_dir: 'setup' };
 const wrangler = attempt('wrangler.jsonc (only whole-line comments are read): ', () => JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')));
 if (wrangler) {
   const need = {
@@ -82,6 +95,8 @@ if (wrangler) {
     'preview_urls false (version URLs are public)': wrangler.preview_urls === false,
     'send_metrics false': wrangler.send_metrics === false,
     'a KV binding named CONTENT': wrangler.kv_namespaces?.some((k) => k.binding === 'CONTENT'),
+    [`build to be exactly ${JSON.stringify(BUILD)} (the deploy check runs before every upload)`]: isDeepStrictEqual(wrangler.build, BUILD),
+    'no "alias", "define", "rules", "no_bundle", "base_dir" or "site" (they could change what the locked core does)': !['alias', 'define', 'rules', 'no_bundle', 'base_dir', 'site'].some((k) => k in wrangler),
     'no "env" section (it could change all of the above)': wrangler.env === undefined,
   };
   for (const [what, ok] of Object.entries(need)) if (!ok) fail(`wrangler.jsonc needs ${what}`);
@@ -94,7 +109,8 @@ if (Object.keys(pkg.devDependencies ?? {}).join() !== 'wrangler' || !/^\d+\.\d+\
 
 /* ---- the locked core ---- */
 if (args[0]) {
-  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/render-headers.mjs', 'package.json', 'package-lock.json', '.npmrc'];
+  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
+    'package.json', 'package-lock.json', '.npmrc'].filter((f) => existsSync(path.join(ROOT, f)));
   const now = Object.fromEntries(files.map((f) => [f, createHash('sha256').update(read(f)).digest('hex')]));
   if (args[0] === '--update') writeFileSync(path.join(ROOT, MANIFEST), `${JSON.stringify(now, null, 2)}\n`);
   else {
@@ -105,5 +121,5 @@ if (args[0]) {
 
 for (const w of warnings) console.log(`WARN  ${w}`);
 for (const e of errors) console.log(`FAIL  ${e}`);
-console.log(errors.length ? `layer guard: ${errors.length} failure(s)` : 'layer guard ok');
+console.log(errors.length ? `layer guard: ${errors.length} failure(s)` : `layer guard ok${args[0] ? '' : ' (locked core NOT compared; use --check)'}`);
 process.exit(errors.length ? 1 : 0);

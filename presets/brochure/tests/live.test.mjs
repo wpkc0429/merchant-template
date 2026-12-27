@@ -78,6 +78,7 @@ test('a missing, unreadable or altered report or record is refused, also when ev
   for (const [name, [over, message]] of Object.entries(cases)) assert.match(problems({ report: done, ...over }).join('\n'), message, name);
   for (const v of ['false', 0, null, undefined, 'no']) assert.match(problems({ report: alter((r) => { r.sample_content = v; }) }).join('\n'), /sample_content is/, String(v));
   assert.deepEqual(sampleProblems({ record: null, report: null, views: { home: '<p>x</p>' } }), []);
+  assert.match(sampleProblems({ record: null, report: null, views: { home: '<p>x</p>' }, traces: ['setup/licenses'] }).join(), /a theme was applied \(setup\/licenses\)/);
 });
 
 /* ---- the command, on a copy of the preset made into a site ---- */
@@ -87,7 +88,7 @@ const node = (dir, args, env = {}) => {
   return { code: r.status, out: r.stdout + r.stderr };
 };
 let n = 0;
-function site({ theme = false, real = true } = {}) {
+function site({ theme = false, real = true, written = real } = {}) {
   const dir = path.join(tmp, String(++n)), at = (f) => path.join(dir, f);
   cpSync(PRESET, dir, { recursive: true, filter: (f) => !/node_modules|\.wrangler|[\\/]tests$/.test(f.slice(PRESET.length)) });
   const set = (f, fn) => writeFileSync(at(f), fn(readFileSync(at(f), 'utf8')));
@@ -96,6 +97,7 @@ function site({ theme = false, real = true } = {}) {
     set('site.config.json', (t) => t.replaceAll('.example.com"', '.brochure-site.dev"').replace('pk_REPLACE_WITH_PUBLISHABLE_KEY', 'pk_testkey123456'));
     set('wrangler.jsonc', (t) => t.replace('REPLACE_WITH_KV_NAMESPACE_ID', '0'.repeat(32)));
   }
+  if (written) for (const f of ['views/about.html', 'views/services.html']) set(f, (t) => t.replace(/<p class="lede">[^<]*<\/p>/, '<p class="lede">這是擁有者自己寫的介紹。</p>'));
   if (theme) { writeFileSync(at('site.theme.json'), json(RECORD)); writeFileSync(at('setup/theme-report.json'), json(REPORT)); writeFileSync(at('views/home.html'), HOME); }
   assert.equal(node(dir, ['scripts/render-headers.mjs']).code, 0);
   assert.equal(node(dir, ['scripts/check-layers.mjs', '--update']).code, 0); // the lock of this scratch copy only
@@ -122,13 +124,30 @@ test('a finished site may go online; the template, placeholders and a broken gua
   assert.match(live(PRESET).out, /this is the template/);
   const other = site();
   writeFileSync(path.join(other, 'wrangler.jsonc'), readFileSync(path.join(other, 'wrangler.jsonc'), 'utf8').replace('check-live.mjs --build', 'render-headers.mjs'));
-  assert.deepEqual(live(other).out.match(/^FAIL .*/gm), ['FAIL  wrangler.jsonc: build.command must be "node scripts/check-live.mjs --build", so that every upload runs this check']);
+  assert.match(live(other).out, /the layer guard fails:\nFAIL  wrangler\.jsonc needs build to be exactly/);
+});
+
+test('a site without a theme is not finished while the preset text is there', () => {
+  const r = live(site({ written: false }));
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out.match(/^FAIL .*/gm), ['about', 'services'].map((v) => `FAIL  views/${v}.html still holds the text of the preset (套用主題後，這裡會換成主題的內容)`));
+});
+
+test('one file of a theme left behind is enough to ask for its report', () => {
+  for (const f of ['setup/theme-sample.json', 'setup/theme-licenses.json', 'setup/licenses/OFL.txt']) {
+    const dir = site();
+    mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    writeFileSync(path.join(dir, f), '{}');
+    const r = live(dir);
+    assert.equal(r.code, 1, f);
+    assert.match(r.out, /a theme was applied \(setup\/[a-z.-]+\), but site\.theme\.json and setup\/theme-report\.json are gone/, f);
+  }
 });
 
 test('sample content: the local preview only, whatever else calls the build step', () => {
   const dir = site({ theme: true });
   assert.equal(live(dir).code, 1);
-  for (const c of ['dev', 'types']) { const r = live(dir, { WRANGLER_COMMAND: c }, '--build'); assert.equal(r.code, 0, c); assert.match(r.out, /preview on this machine only: 5 thing/); }
+  for (const c of ['dev', 'types']) { const r = live(dir, { WRANGLER_COMMAND: c }, '--build'); assert.equal(r.code, 0, c); assert.match(r.out, /^preview: 5 thing\(s\) keep this site offline .*Never with --tunnel or --remote/); }
   for (const c of [undefined, '', 'deploy', 'versions upload', 'Dev', 'dev ', 'preview', 'true']) {
     const r = live(dir, c === undefined ? {} : { WRANGLER_COMMAND: c, NODE_ENV: 'development', CI: '' }, '--build');
     assert.equal(r.code, 1, String(c));
@@ -143,5 +162,9 @@ test('sample content: the local preview only, whatever else calls the build step
 
 test('wrangler runs the check before every upload', () => {
   const w = JSON.parse(readFileSync(path.join(PRESET, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-  assert.equal(w.build.command, 'node scripts/check-live.mjs --build');
+  assert.deepEqual(w.build, { command: 'node scripts/check-live.mjs --build', watch_dir: 'setup' });
+  // The keys of a preview in a terminal include one that opens a public tunnel.
+  const { scripts } = JSON.parse(readFileSync(path.join(PRESET, 'package.json'), 'utf8'));
+  assert.equal(scripts.dev, 'wrangler dev --show-interactive-dev-session=false');
+  assert.equal(scripts.deploy, 'node scripts/check-live.mjs && wrangler deploy --config wrangler.jsonc');
 });
