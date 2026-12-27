@@ -20,11 +20,12 @@ ${links && `<p class="core-contact" hidden>也可以直接聯絡我們：${links
 }
 
 /** The lines for <head>. `form` is the key of the page's form, `anyForm` says that some page has one: then every page keeps
-    the campaign of the visit (utm_*) for it. `count`: this page may be reported as a page view. */
-export function scripts({ cfg, form, anyForm, count }) {
+    the campaign of the visit (utm_*) for it. `count`: this page may be reported as a page view. `menu`: it has a menu that folds away. */
+export function scripts({ cfg, form, anyForm, count, menu }) {
   const tag = (name, data) => `<script src="/_core/${name}.js" defer${Object.entries(data).map(([k, v]) => (v ? ` data-${k}="${escapeHtml(v)}"` : '')).join('')}></script>`;
   const api = { api: cfg.apiOrigin, key: cfg.publishableKey };
   return [
+    ...(menu ? [tag('menu', {})] : []),
     ...(cfg.traffic || anyForm ? [tag('visit', cfg.traffic && count ? api : {})] : []),
     ...(form ? ['<link rel="stylesheet" href="/_core/form.css">', tag('form', { ...api, form, turnstile: cfg.turnstileSiteKey })] : []),
   ];

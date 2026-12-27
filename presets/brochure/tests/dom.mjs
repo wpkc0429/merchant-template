@@ -42,7 +42,7 @@ export async function open(html, { url = 'https://www.example.com/contact', refe
   const document = new MiniDocument(), sent = [], events = {};
   document.body = parseHtml(document, html.slice(html.indexOf('<body')).replace(/^<body[^>]*>/, '').replace(/<\/body>[\s\S]*/, '')).body;
   document.head = new El(document, 'head');
-  Object.assign(document, { referrer, prerendering, querySelector: (s) => document.body.querySelector(s) });
+  Object.assign(document, { referrer, prerendering, querySelector: (s) => document.body.querySelector(s), querySelectorAll: (s) => document.body.querySelectorAll(s) });
   const listen = (t, fn) => { (events[t] ??= []).push(fn); };
   document.addEventListener = listen;
   const window = { document, navigator, URL, URLSearchParams, AbortController, setTimeout: timer, clearTimeout, location: new URL(url), addEventListener: listen,
