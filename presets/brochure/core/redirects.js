@@ -1,6 +1,7 @@
 // The owner's redirects, asked from the platform one address at a time, only for addresses this site does not have. Answers
 // stay in the memory of this Worker instance. They are not written to KV: its free limit counts writes, and content needs them.
-const KEEP = 300_000;    // an answer, "no redirect" too; an older one is still used while the platform cannot be asked
+const KEEP = 300_000;    // a redirect; an older answer is still used while the platform cannot be asked
+const NONE = 60_000;     // "no redirect": short, or a redirect made after somebody has seen the 404 would seem not to work
 const PAUSE = 60_000;    // after the platform failed to answer; also the time that MAX_ASKED counts for
 const MAX_ASKED = 30;    // addresses, of at most two requests each: the platform's limit (120 a minute) is shared with the content
 const MAX_KEPT = 500;
@@ -34,7 +35,7 @@ export function createRedirects({ api, now }) {
       if ([0, 429, 502, 503, 504].includes(r.status)) pausedUntil = now() + PAUSE;
       return keep(path, old?.answer, PAUSE);
     }
-    return keep(path, null, KEEP);
+    return keep(path, null, NONE);
   }
 
   /** { to, status }, null when there is none, or undefined when nobody can say right now. `path` is that of a URL, as it was
