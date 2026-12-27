@@ -104,7 +104,7 @@ test('the lock holds the deploy check and the contrast settings; without --check
 
 test('an assembled site: the template\'s scope, lock and brand checks work unchanged', () => {
   const dir = copy();
-  for (const f of ['admin', 'fonts', 'DESIGN.md', 'scripts/check-scope.mjs', 'scripts/check-locked.mjs', 'scripts/check-design-md.mjs', 'scripts/check-uiux.mjs', 'scripts/uiux.config.json', 'scripts/lib']) {
+  for (const f of ['admin', 'fonts', 'DESIGN.md', 'scripts/check-scope.mjs', 'scripts/check-locked.mjs', 'scripts/check-design-md.mjs', 'scripts/check-uiux.mjs', 'scripts/lib']) {
     cpSync(path.join(TEMPLATE, f), path.join(dir, f), { recursive: true, filter: (p) => !p.includes('node_modules') });
   }
   const git = (...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'core.autocrlf=false', ...a], { cwd: dir, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
