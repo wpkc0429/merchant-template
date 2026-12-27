@@ -38,7 +38,7 @@ test('new-merchant: brand, config values, version records, no template-only file
   assert.equal(tj.merchant.slug, 'test-shop');
   assert.equal(read(d, '.template-version').split('\n')[0], V1);
   assert.match(read(d, '.template-version'), /# \d{4}-\d\d-\d\d created by new-merchant\.mjs from /);
-  for (const f of ['scripts/new-merchant.mjs', 'scripts/gen-placeholders.mjs', 'tests', 'docs/TEMPLATE-NOTES.md']) {
+  for (const f of ['presets', 'scripts/new-merchant.mjs', 'scripts/gen-placeholders.mjs', 'tests', 'docs/TEMPLATE-NOTES.md']) {
     assert.equal(existsSync(path.join(d, f)), false, `${f} must not be copied`);
   }
   assert.ok(read(d, 'README.md').includes(`merchant-template v${V1}`));
