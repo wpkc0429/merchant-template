@@ -10,5 +10,7 @@
   "preview_urls": false,
   "send_metrics": false,
   "assets": { "directory": "./public", "html_handling": "none", "not_found_handling": "none" },
-  "kv_namespaces": [{ "binding": "CONTENT", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }]
+  "kv_namespaces": [{ "binding": "CONTENT", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  // Runs before every upload to Cloudflare and stops it while the site holds sample content. Never remove it.
+  "build": { "command": "node scripts/check-live.mjs --build", "watch_dir": "setup" }
 }

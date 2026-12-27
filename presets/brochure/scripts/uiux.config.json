@@ -1,0 +1,51 @@
+{
+  "_doc": "Locked: read by scripts/check-uiux.mjs, which the template root shares. The admin part is the one of the template root; the storefront pairs are the DESIGN.md roles, the only colour names that every theme has. kind text = 4.5:1, ui = 3:1 (WCAG AA). To except a pair, a person adds an allowlist entry {site, fg, bg, kind, scheme?, reason, maxRatioSeen}.",
+  "maxUnresolvedPairs": 0,
+  "sites": {
+    "storefront": {
+      "tokens": "public/styles.css",
+      "required": ["ink", "paper"],
+      "pairs": [
+        { "fg": "ink", "bg": "paper" },
+        { "fg": "ink-soft", "bg": "paper" },
+        { "fg": "muted", "bg": "paper" },
+        { "fg": "accent", "bg": "paper" },
+        { "fg": "error", "bg": "paper" },
+        { "fg": "paper", "bg": "ink" },
+        { "fg": "paper", "bg": "accent" },
+        { "fg": "accent", "bg": "paper", "kind": "ui" }
+      ]
+    },
+    "admin": {
+      "tokens": "admin/design/tokens.css",
+      "required": ["ink", "paper", "card"],
+      "pairs": [
+        { "fg": "ink", "bg": "paper" },
+        { "fg": "ink", "bg": "card" },
+        { "fg": "ink-soft", "bg": "paper" },
+        { "fg": "ink-soft", "bg": "card" },
+        { "fg": "muted", "bg": "paper" },
+        { "fg": "muted", "bg": "card" },
+        { "fg": "muted-2", "bg": "paper" },
+        { "fg": "muted-2", "bg": "card" },
+        { "fg": "clay", "bg": "paper" },
+        { "fg": "clay", "bg": "card" },
+        { "fg": "accent", "bg": "paper" },
+        { "fg": "accent", "bg": "card" },
+        { "fg": "error", "bg": "paper" },
+        { "fg": "error", "bg": "card" },
+        { "fg": "ok", "bg": "paper" },
+        { "fg": "ok", "bg": "card" },
+        { "fg": "warn", "bg": "paper" },
+        { "fg": "warn", "bg": "card" },
+        { "fg": "paper", "bg": "brand-primary" },
+        { "fg": "card", "bg": "accent" },
+        { "fg": "accent", "bg": "card", "kind": "ui" }
+      ]
+    }
+  },
+  "allowlist": [],
+  "scan": ["public/styles.css", "admin/design/tokens.css", "admin/design/theme.css"],
+  "h1": [],
+  "failOn": []
+}

@@ -16,9 +16,26 @@ node scripts/check-layers.mjs --check   # 守門：樣板、公開檔案、設�
 node scripts/render-headers.mjs         # 改了 site.config.json 的來源後，重寫 public/_headers
 npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要（Node 22.19 以上）
 npm run dev                             # 本機模擬，不需要帳號
+node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
 node tests/dev-check.mjs                # 用 wrangler dev 加假平台跑一遍（範本 repo 才有）
 node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有）
 ```
+
+## 上線前檢查
+
+主題帶來的文字是虛構的，只能在本機看。`wrangler.jsonc` 的 `build` 讓 `wrangler` 在每次執行前先跑 `check-live.mjs --build`，
+判斷依據是 `wrangler` 自己填的指令名稱：
+
+| 指令 | 示範內容 |
+|---|---|
+| `wrangler dev`（本機預覽）、`wrangler types` | 可以 |
+| `wrangler deploy`、`wrangler versions upload`、不認得的指令、沒有指令名稱 | 拒絕 |
+
+沒有略過的選項、環境變數或網域名單。要上線：換掉示範文字與頁尾的「本頁為設計示意」，把 `setup/theme-report.json` 的
+`sample_content` 改成 `false`；某一句剛好適用時，在那一筆寫上 `"confirmation": { "by": "姓名", "at": "日期" }`。
+檢查只看文字有沒有換，不判斷新文字是否屬實，也看不到圖片內容。
+
+不要拿掉 `build` 那一段：拿掉之後 `wrangler deploy` 就不會檢查。
 
 ## 頁面
 
