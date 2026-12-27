@@ -1,0 +1,16 @@
+{
+  // The Worker builds the pages. public/ holds static files only; Cloudflare serves those first, without running the Worker.
+  // views/*.html are imported as text (a wrangler default).
+  // Site-owned: name, the KV id and, later, the custom domain. scripts/check-layers.mjs checks the rest.
+  "name": "brochure-site",
+  "main": "core/worker.js",
+  "compatibility_date": "2026-12-01",
+  // No public address until a person adds a custom domain, and no public URL per version.
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "assets": { "directory": "./public", "html_handling": "none", "not_found_handling": "none" },
+  "kv_namespaces": [{ "binding": "CONTENT", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  // Runs before every upload to Cloudflare and stops it while the site holds sample content. Never remove or change it.
+  "build": { "command": "node scripts/check-live.mjs --build", "watch_dir": "setup" }
+}

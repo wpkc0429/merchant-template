@@ -1,0 +1,45 @@
+# Guards of a brochure site. Pure Node, no dependencies, no secrets; it deploys nothing.
+# Require the "guards" check and a pull request on main (GitHub, Settings, Rules): a workflow cannot set that up itself.
+name: guards
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - name: Layer guard (views, public files, settings, headers, locked core)
+        run: node scripts/check-layers.mjs --check
+      - name: UIUX guard
+        run: node scripts/check-uiux.mjs
+      - name: Brand base guard (DESIGN.md and both sites' tokens)
+        run: node scripts/check-design-md.mjs
+      - name: Admin guard
+        run: node admin/scripts/check-design.mjs
+      - name: A design/* branch changes only its design layer
+        if: startsWith(github.head_ref || github.ref_name, 'design/')
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          base="$(git merge-base "origin/$MAIN" HEAD)"
+          case "$BRANCH" in
+            design/storefront-*) mode=storefront ;;
+            design/admin-*) mode=admin ;;
+            design/bundle-*) mode=bundle ;;
+            *) echo "::error::name the branch design/storefront-, design/admin- or design/bundle-"; exit 1 ;;
+          esac
+          node scripts/check-scope.mjs "$mode" --base "$base"
+          node scripts/check-locked.mjs --base "$base" --head HEAD

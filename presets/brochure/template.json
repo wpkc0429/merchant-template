@@ -1,0 +1,63 @@
+{
+  "name": "merchant-template",
+  "preset": "brochure",
+  "version": "0.1.0",
+  "isTemplate": true,
+  "description": "Brochure site: a small Worker renders the views with the platform's published content. The admin/ folder comes from the template root.",
+  "sites": {
+    "storefront": {
+      "root": ".",
+      "designPaths": ["views/", "public/styles.css", "public/assets/"]
+    },
+    "admin": {
+      "root": "admin",
+      "designPaths": ["admin/design/"]
+    }
+  },
+  "sharedDesignPaths": ["DESIGN.md"],
+  "lockedPaths": [
+    "core/",
+    "public/_core/",
+    "scripts/",
+    "package.json",
+    "package-lock.json",
+    ".npmrc",
+    ".gitignore",
+    "fonts/README.md",
+    "fonts/packs.json",
+    "fonts/licenses/",
+    "admin/app.js",
+    "admin/index.html",
+    "admin/config.js",
+    "admin/config-loader.js",
+    "admin/styles.css",
+    "admin/lib/",
+    "admin/ui/",
+    "admin/core/",
+    "admin/vendor/",
+    "admin/design-defaults/",
+    "admin/scripts/",
+    "admin/e2e/",
+    "admin/docs/",
+    "admin/deploy/",
+    "admin/README.md",
+    "admin/CLAUDE.md",
+    "admin/.gitignore",
+    "admin/config.local.js.example",
+    "CLAUDE.md",
+    ".github/",
+    ".claude/"
+  ],
+  "merchantOwnedPaths": [
+    "site.config.json",
+    "site.theme.json",
+    "setup/",
+    "wrangler.jsonc",
+    "public/_headers"
+  ],
+  "templateOnlyPaths": ["tests/", "README.md"],
+  "manifests": {
+    "storefront": "scripts/core.manifest.json",
+    "admin": "admin/scripts/core.manifest.json"
+  }
+}

@@ -26,6 +26,9 @@ node scripts/new-merchant.mjs ../my-shop --name "My Shop" --slug my-shop \
   [--site-url https://shop.example.com] [--admin-origin https://admin.shop.example.com]
 ```
 
+A site that sells nothing (company pages, news, contact) is made with `--preset brochure`; see `presets/brochure/README.md`. Without the
+flag a shop is made.
+
 This is the only way to create a merchant repo (GitHub's "Use this template" button is just for finding the template). Run by a
 human. It refuses a non-empty target, copies the template (no `.git`, no template-only files), sets the brand
 name in the storefront metadata and copy and in the admin copy, writes the real `public/config.js` values if given

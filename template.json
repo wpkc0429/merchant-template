@@ -83,6 +83,7 @@
     "scripts/new-merchant.mjs",
     "scripts/gen-placeholders.mjs",
     "fonts/tools/",
+    "presets/",
     "tests/",
     "docs/TEMPLATE-NOTES.md",
     "README.md"

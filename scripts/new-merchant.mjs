@@ -4,7 +4,7 @@
 
      node scripts/new-merchant.mjs <target-dir> --name "<Shop name>" --slug <slug>
           [--api-base <url>] [--publishable-key <pk_...>] [--site-url <storefront origin>]
-          [--image-origin <product image origin>] [--admin-origin <admin origin>] [--no-git]
+          [--image-origin <product image origin>] [--admin-origin <admin origin>] [--no-git] [--preset brochure]
 
    RUN BY A HUMAN. It writes the merchant's real config.js values and re-locks the hash manifests, which are
    steps that AI design sessions must never do. It never pushes anything and creates no GitHub repo.
@@ -26,9 +26,13 @@
      * records provenance (version, tag, commit) in .template-version
      * writes a short merchant README.md, runs `git init -b main` and makes the initial commit
    Next steps are printed at the end (platform provisioning, origins, key, catalogue import, hosting).
+
+   --preset brochure makes a site that sells nothing (presets/brochure): the preset becomes the root of the repo, and SHARED below names
+   what it takes from the template root. The values go to site.config.json. Its lock is COPIED, never rewritten: no file under it differs
+   from site to site, so a preset that does not match its own lock is refused before anything is written.
    ============================================================ */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { originProblem } from './render-headers.mjs';
@@ -56,7 +60,35 @@ function replaceOnce(text, from, to, what) {
 }
 const jsStr = (s) => JSON.stringify(s);   // a double-quoted JS/JSON string literal (escapes quotes and backslashes)
 
-export function createMerchant({ target, name, slug, apiBase, publishableKey, siteUrl, adminOrigin, imageOrigin, git = true, templateRoot = TEMPLATE_ROOT }) {
+/** What a brochure site takes from the template root; all else is presets/brochure. */
+const SHARED = ['admin/', 'fonts/', 'scripts/lib/', 'scripts/check-scope.mjs', 'scripts/check-locked.mjs', 'scripts/check-design-md.mjs', 'scripts/check-uiux.mjs',
+  'DESIGN.md', 'LICENSE', '.gitattributes'];
+
+/** Runs a script of the new site; throws with its output when it fails. */
+const run = (cwd, args) => {
+  const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`${args.join(' ')} failed in ${cwd}:\n${r.stdout}${r.stderr}`);
+  return r.stdout;
+};
+
+function firstCommit(dest, message) {
+  const g = (...a) => { const r = spawnSync('git', a, { cwd: dest, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); return r.stdout; };
+  g('init', '-b', 'main');
+  g('add', '-A');
+  const has = (k) => spawnSync('git', ['config', k], { cwd: dest, encoding: 'utf8' }).stdout.trim();
+  const ident = has('user.name') && has('user.email') ? [] : ['-c', 'user.name=merchant-template', '-c', 'user.email=merchant-template@localhost'];
+  g(...ident, 'commit', '-q', '-m', message);
+}
+
+/** The first text of .template-version: what the site was made from. */
+function provenance(templateRoot, version, what = '') {
+  const prov = sourceInfo(templateRoot, version);
+  const note = prov.tagged ? `tag v${version} (commit ${String(prov.commit).slice(0, 12)})` : `template checkout NOT at tag v${version} (${prov.reason}${prov.commit ? `; commit ${String(prov.commit).slice(0, 12)}` : ''})`;
+  return withHistory('', version, `${new Date().toISOString().slice(0, 10)} created by new-merchant.mjs from ${note}${what}`);
+}
+
+export function createMerchant({ target, name, slug, apiBase, publishableKey, siteUrl, adminOrigin, imageOrigin, git = true, preset, templateRoot = TEMPLATE_ROOT }) {
+  if (preset !== undefined && preset !== 'brochure') throw new Error('--preset must be brochure (leave it out for a shop)');
   const tpl = readJson(path.join(templateRoot, 'template.json'));
   if (tpl.isTemplate !== true) throw new Error('this checkout is not the template (template.json isTemplate is not true)');
   if (!name || !name.trim() || name.length > 60 || /[\r\n]/.test(name)) throw new Error('--name is required (1 to 60 characters, one line)');
@@ -84,6 +116,7 @@ export function createMerchant({ target, name, slug, apiBase, publishableKey, si
   const realTpl = realpathSync(templateRoot).toLowerCase();
   const probe = existsSync(dest) ? realpathSync(dest).toLowerCase() : path.resolve(dest).toLowerCase();
   if (probe === realTpl || probe.startsWith(realTpl + path.sep)) throw new Error('the target must be outside the template directory');
+  if (preset) return createBrochure({ dest, tpl, name: name.trim(), slug, api, site, admin, img, publishableKey, git, templateRoot });
   mkdirSync(dest, { recursive: true });
 
   // ---- copy
@@ -156,19 +189,12 @@ export function createMerchant({ target, name, slug, apiBase, publishableKey, si
   const next = { ...tpl, isTemplate: false, merchant: { name: shopName, slug, siteUrl: site ? site.origin : null, adminOrigin: admin ? admin.origin : null } };
   delete next.description;
   writeFileSync(path.join(dest, 'template.json'), JSON.stringify(next, null, 2) + '\n');
-  const prov = sourceInfo(templateRoot, tpl.version);
-  const provNote = prov.tagged ? `tag v${tpl.version} (commit ${String(prov.commit).slice(0, 12)})` : `template checkout NOT at tag v${tpl.version} (${prov.reason}${prov.commit ? `; commit ${String(prov.commit).slice(0, 12)}` : ''})`;
-  writeFileSync(path.join(dest, '.template-version'), withHistory('', tpl.version, `${new Date().toISOString().slice(0, 10)} created by new-merchant.mjs from ${provNote}`));
+  writeFileSync(path.join(dest, '.template-version'), provenance(templateRoot, tpl.version));
 
   // ---- merchant README (the template's README is template-only)
   writeFileSync(path.join(dest, 'README.md'), merchantReadme({ shopName, slug, version: tpl.version, site, admin }));
 
   // ---- re-lock the hash manifests (the human step), then verify
-  const run = (cwd, args) => {
-    const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
-    if (r.status !== 0) throw new Error(`${args.join(' ')} failed in ${cwd}:\n${r.stdout}${r.stderr}`);
-    return r.stdout;
-  };
   run(dest, ['scripts/render-headers.mjs']);
   // --allow-placeholders: only this scripted verification tolerates a replace-with-* origin (not given on the command line); CI and humans do not
   run(dest, ['scripts/check-layers.mjs', '--update', '--allow-placeholders']);
@@ -178,15 +204,97 @@ export function createMerchant({ target, name, slug, apiBase, publishableKey, si
   run(dest, ['scripts/check-design-md.mjs']);
 
   // ---- git
-  if (git) {
-    const g = (...a) => { const r = spawnSync('git', a, { cwd: dest, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); return r.stdout; };
-    g('init', '-b', 'main');
-    g('add', '-A');
-    const has = (k) => spawnSync('git', ['config', k], { cwd: dest, encoding: 'utf8' }).stdout.trim();
-    const ident = has('user.name') && has('user.email') ? [] : ['-c', 'user.name=merchant-template', '-c', 'user.email=merchant-template@localhost'];
-    g(...ident, 'commit', '-q', '-m', `Initial commit from merchant-template v${tpl.version}\n\nCreated by scripts/new-merchant.mjs for "${shopName}" (${slug}).`);
-  }
+  if (git) firstCommit(dest, `Initial commit from merchant-template v${tpl.version}\n\nCreated by scripts/new-merchant.mjs for "${shopName}" (${slug}).`);
   return { dest, files: n, version: tpl.version, hasConfig: !!(api && publishableKey !== undefined), hasOrigins: !!(api && img) };
+}
+
+function createBrochure({ dest, tpl, name, slug, api, site, admin, img, publishableKey, git, templateRoot }) {
+  const root = path.join(templateRoot, 'presets', 'brochure');
+  const own = readJson(path.join(root, 'template.json'));
+  if (own.preset !== 'brochure' || own.isTemplate !== true) throw new Error('presets/brochure/template.json is not the brochure preset');
+  if (/[{}]/.test(name)) throw new Error('--name must not contain { or } (the admin copy reads them as placeholders)');
+  // The lock of the new site is the reviewed one of the template: a changed core must not become valid by making a site from it.
+  run(root, ['scripts/check-layers.mjs', '--check']);
+  const made = []; // the folders that were not there, the innermost first
+  for (let d = dest; !existsSync(d); d = path.dirname(d)) made.push(d);
+  mkdirSync(dest, { recursive: true });
+  try { return fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }); }
+  catch (e) {
+    // The target was empty or not there, so all of it is ours; a folder above goes only when nothing else is in it.
+    try {
+      for (const f of readdirSync(dest)) rmSync(path.join(dest, f), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      for (const d of made) rmdirSync(d);
+    } catch (e2) { throw new Error(`${e.message}\nCould not remove everything that was written to ${dest}: ${e2.message}`); }
+    throw e;
+  }
+}
+
+function fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }) {
+  const all = listFiles(templateRoot), at = 'presets/brochure/';
+  const files = [
+    ...all.filter((f) => inPaths(f, SHARED) && !inPaths(f, tpl.templateOnlyPaths || [])).map((f) => [f, f]),
+    ...all.filter((f) => f.startsWith(at) && !inPaths(f.slice(at.length), own.templateOnlyPaths || [])).map((f) => [f, f.slice(at.length)]),
+  ].filter(([f]) => !/(^|\/)config\.local\.js$/.test(f));
+  for (const [from, to] of files) {
+    if (existsSync(path.join(dest, to))) throw new Error(`${to} is in the template root and in presets/brochure`);
+    mkdirSync(path.dirname(path.join(dest, to)), { recursive: true });
+    copyFileSync(path.join(templateRoot, from), path.join(dest, to));
+  }
+
+  // ---- the site's own values. What is not given stays a marked placeholder, which scripts/check-live.mjs refuses to put online.
+  const json = (rel, fn) => { const f = path.join(dest, rel); writeFileSync(f, JSON.stringify(fn(readJson(f)), null, 2) + '\n'); };
+  json('site.config.json', (c) => ({
+    ...c, name, description: '', siteUrl: site?.origin ?? c.siteUrl, apiOrigin: api?.origin ?? c.apiOrigin, imageOrigin: img?.origin ?? c.imageOrigin,
+    publishableKey: publishableKey ?? c.publishableKey, contact: Object.fromEntries(Object.keys(c.contact).map((k) => [k, ''])),
+  }));
+  const { description, templateOnlyPaths, ...kept } = own;
+  json('template.json', () => ({
+    ...kept, version: tpl.version, presetVersion: own.version, isTemplate: false,
+    merchant: { name, slug, siteUrl: site ? site.origin : null, adminOrigin: admin ? admin.origin : null },
+  }));
+  const edit = (rel, from, to) => { const f = path.join(dest, rel); writeFileSync(f, replaceOnce(readFileSync(f, 'utf8'), from, to, rel)); };
+  edit('wrangler.jsonc', '"name": "brochure-site"', `"name": ${jsStr(slug)}`);
+  edit('admin/design/copy.js', '"app.name": "商店後台"', `"app.name": ${jsStr(name + '後台')}`);
+  edit('admin/design/copy.js', '"home.shopFallback": "商店"', `"home.shopFallback": ${jsStr(name)}`);
+  writeFileSync(path.join(dest, '.template-version'), provenance(templateRoot, tpl.version, `; preset brochure ${own.version}`));
+  writeFileSync(path.join(dest, 'README.md'), brochureReadme({ name, version: tpl.version, admin }));
+
+  run(dest, ['scripts/render-headers.mjs']);
+  run(dest, ['scripts/check-layers.mjs', '--check']);
+  run(path.join(dest, 'admin'), ['scripts/check-design.mjs']);
+  run(dest, ['scripts/check-design-md.mjs']);
+  run(dest, ['scripts/check-uiux.mjs']);
+  if (git) firstCommit(dest, `Initial commit from merchant-template v${tpl.version}, preset brochure\n\nCreated by scripts/new-merchant.mjs for "${name}" (${slug}).`);
+  return { dest, files: files.length, version: tpl.version, hasConfig: !!(api && publishableKey !== undefined), hasOrigins: !!(api && img && site) };
+}
+
+function brochureReadme({ name, version, admin }) {
+  return `# ${name}
+
+形象官網，由 merchant-template v${version} 的 brochure preset 建立。各層與規則見 \`CLAUDE.md\`。
+
+這個 repo 會放主題檔，請設為**私有**。
+
+| 位置 | 誰可以改 |
+|---|---|
+| \`views/\`、\`public/styles.css\`、\`public/assets/\`、\`DESIGN.md\` | 設計層（可交給 AI） |
+| \`site.config.json\`、\`wrangler.jsonc\`、\`setup/\`、\`site.theme.json\` | 網站擁有者 |
+| \`core/\`、\`public/_core/\`、\`scripts/\`、\`admin/\`（\`admin/design/\` 除外） | 鎖定核心，由範本更新 |
+
+\`\`\`bash
+node scripts/check-layers.mjs --check   # 守門
+node scripts/render-headers.mjs         # 改了 site.config.json 的來源後執行
+npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要
+npm run dev                             # 本機預覽，示範內容可以用
+npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
+node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
+\`\`\`
+
+上線前檢查由 \`wrangler.jsonc\` 的 \`build\` 執行：所有上傳到 Cloudflare 的指令都會先跑，沒過就停止，沒有略過的選項。
+請不要更動那一段設定，也不要另外放 \`wrangler.json\` 或 \`wrangler.toml\`。
+
+預覽示範內容只用 \`npm run dev\`。不要用 \`wrangler dev --tunnel\` 或 \`--remote\`：外人會看得到，而檢查擋不住。
+${admin ? `\n後台網址：${admin.origin}\n` : ''}`;
 }
 
 function merchantReadme({ shopName, slug, version, site, admin }) {
@@ -210,6 +318,20 @@ catalog/  catalogue data for scripts/import-catalog.mjs
 - \`public/content.schema.json\` describes the shop's editable content (design layer). Editing it registers nothing: registration on the platform is a HUMAN step (dry run with \`node scripts/check-content-schema.mjs\`, then register; never CI or an AI session).
 - Core updates: a human runs \`node scripts/sync-core.mjs --from <template checkout> --dry-run\` (never an AI session).
 ${site ? `\nStorefront origin: ${site.origin}\n` : ''}${admin ? `Admin origin: ${admin.origin}\n` : ''}`;
+}
+
+function brochureSteps(r) {
+  console.log(`
+created ${r.dest}
+  ${r.files} files copied from merchant-template v${r.version} (preset brochure); the lock is the template's own. No remote, nothing pushed.
+
+Next steps:
+  1. ${r.hasConfig && r.hasOrigins ? 'site.config.json holds the origins and the publishable key.' : 'site.config.json still has placeholders (REPLACE_WITH_*, example.com): fill them in, then run  node scripts/render-headers.mjs'}
+     Fill in the contact details too; what is empty is not shown.
+  2. Apply a theme (themes/scripts/apply-theme.mjs in the platform repo). It works on a new branch and never deploys.
+  3. Preview on this machine:  npm ci --ignore-scripts && npm run dev
+  4. Create a PRIVATE GitHub repo (it will hold theme files) and the KV namespace; put the namespace id into wrangler.jsonc.
+  5. Replace the sample texts. node scripts/check-live.mjs lists what still keeps the site from going live; every upload to Cloudflare runs it.`);
 }
 
 function nextSteps(r, name, slug, flags) {
@@ -244,9 +366,9 @@ Next steps (see .claude/skills/merchant-onboarding for the platform side):
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = parseArgs(process.argv.slice(2));
-  if (a._.length !== 1 || !a.name || !a.slug) die('usage: node scripts/new-merchant.mjs <target-dir> --name "<Shop name>" --slug <slug> [--api-base <url>] [--publishable-key <key>] [--site-url <url>] [--image-origin <url>] [--admin-origin <url>] [--no-git]');
+  if (a._.length !== 1 || !a.name || !a.slug) die('usage: node scripts/new-merchant.mjs <target-dir> --name "<Shop name>" --slug <slug> [--api-base <url>] [--publishable-key <key>] [--site-url <url>] [--image-origin <url>] [--admin-origin <url>] [--no-git] [--preset brochure]');
   try {
-    const r = createMerchant({ target: a._[0], name: a.name, slug: a.slug, apiBase: a['api-base'], publishableKey: a['publishable-key'], siteUrl: a['site-url'], imageOrigin: a['image-origin'], adminOrigin: a['admin-origin'], git: !a.noGit });
-    nextSteps(r, a.name, a.slug, { siteUrl: a['site-url'], adminOrigin: a['admin-origin'] });
+    const r = createMerchant({ target: a._[0], name: a.name, slug: a.slug, apiBase: a['api-base'], publishableKey: a['publishable-key'], siteUrl: a['site-url'], imageOrigin: a['image-origin'], adminOrigin: a['admin-origin'], git: !a.noGit, preset: a.preset });
+    if (a.preset) brochureSteps(r); else nextSteps(r, a.name, a.slug, { siteUrl: a['site-url'], adminOrigin: a['admin-origin'] });
   } catch (e) { die(e.message, 1); }
 }

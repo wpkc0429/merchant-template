@@ -1,0 +1,20 @@
+{
+  "name": "範例公司",
+  "description": "這是範例網站，請換成你的公司簡介。",
+  "lang": "zh-Hant-TW",
+  "timeZone": "Asia/Taipei",
+  "siteUrl": "https://www.example.com",
+  "apiOrigin": "https://api.example.com",
+  "imageOrigin": "https://images.example.com",
+  "publishableKey": "pk_REPLACE_WITH_PUBLISHABLE_KEY",
+  "shareImage": "",
+  "contact": { "phone": "", "email": "hello@example.com", "address": "", "hours": "", "map_url": "", "line_url": "" },
+  "pages": {
+    "home": { "title": "", "description": "" },
+    "about": { "title": "關於我們", "description": "" },
+    "services": { "title": "服務", "description": "" },
+    "news": { "title": "最新消息", "description": "" },
+    "contact": { "title": "聯絡我們", "description": "" },
+    "not-found": { "title": "找不到頁面", "description": "" }
+  }
+}
