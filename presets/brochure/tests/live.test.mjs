@@ -117,6 +117,10 @@ test('a finished site may go online; the template, placeholders and a broken gua
     writeFileSync(file, config.replace('https://api.brochure-site.dev', origin));
     assert.match(live(dir).out, /apiOrigin is/, origin);
   }
+  for (const key of ['1x00000000000000000000AA', '2x00000000000000000000AB', '3x00000000000000000000FF']) {
+    writeFileSync(file, config.replace('"turnstileSiteKey": ""', `"turnstileSiteKey": "${key}"`));
+    assert.match(live(dir).out, /turnstileSiteKey is a public test key/, key);
+  }
   writeFileSync(file, config);
   writeFileSync(path.join(dir, 'core/urls.js'), `${readFileSync(path.join(dir, 'core/urls.js'), 'utf8')}\n`);
   assert.match(live(dir).out, /the locked core was changed/);

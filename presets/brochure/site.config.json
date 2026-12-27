@@ -8,6 +8,8 @@
   "imageOrigin": "https://images.example.com",
   "publishableKey": "pk_REPLACE_WITH_PUBLISHABLE_KEY",
   "shareImage": "",
+  "traffic": false,
+  "turnstileSiteKey": "",
   "contact": { "phone": "", "email": "hello@example.com", "address": "", "hours": "", "map_url": "", "line_url": "" },
   "pages": {
     "home": { "title": "", "description": "" },

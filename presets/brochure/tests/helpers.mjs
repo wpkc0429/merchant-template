@@ -31,7 +31,7 @@ export function doc(key, over = {}) {
 
 /** A fake platform API. `docs` and `drafts` may be changed between requests; `mode` breaks it in different ways. */
 export function fakeApi(docs = [], drafts = {}) {
-  const api = { docs, drafts, mode: 'ok', calls: [], failDocs: false, etagPrefix: 'e' };
+  const api = { docs, drafts, mode: 'ok', calls: [], redirects: {}, asked: [], failDocs: false, etagPrefix: 'e' };
   let n = 0;
   const tags = new WeakMap();
   api.paywalled = new Set();
@@ -39,7 +39,9 @@ export function fakeApi(docs = [], drafts = {}) {
   const json = (body, status = 200, headers = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
   api.fetch = async (url, init) => {
     const u = new URL(url), headers = new Headers(init.headers);
-    api.calls.push({ path: u.pathname, url, headers, redirect: init.redirect });
+    // Questions about redirects are kept apart: most tests count what is asked for the content.
+    const seo = u.pathname === '/api/v1/site/seo/redirect';
+    (seo ? api.asked : api.calls).push({ path: seo ? u.searchParams.get('path') : u.pathname, url, headers, redirect: init.redirect });
     if (api.mode === 'down') throw new TypeError('network');
     if (api.mode === 'slow') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
     if (api.mode === '429') return json({ error: {} }, 429);
@@ -49,6 +51,7 @@ export function fakeApi(docs = [], drafts = {}) {
     if (api.mode === 'shape') return json({ documents: [{ key: 'ok', type_key: 'article', etag: '"x"' }, { key: 7 }] });
     if (api.mode === 'redirect') return new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } });
     if (headers.get('x-publishable-key') !== config.publishableKey) return json({ error: { code: 'unknown_publishable_key' } }, 404);
+    if (seo) { const r = api.redirects[u.searchParams.get('path')]; return r ? json({ from: u.searchParams.get('path'), to: r[0], status_code: r[1] ?? 301 }) : json({}, 404); }
     const path = u.pathname.replace('/api/v1/site/content', '');
     if (path === '') {
       const etag = `L${createHash('sha256').update(JSON.stringify(api.docs.map((d) => [d.key, d.published_at, api.etag(d)]))).digest('hex').slice(0, 16)}`;

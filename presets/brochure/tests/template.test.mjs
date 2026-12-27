@@ -58,7 +58,7 @@ test('the current page is marked by the core', () => {
 });
 
 test('body class', () => {
-  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', nodes: ['<p', '>', 'a', '</p>', '\n'] });
+  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', form: '', nodes: ['<p', '>', 'a', '</p>', '\n'] });
   for (const bad of ['<p>a</p><body></body>', '<body id="x"></body>', '<body>', '<body><p></body></p>', '<body></body><body></body>', '<body class="a&quot;b"></body>', '<div></body></div>']) assert.throws(() => compile(bad), /<\/?body>|does not close|is not closed|element <body>|body class/, bad);
 });
 
@@ -120,7 +120,12 @@ const REFUSED = {
   'style attribute': ['<p style="color:red">x</p>', 'attribute style is not allowed'],
   'srcdoc': ['<p srcdoc="x">x</p>', 'attribute srcdoc is not allowed'],
   'formaction': ['<button formaction="https://evil.test">x</button>', 'attribute formaction is not allowed'],
-  'form action': ['<form method="post" action="https://evil.test"></form>', 'attribute action is not allowed'],
+  'form action': ['<form method="post" data-form="contact" action="https://evil.test"></form>', 'attribute action is not allowed'],
+  'form without a key': ['<form method="post"><button>x</button></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'form with a bad key': ['<form method="post" data-form="../x"></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'form key from content': ['<form method="post" data-form="{{text a}}"></form>', 'a form needs data-form="...", the key of the form on the platform'],
+  'two forms': ['<form method="post" data-form="a"></form><form method="post" data-form="b"></form>', 'a view has at most one form, outside {{#each}}'],
+  'form in a loop': ['{{#each a}}<form method="post" data-form="a"></form>{{/each}}', 'a view has at most one form, outside {{#each}}'],
   'form without post': ['<form data-form="contact"></form>', 'a form needs method="post", so that its fields can never end up in a URL'],
   'javascript: link': ['<a href="javascript:alert(1)">x</a>', 'unsafe href "javascript:alert(1)"'],
   'encoded javascript: link': ['<a href="java&#115;cript&colon;alert(1)">x</a>', 'unsafe href "java&#115;cript&colon;alert(1)"'],

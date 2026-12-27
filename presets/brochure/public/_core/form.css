@@ -1,0 +1,13 @@
+/* Core: what core/forms.js and form.js add to a form. Colours are the theme's own roles; without a message nothing here moves the theme's fields. */
+.core-trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.core-status, .core-contact { grid-column: 1 / -1; margin: 0; color: var(--ink, inherit); overflow-wrap: anywhere; }
+.core-status:empty { position: absolute; }
+.core-status.is-error, .core-error { color: var(--error, #b3261e); font-weight: 600; }
+.core-error { margin: 0; }
+.core-status[tabindex]:focus { outline: none; }
+.core-turnstile { grid-column: 1 / -1; min-height: 65px; }
+/* A theme gives its form a "display", some with a longer selector than this one. */
+form[data-form][hidden], form[data-form] [hidden] { display: none !important; }
+form[data-form] [aria-invalid="true"] { border-color: var(--error, #b3261e); }
+/* A message under one field must not stretch the field beside it. */
+form[data-form] .b-field { align-content: start; }

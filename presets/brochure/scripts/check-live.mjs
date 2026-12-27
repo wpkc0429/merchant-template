@@ -13,7 +13,8 @@
    the key comes after it. Never use them with sample content; "npm run dev" starts without the keys.
 
    Refused: the template itself; a site that fails its layer guard (that includes a wrangler.jsonc without exactly
-   this build step, or other settings that wrangler would read instead); placeholders and example origins; the text of the preset;
+   this build step, or other settings that wrangler would read instead); placeholders, example origins and Turnstile test
+   keys; the text of the preset;
    and sample content:
      * site.theme.json without a readable setup/theme-report.json, or the report without the record
      * views that a theme made (data-block), or any other file of one in setup/, without either file
@@ -143,6 +144,8 @@ export function liveProblems(root) {
     try { u = new URL(config[k]); } catch { /* refused below */ }
     if (u?.protocol !== 'https:' || EXAMPLE.test(u.hostname) || /^[\d.]+$|^\[/.test(u.hostname)) out.push(`site.config.json: ${k} is ${JSON.stringify(config[k])}, not a public https origin`);
   }
+  // Cloudflare's public test keys let every bot through (or no one), and the platform's real secret refuses their tokens.
+  if (/^[123]x0+/.test(config.turnstileSiteKey ?? '')) out.push('site.config.json: turnstileSiteKey is a public test key');
   const views = Object.fromEntries(VIEWS.map((v) => [v, read(`views/${v}.html`) ?? '']));
   for (const v of VIEWS) if (views[v].includes(PRESET_TEXT)) out.push(`views/${v}.html still holds the text of the preset (${PRESET_TEXT})`);
   out.push(...sampleProblems({ record: read(RECORD), report: read(REPORT), views, traces: TRACES.filter((f) => read(f) !== null) }));

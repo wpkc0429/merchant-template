@@ -1,5 +1,6 @@
 // Pure page building: path -> route -> data -> HTML document. No network, no KV, no clock except the `now` passed in, so
 // the same functions can also run at deploy time and write static files.
+import { formEnd, scripts } from './forms.js';
 import { escapeHtml } from './html.js';
 import { render } from './template.js';
 import { safeImage, safePath } from './urls.js';
@@ -17,6 +18,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,149}$/;
 /** A document body of the platform (GET /site/content/{key}) that has the shape we need, else null. */
 export const validDoc = (d) => (isObject(d) && typeof d.key === 'string' && KEY.test(d.key) && typeof d.type_key === 'string' && isObject(d.content) ? d : null);
 
+const time = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : '');
 const slugOf = (d) => (isObject(d.seo) && SLUG.test(d.seo.slug ?? '') ? d.seo.slug : d.key);
 
 /** The index entry of a document: what lists, <head> and routing need, without the body. `version` names its body in KV. */
@@ -27,9 +29,9 @@ export function summarise(d, version) {
     title: str(d.title, 300), summary: str(c.summary, 500) || str(c.description, 500),
     image: str(c.cover_image, 2048) || str(c.hero_image, 2048) || str(c.image, 2048),
     category: str(c.category, 63), tags: (Array.isArray(c.tags) ? c.tags : []).filter((t) => typeof t === 'string').slice(0, 20),
-    // The platform's published_at is the time of the LAST publish. A first-published date gets a field of its own here, and
-    // its own names in card() and head(), when the API has one.
-    last_published: Number.isNaN(Date.parse(d.published_at)) ? '' : d.published_at,
+    // The platform's published_at is the time of the LAST publish. first_published_at may be null or missing: then the first
+    // date is unknown and stays '', the last one never stands in for it.
+    last_published: time(d.published_at), first_published: time(d.first_published_at),
     seo_title: str(seo.seo_title, 150), seo_description: str(seo.seo_description, 300), seo_image: str(seo.og_image_key, 255), noindex: seo.noindex === true,
   };
 }
@@ -64,7 +66,7 @@ export function buildIndex(rows, found, rest) {
   for (const { key, type_key: type } of [...rows].sort((a, b) => (a.key < b.key ? -1 : 1))) {
     const path = paths.get(key) ?? '';
     if (found.has(key)) docs.push({ ...found.get(key), path });
-    else if (path) pending.push({ key, type, path });
+    else if (path || type === 'robots') pending.push({ key, type, path });
   }
   return { ...rest, docs, pending };
 }
@@ -97,18 +99,18 @@ function day(time, cfg) {
 
 function card(e, index, cfg) {
   const named = (field) => index.docs.find((d) => d.type === 'category' && d[field] === e.category);
-  const last = day(e.last_published, cfg);
+  const first = day(e.first_published, cfg), last = day(e.last_published, cfg);
   return {
     title: e.title, summary: e.summary, image: e.image, tags: e.tags, category: ((e.category && (named('key') ?? named('slug'))) || {}).title ?? e.category,
-    last_published: last.iso, last_published_text: last.text, url: e.path,
+    published: first.iso, published_text: first.text, last_published: last.iso, last_published_text: last.text, url: e.path,
   };
 }
 
-// Published articles, last published first. An index object is never changed, so its cards are made once.
+// Published articles, newest first: by the first publish, or by the last one where the first is not known. An index object is never changed, so its cards are made once.
 const cards = new WeakMap();
 function articleCards(index, cfg) {
   if (cards.get(index)?.cfg !== cfg) {
-    const list = index.docs.filter((d) => d.type === 'article').map((d) => [Date.parse(d.last_published || 0), d]).sort((a, b) => b[0] - a[0]);
+    const list = index.docs.filter((d) => d.type === 'article').map((d) => [Date.parse(d.first_published || d.last_published || 0), d]).sort((a, b) => b[0] - a[0]);
     cards.set(index, { cfg, list: list.map(([, d]) => card(d, index, cfg)) });
   }
   return cards.get(index).list;
@@ -129,7 +131,19 @@ export function pageData({ view, entry, content = {}, path, index, cfg, now }) {
   };
 }
 
-function head({ data, entry, view, cfg, preview }) {
+/** schema.org data of an article as a data block. It is no script to the browser, so the CSP needs no exception for it. A
+    first date that is not known is left out. */
+function articleData({ entry, headline, description, url, image, cfg }) {
+  const site = { '@type': 'Organization', name: cfg.site.name, url: `${cfg.siteUrl}/` };
+  const data = {
+    '@context': 'https://schema.org', '@type': 'Article', headline, description, image, mainEntityOfPage: url, inLanguage: cfg.lang,
+    datePublished: entry.first_published, dateModified: entry.last_published, author: site, publisher: site,
+  };
+  const json = JSON.stringify(data, (k, v) => (v === '' ? undefined : v));
+  return `<script type="application/ld+json">${json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}</script>`;
+}
+
+function head({ data, entry, view, cfg, preview, script }) {
   const { site, page } = data;
   const name = entry?.seo_title || page.title;
   const title = view === 'home' ? name || site.name : `${name || site.name}｜${site.name}`;
@@ -137,6 +151,7 @@ function head({ data, entry, view, cfg, preview }) {
   const image = safeImage(entry?.seo_image ? `${cfg.imageOrigin}/${entry.seo_image}` : page.image || cfg.shareImage, cfg.imageOrigin);
   const meta = (key, id, v) => (v ? `<meta ${key}="${id}" content="${escapeHtml(v)}">` : '');
   const missing = view === 'not-found';
+  const share = image && (image[0] === '/' ? cfg.siteUrl + image : image);
   return [
     '<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeHtml(title)}</title>`,
@@ -146,9 +161,14 @@ function head({ data, entry, view, cfg, preview }) {
     meta('property', 'og:type', view === 'article' ? 'article' : 'website'),
     meta('property', 'og:title', title), meta('property', 'og:description', page.description),
     missing ? '' : meta('property', 'og:url', url), meta('property', 'og:site_name', site.name),
-    meta('property', 'og:image', image && (image[0] === '/' ? cfg.siteUrl + image : image)),
+    meta('property', 'og:image', share), meta('name', 'twitter:card', share ? 'summary_large_image' : 'summary'),
+    ...(view === 'article' && entry ? [
+      meta('property', 'article:published_time', entry.first_published), meta('property', 'article:modified_time', entry.last_published),
+      articleData({ entry, headline: page.title, description: page.description, url, image: share, cfg }),
+    ] : []),
     '<link rel="stylesheet" href="/styles.css">',
     preview ? '<link rel="stylesheet" href="/_core/preview.css">' : '',
+    ...script,
   ].filter(Boolean).join('\n');
 }
 
@@ -168,8 +188,10 @@ const banner = (text) => `<form class="core-preview" method="post" action="/_pre
 /** The whole HTML document of one page. `preview` is the banner text of a draft preview, or ''. */
 export function renderPage({ views, view, entry, content, path, index, cfg, now, preview = '' }) {
   const data = pageData({ view, entry, content, path, index, cfg, now });
-  const body = render(views[view], data, { path, imageOrigin: cfg.imageOrigin });
-  return htmlDocument(cfg.lang, head({ data, entry, view, cfg, preview }), views[view].bodyClass, (preview ? banner(preview) : '') + body);
+  const body = render(views[view], data, { path, imageOrigin: cfg.imageOrigin, form: views[view].form && formEnd(cfg) });
+  // What nobody published is not a page view: an unknown address, and the owner's own preview.
+  const script = scripts({ cfg, form: views[view].form, anyForm: Object.values(views).some((v) => v.form), count: view !== 'not-found' && !preview });
+  return htmlDocument(cfg.lang, head({ data, entry, view, cfg, preview, script }), views[view].bodyClass, (preview ? banner(preview) : '') + body);
 }
 
 /** A page of the core itself (preview entry, last-resort error). `body` is trusted core markup. */

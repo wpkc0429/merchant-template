@@ -24,7 +24,7 @@
     {{#each articles 3}}
     <li>
       {{#if item.image}}<img src="{{image item.image}}" alt="" loading="lazy">{{/if}}
-      <p class="meta">{{#if item.last_published}}<time datetime="{{text item.last_published}}">{{text item.last_published_text}}更新</time>{{/if}}{{#if item.category}} <span>{{text item.category}}</span>{{/if}}</p>
+      <p class="meta">{{#if item.published}}<time datetime="{{text item.published}}">{{text item.published_text}}</time>{{else}}{{#if item.last_published}}<time datetime="{{text item.last_published}}">{{text item.last_published_text}}更新</time>{{/if}}{{/if}}{{#if item.category}} <span>{{text item.category}}</span>{{/if}}</p>
       <h3><a href="{{link item.url}}">{{text item.title}}</a></h3>
       {{#if item.summary}}<p>{{text item.summary}}</p>{{/if}}
     </li>

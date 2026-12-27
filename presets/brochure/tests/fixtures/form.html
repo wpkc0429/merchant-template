@@ -1,0 +1,14 @@
+<section data-block="contact-form">
+  <form class="b-form" method="post" data-form="contact">
+    <div class="b-field"><label for="cf-name">姓名</label><input id="cf-name" name="name" type="text" autocomplete="name" required></div>
+    <div class="b-field"><label for="cf-email">Email</label><input id="cf-email" name="email" type="email" required></div>
+    <div class="b-field"><label for="cf-phone">電話（選填）</label><p id="cf-phone-hint">例如 0912-345-678。</p><input id="cf-phone" name="phone" type="tel" aria-describedby="cf-phone-hint cf-phone-error"><p class="b-error" id="cf-phone-error" data-field-error hidden>主題寫的說明</p></div>
+    <div class="b-field"><label for="cf-day">日期（週一公休）</label><input id="cf-day" name="day" type="date"></div>
+    <div class="b-field"><label for="cf-topic">項目</label><select id="cf-topic" name="topic" required><option value="">請選擇</option><option>1&nbsp;到&nbsp;2&nbsp;位</option><option>其他</option></select></div>
+    <fieldset><legend>方便的時間</legend><label><input type="checkbox" name="times" value="上午">上午</label><label><input type="checkbox" name="times" value="下午">下午</label></fieldset>
+    <div class="b-field"><label for="cf-msg">需求說明</label><textarea id="cf-msg" name="message" required></textarea></div>
+    <label class="b-check"><input type="checkbox" name="consent" required>我同意{{text site.name}}使用以上資料回覆我。</label>
+    <div class="b-form__foot"><button class="b-btn" type="submit">送出</button><p>三天內回覆。</p></div>
+  </form>
+  <!--states-->
+</section>

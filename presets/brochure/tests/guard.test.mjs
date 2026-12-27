@@ -60,6 +60,8 @@ const BROKEN = {
   'changed core': [(d) => appendFileSync(path.join(d, 'core/urls.js'), '\n'), /core\/urls\.js: the locked core was changed/],
   'extra core file': [(d) => put(d, 'core/extra.js', '1'), /core\/extra\.js: the locked core has no such file/],
   'removed core file': [(d) => rmSync(path.join(d, 'public/_core/preview.css')), /preview\.css: the locked core lost this file/],
+  'a form without a key': [(d) => edit(d, 'views/contact.html', '</main>', '<form method="post"></form></main>'), /contact\.html:\d+: a form needs data-form/],
+  'a Turnstile key that is none': [(d) => edit(d, 'site.config.json', '"turnstileSiteKey": ""', '"turnstileSiteKey": "https://evil.test"'), /turnstileSiteKey/],
   'broken seed': [(d) => put(d, 'setup/seed.json', '{}'), /seed\.json/],
 };
 test('the guard refuses', async (t) => {
@@ -72,6 +74,40 @@ test('the guard refuses', async (t) => {
       assert.match(r.out, message);
     });
   }
+});
+
+const FORM = readFileSync(new URL('fixtures/form.html', import.meta.url), 'utf8');
+const FORMS = { _doc: 'x', forms: [{ key: 'contact', name: '{{site.name}}聯絡表單', views: ['contact'], fields: [{ key: 'name', label: '姓名', type: 'text', required: true }, { key: 'consent', label: '我同意{{site.name}}使用資料', type: 'consent', required: true }] }] };
+function withForm() {
+  const d = copy();
+  edit(d, 'views/contact.html', '</main>', `${FORM}</main>`);
+  put(d, 'setup/forms.json', JSON.stringify(FORMS));
+  return d;
+}
+
+test('a site with a form but no Turnstile key: the guard passes and says what is missing', () => {
+  const d = withForm(), run = () => node(d, 'scripts/check-layers.mjs');
+  edit(d, 'template.json', '"isTemplate": true', '"isTemplate": false');
+  assert.equal(run().code, 0);
+  assert.match(run().out, /views\/contact\.html: has a form, but turnstileSiteKey in site\.config\.json is empty/);
+  edit(d, 'site.config.json', '"turnstileSiteKey": ""', '"turnstileSiteKey": "1x00000000000000000000AA"');
+  assert.doesNotMatch(run().out, /turnstileSiteKey/);
+});
+
+test('the forms for the platform: the name filled in, the notes left out, and only what the platform takes', () => {
+  const d = withForm(), run = () => node(d, 'scripts/form-definitions.mjs');
+  const { name } = JSON.parse(readFileSync(path.join(d, 'site.config.json'), 'utf8'));
+  const [{ fields: [first, consent] }] = FORMS.forms;
+  const want = { key: 'contact', name: `${name}聯絡表單`, fields: [first, { ...consent, label: `我同意${name}使用資料` }] };
+  assert.deepEqual(JSON.parse(run().out), [want]);
+  edit(d, 'site.config.json', '"turnstileSiteKey": ""', '"turnstileSiteKey": "1x00000000000000000000AA"');
+  assert.deepEqual(JSON.parse(run().out), [{ ...want, turnstile_required: true }]);
+  for (const [from, to, message] of [['我同意', '長'.repeat(100), /at most 100 characters/], ['我同意', '<b>', /without < or >/], ['"key":"contact"', '"key":"other"', /no view has the form "other"/]]) {
+    put(d, 'setup/forms.json', JSON.stringify(FORMS).replace(from, to));
+    assert.equal(run().code, 1);
+    assert.match(run().out, message);
+  }
+  assert.equal(node(copy(), 'scripts/form-definitions.mjs').code, 1);
 });
 
 test('a wrangler.json in a folder above is refused: wrangler looks there before it takes wrangler.jsonc', () => {

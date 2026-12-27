@@ -42,7 +42,7 @@ function parseSlot(src) {
   return null;
 }
 
-/** Compiles one view to { bodyClass, nodes }. Throws an Error that names the view and the line. */
+/** Compiles one view to { bodyClass, form, nodes }; `form` is the key of its form on the platform, or ''. Throws an Error that names the view and the line. */
 export function compile(source, name = 'view') {
   const src = String(source).replace(/\r\n?/g, '\n');
   const slots = [];
@@ -64,7 +64,7 @@ export function compile(source, name = 'view') {
   const root = { nodes: [] };
   const blocks = [];  // open {{#if}} and {{#each}}
   const open = [];    // open elements
-  let nodes = root.nodes, used = 0, bodyClass = '', bodyState = 'none';
+  let nodes = root.nodes, used = 0, bodyClass = '', bodyState = 'none', form = '';
   const emit = (text) => { if (text) nodes.push(text); };
 
   function value(slot) {
@@ -154,10 +154,17 @@ export function compile(source, name = 'view') {
     if (!isSvg && !ELEMENTS.has(t.name)) fail(`element <${t.name.replace(MARK, '{{...}}')}> is not allowed`);
     if (t.type === 'end') {
       if (open.pop() !== t.name) fail(`</${t.name}> does not close the last open element`);
+      if (t.name === 'form') nodes.push({ op: 'form' }); // what the core adds to a form comes last in it
       emit(`</${t.name}>`);
       continue;
     }
-    if (t.name === 'form' && t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
+    if (t.name === 'form') {
+      if (t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
+      const key = t.attrs.find((a) => a.name === 'data-form')?.value ?? '';
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(key)) fail('a form needs data-form="...", the key of the form on the platform');
+      if (form || blocks.some((b) => b.node.op === 'each')) fail('a view has at most one form, outside {{#each}}');
+      form = key;
+    }
     emit(`<${t.name}`);
     // A link that opens another window gets the same rel as in rich text; the view may add words such as nofollow.
     const newWindow = t.name === 'a' && t.attrs.some((a) => a.name === 'target');
@@ -178,7 +185,7 @@ export function compile(source, name = 'view') {
   if (open.length) fail(`<${open.at(-1)}> is not closed`);
   if (bodyState === 'open') fail('<body> is not closed');
   if (used !== slots.length) fail('a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)');
-  return { bodyClass, nodes: root.nodes };
+  return { bodyClass, form, nodes: root.nodes };
 }
 
 function lookup(scope, path) {
@@ -191,12 +198,13 @@ function lookup(scope, path) {
 }
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 
-/** Renders a compiled view. `path` is the page's own path (for aria-current). */
-export function render(view, data, { path = '/', imageOrigin = '' } = {}) {
+/** Renders a compiled view. `path` is the page's own path (for aria-current), `form` trusted core markup for the end of a form. */
+export function render(view, data, { path = '/', imageOrigin = '', form = '' } = {}) {
   const out = [];
   const run = (nodes, scope) => {
     for (const n of nodes) {
       if (typeof n === 'string') { out.push(n); continue; }
+      if (n.op === 'form') { out.push(form); continue; }
       if (n.op === 'current') {
         if (n.href === path) out.push(' aria-current="page"');
         else if (n.href !== '/' && path.startsWith(`${n.href}/`)) out.push(' aria-current="true"');

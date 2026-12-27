@@ -1,9 +1,12 @@
 // Request handling: route, snapshot, draft preview, headers. worker.js is only the wiring around it.
 import { createApi } from './api.js';
 import { readConfig } from './config.js';
+import { contactLinks } from './forms.js';
 import { securityHeaders } from './headers.js';
 import { escapeHtml } from './html.js';
 import { corePage, renderPage, route, summarise, validDoc, KEY, VIEWS } from './pages.js';
+import { createRedirects } from './redirects.js';
+import { robots, sitemap } from './seo.js';
 import { createStore } from './store.js';
 import { compile } from './template.js';
 import { safePath } from './urls.js';
@@ -25,7 +28,10 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
   const api = createApi(cfg, fetchFn);
   const store = createStore({ api, seed, now, random, log });
   const views = Object.fromEntries(VIEWS.map((v) => [v, compile(sources[v], `views/${v}.html`)]));
+  const redirects = createRedirects({ api, now });
+  const siteHost = new URL(cfg.siteUrl).host;
   const baseHeaders = securityHeaders(cfg);
+  const viewHeaders = Object.fromEntries(VIEWS.map((v) => [v, securityHeaders(cfg, { api: cfg.traffic || Boolean(views[v].form), turnstile: Boolean(views[v].form && cfg.turnstileSiteKey) })]));
 
   function respond(body, { status = 200, preview = false, headers = {} } = {}) {
     return new Response(body, {
@@ -41,10 +47,11 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     });
   }
 
-  async function page(path, env, ctx, token) {
+  async function page({ pathname: path, search }, env, ctx, token) {
     const index = await store.index(env.CONTENT, ctx);
     const to = route(path, index);
-    if (to?.redirect) return respond(null, { status: 301, preview: Boolean(token), headers: { Location: to.redirect } });
+    const redirect = (target, status) => respond(null, { status, preview: Boolean(token), headers: { Location: target + search } });
+    if (to?.redirect) return redirect(to.redirect, 301);
 
     let entry = to?.entry, content, banner = '';
     if (token) {
@@ -68,11 +75,36 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     // "Not found" would tell a search engine to drop the page, so it is only said when the list of published documents is known.
     if (!entry && to?.type && (to.pending || index.seed)) return unavailable(503, { preview: Boolean(token), headers: { 'Retry-After': '60' } });
     const found = to && (entry || !to.type);
+    const moved = found ? null : await redirects(path);
+    const target = moved && livePath(moved.to, index);
+    if (target) return redirect(target, moved.status);
+    if (moved) log(JSON.stringify({ event: 'redirect_to_no_page', reason: `${path} -> ${moved.to}`.slice(0, 300) }));
     if (found && entry && !content) content = (await store.doc(env.CONTENT, entry, ctx))?.content;
     const view = found ? to.view : 'not-found';
     const html = renderPage({ views, view, entry: found ? entry : undefined, content, path, index, cfg, now: now(), preview: banner });
-    return respond(html, { status: found ? 200 : 404, preview: Boolean(token) });
+    // `undefined`: the platform could not say whether this address has moved, so it is not "not found" yet either.
+    const status = found ? 200 : moved === undefined || (moved && index.seed) ? 503 : 404;
+    return respond(html, { status, preview: Boolean(token), headers: { ...viewHeaders[view], ...(status === 503 ? { 'Retry-After': '60' } : {}) } });
   }
+
+  /** Where a redirect ends: the address of a page that this site has right now, else ''. So it can neither leave the site nor
+      go round in circles, whatever the platform answers. */
+  function livePath(path, index) {
+    let to = route(path, index);
+    for (let i = 0; i < 3 && to?.redirect; i++) { path = to.redirect; to = route(path, index); }
+    return to && !to.redirect && (!to.type || to.entry || to.pending) ? path : '';
+  }
+
+  async function robotsFile(env, ctx) {
+    const index = await store.index(env.CONTENT, ctx);
+    const own = (d) => d.key === 'robots' && d.type === 'robots';
+    const entry = index.docs.find(own), pending = index.pending.find(own);
+    const doc = entry ? await store.doc(env.CONTENT, entry, ctx) : pending && await store.lookup(pending);
+    // The owner has rules, but they cannot be read right now: "all is allowed" would be wrong.
+    if ((entry || pending) && !doc) return unavailable(503, { headers: { 'Retry-After': '60' } });
+    return file(robots(doc?.content.rules, cfg), 'text/plain');
+  }
+  const file = (text, type) => respond(text, { headers: { 'Content-Type': `${type}; charset=utf-8` } });
 
   const unavailable = (status, more) => respond(corePage(cfg, '暫時無法顯示', '<main class="core-card"><h1>暫時無法顯示</h1><p>請稍後再試。</p></main>'), { status, ...more });
 
@@ -106,8 +138,15 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     const url = new URL(request.url);
     const isPreview = url.pathname === '/_preview';
     const methods = isPreview ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD'];
-    if (!methods.includes(request.method)) return respond(null, { status: 405, headers: { Allow: methods.join(', ') } });
-    return isPreview ? preview(request, url) : page(url.pathname, env, ctx, cookieToken(request));
+    if (!methods.includes(request.method)) {
+      // A form that was sent without its script. What was typed is not read here.
+      const links = contactLinks(cfg);
+      const body = request.method === 'POST' ? corePage(cfg, '沒有送出', `<main class="core-card"><h1>沒有送出</h1><p>這個表單需要瀏覽器開啟 JavaScript 才能送出。${links && `也可以直接聯絡我們：${links}`}</p></main>`) : null;
+      return respond(body, { status: 405, headers: { Allow: methods.join(', ') } });
+    }
+    if (url.pathname === '/robots.txt') return robotsFile(env, ctx);
+    if (url.pathname === '/sitemap.xml') return file(sitemap(await store.index(env.CONTENT, ctx), cfg), 'application/xml');
+    return isPreview ? preview(request, url) : page(url, env, ctx, cookieToken(request));
   }
 
   return {
@@ -117,6 +156,8 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
         log(JSON.stringify({ event: 'page_failed', reason: String(e?.message) }));
         response = unavailable(500);
       }
+      // Any other name this Worker answers to (a test address, a second domain) stays out of search engines.
+      if (new URL(request.url).host !== siteHost && !response.headers.has('X-Robots-Tag')) response.headers.set('X-Robots-Tag', 'noindex');
       return request.method === 'HEAD' ? new Response(null, response) : response;
     },
   };

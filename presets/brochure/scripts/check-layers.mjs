@@ -44,11 +44,11 @@ const template = JSON.parse(read('template.json'));
 
 /* ---- design layer ---- */
 const wanted = VIEWS.map((v) => `views/${v}.html`);
-const views = walk('views');
+const views = walk('views'), withForm = [];
 for (const f of views) if (!wanted.includes(f)) fail(`${f}: unknown view (the views are ${VIEWS.join(', ')})`);
 for (const f of wanted) {
   if (!views.includes(f)) fail(`${f}: missing`);
-  else attempt('', () => compile(read(f), f));
+  else attempt('', () => { if (compile(read(f), f).form) withForm.push(f); });
 }
 
 // Everything under public/ is published. Scripts belong to the core (public/_core/).
@@ -102,6 +102,7 @@ if (wrangler) {
   for (const [what, ok] of Object.entries(need)) if (!ok) fail(`wrangler.jsonc needs ${what}`);
 }
 if (!template.isTemplate && /REPLACE_WITH_/.test(read('site.config.json') + read('wrangler.jsonc'))) warnings.push('site.config.json or wrangler.jsonc still holds REPLACE_WITH_ values: fill them in before deploying');
+if (!template.isTemplate && cfg && withForm.length && !cfg.turnstileSiteKey) warnings.push(`${withForm.join(', ')}: has a form, but turnstileSiteKey in site.config.json is empty. The platform refuses what such a form sends, unless its owner turned the check against bots off there`);
 
 const pkg = JSON.parse(read('package.json'));
 if (['dependencies', 'optionalDependencies', 'peerDependencies'].some((k) => pkg[k])) fail('package.json: the site has no runtime dependencies');
@@ -109,7 +110,7 @@ if (Object.keys(pkg.devDependencies ?? {}).join() !== 'wrangler' || !/^\d+\.\d+\
 
 /* ---- the locked core ---- */
 if (args[0]) {
-  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
+  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/form-definitions.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
     'package.json', 'package-lock.json', '.npmrc'].filter((f) => existsSync(path.join(ROOT, f)));
   const now = Object.fromEntries(files.map((f) => [f, createHash('sha256').update(read(f)).digest('hex')]));
   if (args[0] === '--update') writeFileSync(path.join(ROOT, MANIFEST), `${JSON.stringify(now, null, 2)}\n`);
