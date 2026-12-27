@@ -5,10 +5,10 @@ import { El, MiniDocument, parseHtml } from '../../../tests/mini-dom.mjs';
 import { read } from './helpers.mjs';
 
 const one = (e, s) => {
-  const m = /^([a-z]*)((?:\.[\w-]+)*)((?:\[[^\]]+\])*)(:not\(\[type\]\))?$/.exec(s);
+  const m = /^([a-z]*)(?:#([\w-]+))?((?:\.[\w-]+)*)((?:\[[^\]]+\])*)(:not\(\[type\]\))?$/.exec(s);
   if (!m) throw new Error(`selector ${s}`);
-  return (!m[1] || e.localName === m[1]) && m[2].split('.').filter(Boolean).every((c) => e.className.split(/\s+/).includes(c))
-    && [...m[3].matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, k, v]) => (v === undefined ? e.hasAttribute(k) : e.getAttribute(k) === v)) && !(m[4] && e.hasAttribute('type'));
+  return (!m[1] || e.localName === m[1]) && (!m[2] || e.id === m[2]) && m[3].split('.').filter(Boolean).every((c) => e.className.split(/\s+/).includes(c))
+    && [...m[4].matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, k, v]) => (v === undefined ? e.hasAttribute(k) : e.getAttribute(k) === v)) && !(m[5] && e.hasAttribute('type'));
 };
 const elements = (n) => n.childNodes.flatMap((c) => (c.nodeType === 1 ? [c, ...elements(c)] : []));
 const reflect = (name) => ({ get() { return this.hasAttribute(name); }, set(v) { if (v) this.setAttribute(name, ''); else this.removeAttribute(name); } });
@@ -38,16 +38,16 @@ Object.assign(El.prototype, {
 });
 
 /** Opens a rendered page and runs its scripts. `platform(url, init)` answers every request; `turnstile` is a fake of its API. */
-export async function open(html, { url = 'https://www.example.com/contact', referrer = '', platform = async () => new Response(null, { status: 204 }), navigator = {}, session = new Map(), turnstile, prerendering = false } = {}) {
+export async function open(html, { url = 'https://www.example.com/contact', referrer = '', platform = async () => new Response(null, { status: 204 }), navigator = {}, session = new Map(), turnstile, prerendering = false, timer = setTimeout } = {}) {
   const document = new MiniDocument(), sent = [], events = {};
   document.body = parseHtml(document, html.slice(html.indexOf('<body')).replace(/^<body[^>]*>/, '').replace(/<\/body>[\s\S]*/, '')).body;
   document.head = new El(document, 'head');
   Object.assign(document, { referrer, prerendering, querySelector: (s) => document.body.querySelector(s) });
   const listen = (t, fn) => { (events[t] ??= []).push(fn); };
   document.addEventListener = listen;
-  const window = { document, navigator, URL, URLSearchParams, AbortSignal, location: new URL(url), addEventListener: listen,
+  const window = { document, navigator, URL, URLSearchParams, AbortController, setTimeout: timer, clearTimeout, location: new URL(url), addEventListener: listen,
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) },
-    fetch: async (u, init) => { sent.push({ url: u, headers: init.headers, init, body: JSON.parse(init.body) }); return platform(u, init); } };
+    fetch: async (u, init) => { sent.push({ url: u, headers: init.headers, init, body: JSON.parse(init.body) }); return platform(u, init, window); } };
   window.window = window;
   vm.createContext(window);
   for (const [, name, attrs] of html.matchAll(/<script src="\/_core\/(\w+)\.js" defer([^>]*)>/g)) {

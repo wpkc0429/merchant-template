@@ -122,6 +122,12 @@ test('a finished site may go online; the template, placeholders and a broken gua
     assert.match(live(dir).out, /turnstileSiteKey is a public test key/, key);
   }
   writeFileSync(file, config);
+  // What the guard only warns about is seen here too: a form without a key may be right, but the owner has to know.
+  const contact = path.join(dir, 'views/contact.html'), was = readFileSync(contact, 'utf8');
+  writeFileSync(contact, was.replace('</main>', '<form method="post" data-form="contact"><input name="name"><button>送出</button></form></main>'));
+  assert.match(live(dir).out, /^WARN  views\/contact\.html: has a form, but turnstileSiteKey[^\n]*\ncheck-live ok/);
+  assert.equal(live(dir).code, 0);
+  writeFileSync(contact, was);
   writeFileSync(path.join(dir, 'core/urls.js'), `${readFileSync(path.join(dir, 'core/urls.js'), 'utf8')}\n`);
   assert.match(live(dir).out, /the locked core was changed/);
   assert.equal(live(dir).code, 1);

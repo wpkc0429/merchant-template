@@ -77,10 +77,13 @@ test('the guard refuses', async (t) => {
 });
 
 const FORM = readFileSync(new URL('fixtures/form.html', import.meta.url), 'utf8');
-const FORMS = { _doc: 'x', forms: [{ key: 'contact', name: '{{site.name}}聯絡表單', views: ['contact'], fields: [{ key: 'name', label: '姓名', type: 'text', required: true }, { key: 'consent', label: '我同意{{site.name}}使用資料', type: 'consent', required: true }] }] };
+const OTHERS = [['email', 'email', true], ['phone', 'phone'], ['day', 'date'], ['topic', 'select', true, ['1\u00a0到\u00a02\u00a0位', '其他']], ['times', 'multiselect', false, ['上午', '下午']], ['message', 'textarea', true]]
+  .map(([key, type, required = false, options]) => ({ key, label: key, type, required, ...(options ? { options } : {}) }));
+const FORMS = { _doc: 'x', forms: [{ key: 'contact', name: '{{site.name}}聯絡表單', views: ['contact'], fields: [{ key: 'name', label: '姓名', type: 'text', required: true }, ...OTHERS, { key: 'consent', label: '我同意{{site.name}}使用資料', type: 'consent', required: true }] }] };
 function withForm() {
   const d = copy();
   edit(d, 'views/contact.html', '</main>', `${FORM}</main>`);
+  assert.equal(node(d, 'scripts/check-layers.mjs').code, 0); // a site may have its forms in the platform only
   put(d, 'setup/forms.json', JSON.stringify(FORMS));
   return d;
 }
@@ -94,11 +97,29 @@ test('a site with a form but no Turnstile key: the guard passes and says what is
   assert.doesNotMatch(run().out, /turnstileSiteKey/);
 });
 
+test('a form that differs from its definition would never be accepted: the guard and the definitions refuse it', () => {
+  const d = withForm(), setup = JSON.stringify(FORMS), view = readFileSync(path.join(d, 'views/contact.html'), 'utf8');
+  const both = (message) => { for (const f of ['check-layers', 'form-definitions']) { const r = node(d, `scripts/${f}.mjs`); assert.equal(r.code, 1, `${f} ${message}`); assert.match(r.out, message); } };
+  for (const [from, to, message] of [
+    ['name="email" type="email"', 'name="mail" type="email"', /views\/contact\.html: the field "mail" is not in the definition\n.*the required field "email" is missing/],
+    ['name="phone" type="tel"', 'name="phone" type="text"', /the field "phone" is text, but phone in the definition/],
+    ['value="上午"', 'value="早上"', /"早上" is no option of "times"/],
+    ['<option>其他<', '<option>別的<', /"別的" is no option of "topic"/],
+    ['data-form="contact"', 'data-form="other"', /form "other" in views\/contact\.html: has no definition/],
+  ]) { edit(d, 'views/contact.html', from, to); both(message); put(d, 'views/contact.html', view); }
+  for (const [from, to, message] of [['"key":"phone","label":"phone","type":"phone","required":false', '"key":"fax","label":"fax","type":"phone","required":true', /the required field "fax" is missing/], [setup, '{}', /needs "forms"/]]) {
+    put(d, 'setup/forms.json', setup.replace(from, to));
+    both(message);
+  }
+  put(d, 'setup/forms.json', setup);
+  assert.equal(node(d, 'scripts/check-layers.mjs').code, 0);
+});
+
 test('the forms for the platform: the name filled in, the notes left out, and only what the platform takes', () => {
   const d = withForm(), run = () => node(d, 'scripts/form-definitions.mjs');
   const { name } = JSON.parse(readFileSync(path.join(d, 'site.config.json'), 'utf8'));
-  const [{ fields: [first, consent] }] = FORMS.forms;
-  const want = { key: 'contact', name: `${name}聯絡表單`, fields: [first, { ...consent, label: `我同意${name}使用資料` }] };
+  const [{ fields }] = FORMS.forms, consent = fields.at(-1);
+  const want = { key: 'contact', name: `${name}聯絡表單`, fields: [...fields.slice(0, -1), { ...consent, label: `我同意${name}使用資料` }] };
   assert.deepEqual(JSON.parse(run().out), [want]);
   edit(d, 'site.config.json', '"turnstileSiteKey": ""', '"turnstileSiteKey": "1x00000000000000000000AA"');
   assert.deepEqual(JSON.parse(run().out), [{ ...want, turnstile_required: true }]);

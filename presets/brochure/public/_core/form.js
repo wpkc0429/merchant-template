@@ -4,7 +4,7 @@
 (() => {
   const { api, key, form: formKey, turnstile } = document.currentScript.dataset;
   const form = document.querySelector('form[data-form]');
-  const status = form?.querySelector('.core-status'), trap = form?.querySelector('.core-trap input');
+  const status = form?.querySelector('.core-status'), trap = form?.querySelector('#core-website');
   if (!status || !trap) return;
   const contact = form.querySelector('.core-contact');
   const button = form.querySelector('[type="submit"], button:not([type])');
@@ -17,7 +17,7 @@
     for (const c of form.elements) if (c.name && c !== trap && /^(?:INPUT|SELECT|TEXTAREA)$/.test(c.tagName)) groups.set(c.name, [...(groups.get(c.name) ?? []), c]);
     return groups;
   };
-  // Boxes in one <fieldset> are one question with several answers; a box alone is a yes.
+  // Boxes in one <fieldset> are one question with several answers; "consent" is a yes. core/template.js refuses the rest.
   const isList = ([c]) => c.type === 'checkbox' && c.name !== 'consent' && Boolean(c.closest('fieldset'));
   // Digits and signs of a Chinese keyboard, a hyphen copied from a page, and "(02) 1234-5678", which the platform does not take.
   const phone = (v) => v.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/^\(([0-9]+)\)\s*/, '$1-');
@@ -151,25 +151,28 @@
     if (r.status === 429) return fail(`送出的次數太多了，請${minutes(Number(r.headers.get('Retry-After')))}再送一次。`);
     if (r.status === 413) return fail('內容太長了，請縮短後再送一次。');
     if (code === 'verification_unavailable') return fail('防機器人驗證暫時沒有回應，請稍後再送一次。');
-    if (r.status < 500) return fail('這個表單目前無法送出。');
-    return fail('系統暫時有問題，沒有送出，請稍後再送一次。');
+    if (r.status < 500 || code === 'site_disabled') return fail('這個表單目前無法送出。');
+    return fail(UNSURE); // perhaps from something between here and the platform, which may have it already
   }
 
+  // Once the request has left, a broken connection does not say on which side of the platform it broke.
+  const UNSURE = '沒有收到回應，不確定有沒有送到。再送一次可能會重複，填好的內容會留在這裡。';
   async function send(fields, groups) {
-    let r;
+    let r, body;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT);
     try {
       r = await fetch(`${api}/api/v1/site/forms/${formKey}/submissions`, {
-        method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(WAIT),
+        method: 'POST', credentials: 'omit', signal: stop.signal,
         headers: { 'Content-Type': 'application/json', 'X-Publishable-Key': key },
         body: JSON.stringify({ fields, source_url: location.origin + location.pathname, utm: utm(), website: trap.value, ...(turnstile ? { turnstile_token: token() } : {}) }),
       });
-    } catch (e) {
-      if (e?.name === 'TimeoutError') return fail('等了很久沒有收到回應，不確定有沒有送到。再送一次可能會重複。');
-      return fail(navigator.onLine === false ? '目前沒有網路，還沒有送出。連上網路後再送一次，填好的內容會留在這裡。' : '現在連不上系統，還沒有送出，請稍後再送一次。填好的內容會留在這裡。');
+      body = await r.json().catch(() => null);
+    } catch {
+      return fail(UNSURE);
     } finally {
+      clearTimeout(timer);
       if (widget !== undefined) window.turnstile.reset(widget); // a token is good for one request
     }
-    const body = await r.json().catch(() => null);
     return r.status === 201 ? done(body?.message, fields, groups) : refused(r, body, groups);
   }
 
@@ -185,6 +188,7 @@
       if (text) problems.set(name, text);
     }
     if (problems.size) return complainAll(problems, groups);
+    if (navigator.onLine === false) return fail('目前沒有網路，還沒有送出。連上網路後再送一次，填好的內容會留在這裡。');
     if (turnstile && !token()) return fail(blocked ? '防機器人驗證載入不了，可能被瀏覽器的外掛擋住了。請關掉外掛後重新整理。' : '防機器人驗證還沒有完成，請看上方的驗證，完成後再送一次。');
     sending = true;
     button?.setAttribute('aria-disabled', 'true'); // not "disabled": that would throw the keyboard focus away

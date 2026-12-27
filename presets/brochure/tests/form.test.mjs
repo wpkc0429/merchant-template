@@ -159,21 +159,23 @@ test('what the platform refuses is said next to the field, in the visitor\'s lan
 });
 
 /* ---- everything else that can go wrong ---- */
+const UNSURE = '沒有收到回應，不確定有沒有送到。再送一次可能會重複，填好的內容會留在這裡。';
 const FAILS = {
   'rate limit': [refuse(429, 'rate_limited', undefined, { 'Retry-After': '130' }), {}, '送出的次數太多了，請過大約 3 分鐘再送一次。'],
   'rate limit without a time': [refuse(429, 'rate_limited'), {}, '送出的次數太多了，請過幾分鐘再送一次。'],
   'the module or the form is off': [refuse(404, 'not_found'), {}, '這個表單目前無法送出。'],
-  'not JSON': [async () => new Response('<html>', { status: 502 }), {}, '系統暫時有問題，沒有送出，請稍後再送一次。'],
+  'a gateway answers for the platform': [async () => new Response('<html>', { status: 502 }), {}, UNSURE],
+  'an error inside the platform': [refuse(500, 'internal'), {}, UNSURE],
+  'the site is switched off': [refuse(503, 'site_disabled'), {}, '這個表單目前無法送出。'],
   'too large': [refuse(413, 'payload_too_large'), {}, '內容太長了，請縮短後再送一次。'],
   'no check against bots': [refuse(503, 'verification_unavailable'), {}, '防機器人驗證暫時沒有回應，請稍後再送一次。'],
   'the platform asks for a check this site has not set up': [refuse(422, 'validation_failed', [{ pointer: '/turnstile_token', message: 'x' }]), {}, '這個表單目前無法送出。'],
-  'the visitor is offline': [async () => { throw new TypeError('x'); }, { onLine: false }, '目前沒有網路，還沒有送出。連上網路後再送一次，填好的內容會留在這裡。'],
-  'the platform is offline': [async () => { throw new TypeError('x'); }, { onLine: true }, '現在連不上系統，還沒有送出，請稍後再送一次。填好的內容會留在這裡。'],
-  'no answer in time': [async () => { throw new DOMException('x', 'TimeoutError'); }, {}, '等了很久沒有收到回應，不確定有沒有送到。再送一次可能會重複。'],
+  'the connection breaks after the platform may have it': [async () => { throw new TypeError('x'); }, { onLine: true }, UNSURE],
+  'the visitor lost the network while sending': [async (u, init, page) => { page.navigator.onLine = false; throw new TypeError('x'); }, { onLine: true }, UNSURE],
 };
 for (const [name, [platform, navigator, message]] of Object.entries(FAILS)) {
   test(`not sent (${name}): a reason, phone and mail, and what was typed stays`, async () => {
-    const p = await page({ platform, navigator });
+    const p = await page({ platform, navigator: { ...navigator } });
     p.fill(GOOD);
     await p.submit();
     assert.equal(p.status(), message);
@@ -181,13 +183,29 @@ for (const [name, [platform, navigator, message]] of Object.entries(FAILS)) {
     assert.deepEqual([contact.hidden, contact.textContent], [false, '也可以直接聯絡我們：電話 02-1234-5678、信箱 hello@example.com']);
     assert.deepEqual([p.form.hidden, p.field('message')[0].value], [false, GOOD.message]);
     // The blocks of a theme, when it has them.
-    const t = await page({ platform, navigator, states: STATES });
+    const t = await page({ platform, navigator: { ...navigator }, states: STATES });
     t.fill(GOOD);
     await t.submit();
     const [sent, failed] = ['sent', 'failed'].map((s) => t.document.querySelector(`[data-state="${s}"]`));
     assert.deepEqual([sent.hidden, failed.hidden, failed.querySelector('p').textContent, t.status(), t.form.hidden, t.document.querySelector('.core-contact').hidden], [true, false, message, '', false, false]);
   });
 }
+
+test('offline before sending: nothing goes out, and only then it says "not sent"', async () => {
+  const p = await page({ navigator: { onLine: false } });
+  p.fill(GOOD);
+  await p.submit();
+  assert.deepEqual([p.sent.length, p.status()], [0, '目前沒有網路，還沒有送出。連上網路後再送一次，填好的內容會留在這裡。']);
+  assert.equal(p.document.querySelector('.core-contact').hidden, false);
+});
+
+test('no answer in time: the request is ended, in browsers without AbortSignal.timeout() too', async () => {
+  const p = await page({ timer: (fn, ms) => { assert.equal(ms, 20_000); return setTimeout(fn, 5); }, platform: (u, init) => new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason))) });
+  assert.equal(p.window.AbortSignal, undefined);
+  p.fill(GOOD);
+  await p.submit();
+  assert.equal(p.status(), UNSURE);
+});
 
 test('the "sent" block of a theme shows what the visitor chose, never the theme\'s sample', async () => {
   for (const [message, text] of [['已收到，謝謝。', '我們會回電。'], ['下週回覆。', '下週回覆。']]) {

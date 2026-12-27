@@ -44,8 +44,9 @@ export function createStore({ api, seed, now = Date.now, random = Math.random, l
   const seedDocs = (Array.isArray(seed?.documents) ? seed.documents : []).filter(validDoc);
   // `seed: true` says that this is not a snapshot: nobody knows what is published.
   const seedIndex = buildIndex(seedDocs, new Map(seedDocs.map((d) => [d.key, summarise(d, 'seed')])), { v: 1, at: 0, list_etag: '', seed: true });
+  const offIndex = { ...seedIndex, off: true }; // the platform says 404: content is switched off, so nothing is published
   // Memory of this Worker instance: published content only.
-  const mem = { index: null, next: -Infinity, apiOk: true, docs: new Map(), failed: new Map(), lookups: 0, lookupsFrom: -Infinity, writeAfter: -Infinity, writePause: WRITE_PAUSE };
+  const mem = { index: null, next: -Infinity, apiOk: true, off: false, docs: new Map(), failed: new Map(), lookups: 0, lookupsFrom: -Infinity, writeAfter: -Infinity, writePause: WRITE_PAUSE };
 
   function remember(id, doc) {
     mem.docs.delete(id);
@@ -95,6 +96,7 @@ export function createStore({ api, seed, now = Date.now, random = Math.random, l
     const at = now(), from = kv ? base : mem.index;
     const r = await api.list(from?.list_etag, FETCH_TIMEOUT);
     mem.apiOk = r.ok || r.status === 304;
+    if (r.status) mem.off = r.status === 404;
     if (r.status === 304) { mem.index = from; return; }
     const rows = r.ok && validList(r.data);
     if (!rows) { warn('content_check_failed', r.reason ?? r.status); return; }
@@ -146,15 +148,18 @@ export function createStore({ api, seed, now = Date.now, random = Math.random, l
     await write(kv, INDEX, JSON.stringify(forKv));
   }
 
+  const nothing = () => (mem.off ? offIndex : seedIndex);
+
   return {
-    /** The index to answer from; `seed: true` when no snapshot could be read or made. Never throws and never waits longer
+    /** The index to answer from. `seed: true` when no snapshot could be read or made: what is published is not known, unless
+        `off: true` says that the platform publishes nothing. Never throws and never waits longer
         than WAIT for the platform. */
     async index(kv, ctx) {
       if (now() < mem.next && mem.index) return mem.index;
       let base = null, readable = true;
       try { base = validIndex(parse(await kv.get(INDEX))); } catch (e) { readable = false; warn('kv_read_failed', e?.message); }
       if (base && !(mem.index?.at > base.at)) mem.index = base;
-      if (now() < mem.next) return mem.index ?? seedIndex;
+      if (now() < mem.next) return mem.index ?? nothing();
       mem.next = now() + CHECK_EVERY * (1 + random() / 4);
 
       let ready;
@@ -164,7 +169,7 @@ export function createStore({ api, seed, now = Date.now, random = Math.random, l
         try { await refresh(readable && now() >= mem.writeAfter ? kv : null, base); } catch (e) { warn('snapshot_update_failed', e?.message); } finally { clearTimeout(timer); ready(); }
       })());
       await done;
-      return mem.index ?? seedIndex;
+      return mem.index ?? nothing();
     },
 
     /** The document behind an index entry, or null when it is nowhere to be found right now. */

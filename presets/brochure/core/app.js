@@ -49,9 +49,14 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
 
   async function page({ pathname: path, search }, env, ctx, token) {
     const index = await store.index(env.CONTENT, ctx);
-    const to = route(path, index);
+    let to = route(path, index);
     const redirect = (target, status) => respond(null, { status, preview: Boolean(token), headers: { Location: target + search } });
-    if (to?.redirect) return redirect(to.redirect, 301);
+    if (to?.redirect) {
+      // Another name of a page: its key, or a "/" at the end. A draft that was never published is not a page yet.
+      const live = livePath(path, index) || (token && to.redirect);
+      if (live) return redirect(live, 301);
+      to = route(to.redirect, index); // no such page without the "/" either, but the owner may have a redirect for the address as it is
+    }
 
     let entry = to?.entry, content, banner = '';
     if (token) {
@@ -73,18 +78,19 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
       if (doc) { entry = { ...summarise(doc, 'pending'), path }; content = doc.content; }
     }
     // "Not found" would tell a search engine to drop the page, so it is only said when the list of published documents is known.
-    if (!entry && to?.type && (to.pending || index.seed)) return unavailable(503, { preview: Boolean(token), headers: { 'Retry-After': '60' } });
+    const later = () => unavailable(503, { preview: Boolean(token), headers: { 'Retry-After': '60' } });
+    if (!entry && to?.type && (to.pending || index.seed)) return later();
     const found = to && (entry || !to.type);
     const moved = found ? null : await redirects(path);
     const target = moved && livePath(moved.to, index);
     if (target) return redirect(target, moved.status);
     if (moved) log(JSON.stringify({ event: 'redirect_to_no_page', reason: `${path} -> ${moved.to}`.slice(0, 300) }));
+    // `undefined`: the platform could not say whether this address has moved, so it is not "not found" yet either.
+    if (!found && (moved === undefined || (moved && index.seed))) return later();
     if (found && entry && !content) content = (await store.doc(env.CONTENT, entry, ctx))?.content;
     const view = found ? to.view : 'not-found';
     const html = renderPage({ views, view, entry: found ? entry : undefined, content, path, index, cfg, now: now(), preview: banner });
-    // `undefined`: the platform could not say whether this address has moved, so it is not "not found" yet either.
-    const status = found ? 200 : moved === undefined || (moved && index.seed) ? 503 : 404;
-    return respond(html, { status, preview: Boolean(token), headers: { ...viewHeaders[view], ...(status === 503 ? { 'Retry-After': '60' } : {}) } });
+    return respond(html, { status: found ? 200 : 404, preview: Boolean(token), headers: viewHeaders[view] });
   }
 
   /** Where a redirect ends: the address of a page that this site has right now, else ''. So it can neither leave the site nor
@@ -95,13 +101,16 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     return to && !to.redirect && (!to.type || to.entry || to.pending) ? path : '';
   }
 
+  /** Nobody can say what is published, so also not which rules and which noindex the owner has set. */
+  const unknown = (index) => Boolean(index.seed && !index.off);
+
   async function robotsFile(env, ctx) {
     const index = await store.index(env.CONTENT, ctx);
     const own = (d) => d.key === 'robots' && d.type === 'robots';
     const entry = index.docs.find(own), pending = index.pending.find(own);
     const doc = entry ? await store.doc(env.CONTENT, entry, ctx) : pending && await store.lookup(pending);
-    // The owner has rules, but they cannot be read right now: "all is allowed" would be wrong.
-    if ((entry || pending) && !doc) return unavailable(503, { headers: { 'Retry-After': '60' } });
+    // The owner has rules, or may have some, but they cannot be read right now: "all is allowed" would be wrong.
+    if (!doc && (entry || pending || unknown(index))) return unavailable(503, { headers: { 'Retry-After': '60' } });
     return file(robots(doc?.content.rules, cfg), 'text/plain');
   }
   const file = (text, type) => respond(text, { headers: { 'Content-Type': `${type}; charset=utf-8` } });
@@ -145,7 +154,10 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
       return respond(body, { status: 405, headers: { Allow: methods.join(', ') } });
     }
     if (url.pathname === '/robots.txt') return robotsFile(env, ctx);
-    if (url.pathname === '/sitemap.xml') return file(sitemap(await store.index(env.CONTENT, ctx), cfg), 'application/xml');
+    if (url.pathname === '/sitemap.xml') {
+      const index = await store.index(env.CONTENT, ctx);
+      return unknown(index) ? unavailable(503, { headers: { 'Retry-After': '60' } }) : file(sitemap(index, cfg), 'application/xml');
+    }
     return isPreview ? preview(request, url) : page(url, env, ctx, cookieToken(request));
   }
 

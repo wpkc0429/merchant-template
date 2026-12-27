@@ -17,6 +17,7 @@ import { headersFile } from '../core/headers.js';
 import { tokenize } from '../core/html.js';
 import { VIEWS } from '../core/pages.js';
 import { compile } from '../core/template.js';
+import { formProblems } from './form-definitions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST = 'scripts/core.manifest.json';
@@ -44,11 +45,11 @@ const template = JSON.parse(read('template.json'));
 
 /* ---- design layer ---- */
 const wanted = VIEWS.map((v) => `views/${v}.html`);
-const views = walk('views'), withForm = [];
+const views = walk('views'), withForm = {};
 for (const f of views) if (!wanted.includes(f)) fail(`${f}: unknown view (the views are ${VIEWS.join(', ')})`);
 for (const f of wanted) {
   if (!views.includes(f)) fail(`${f}: missing`);
-  else attempt('', () => { if (compile(read(f), f).form) withForm.push(f); });
+  else attempt('', () => { const v = compile(read(f), f); if (v.form) withForm[f] = v; });
 }
 
 // Everything under public/ is published. Scripts belong to the core (public/_core/).
@@ -74,6 +75,9 @@ const raw = attempt('site.config.json: ', () => JSON.parse(read('site.config.jso
 const cfg = raw && attempt('', () => readConfig(raw));
 if (cfg && (!existsSync(path.join(ROOT, 'public/_headers')) || read('public/_headers') !== headersFile(cfg))) fail('public/_headers differs from core/headers.js and site.config.json: run node scripts/render-headers.mjs');
 attempt('setup/seed.json: ', () => { if (!Array.isArray(JSON.parse(read('setup/seed.json')).documents)) throw new Error('needs a "documents" list'); });
+
+// A form that differs from its definition is refused by the platform every time it is sent.
+if (existsSync(path.join(ROOT, 'setup/forms.json'))) attempt('setup/forms.json: ', () => { for (const p of formProblems(JSON.parse(read('setup/forms.json')), withForm)) fail(`setup/forms.json: ${p}`); });
 
 // wrangler takes the first wrangler.json here or in any folder above before it looks for wrangler.jsonc, and a deploy follows
 // .wrangler/deploy/config.json. Then nothing in wrangler.jsonc counts, the build step (scripts/check-live.mjs) neither.
@@ -102,7 +106,7 @@ if (wrangler) {
   for (const [what, ok] of Object.entries(need)) if (!ok) fail(`wrangler.jsonc needs ${what}`);
 }
 if (!template.isTemplate && /REPLACE_WITH_/.test(read('site.config.json') + read('wrangler.jsonc'))) warnings.push('site.config.json or wrangler.jsonc still holds REPLACE_WITH_ values: fill them in before deploying');
-if (!template.isTemplate && cfg && withForm.length && !cfg.turnstileSiteKey) warnings.push(`${withForm.join(', ')}: has a form, but turnstileSiteKey in site.config.json is empty. The platform refuses what such a form sends, unless its owner turned the check against bots off there`);
+if (!template.isTemplate && cfg && Object.keys(withForm).length && !cfg.turnstileSiteKey) warnings.push(`${Object.keys(withForm).join(', ')}: has a form, but turnstileSiteKey in site.config.json is empty. The platform refuses what such a form sends, unless its owner turned the check against bots off there`);
 
 const pkg = JSON.parse(read('package.json'));
 if (['dependencies', 'optionalDependencies', 'peerDependencies'].some((k) => pkg[k])) fail('package.json: the site has no runtime dependencies');

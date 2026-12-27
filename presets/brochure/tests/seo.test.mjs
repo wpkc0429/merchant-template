@@ -44,14 +44,27 @@ test('robots.txt: the owner\'s rules or the default, from the snapshot', async (
   assert.equal((await t.request('/robots.txt')).status, 503);
 });
 
-test('content is switched off on the platform (404), or nothing was ever loaded: both files still answer', async () => {
-  for (const docs of [[], [doc('a')]]) {
-    const s = site({ docs });
-    if (docs.length) s.api.mode = 'down'; else s.api.fetch = async () => new Response('{}', { status: 404 });
+test('content is switched off on the platform (404), or nothing is published: both files still answer', async () => {
+  for (const off of [true, false]) {
+    const s = site({ docs: [] });
+    if (off) s.api.fetch = async () => new Response('{}', { status: 404 });
     s.instance();
     assert.deepEqual(locs((await s.request('/sitemap.xml')).html), FIXED);
     assert.match((await s.request('/robots.txt')).html, /^User-agent: \*\nAllow: \/\n/);
   }
+});
+
+test('nobody can say which rules the owner has: 503, never "all is allowed"', async () => {
+  const s = site({ docs: [rules('User-agent: *\nDisallow: /')] });
+  await s.fill();
+  s.kv.fail = 'get';
+  for (const mode of ['down', '500', '429', 'html']) {
+    s.api.mode = mode;
+    s.instance().later();
+    for (const p of ['/robots.txt', '/sitemap.xml']) { const r = await s.request(p); assert.deepEqual([r.status, r.headers.get('retry-after')], [503, '60'], `${mode} ${p}`); }
+  }
+  s.kv.fail = '';
+  assert.match((await s.instance().later().request('/robots.txt')).html, /Disallow: \/\n/);
 });
 
 /* ---- redirects ---- */
@@ -70,6 +83,20 @@ test('a slug that changed: the old address answers with the owner\'s redirect', 
   assert.ok(!s.api.asked.some((c) => c.path === '/news/new' || c.path === '/news/a'));
 });
 
+test('an address with a "/" at the end: the page itself first, then the redirect for exactly that address, then without the "/"', async () => {
+  const s = site({ docs: [doc('a', { seo: { slug: 'new' } })] });
+  s.api.redirects = { '/old-page/': ['/about'], '/2020/01/post/': ['/news/new'], '/plain': ['/services'], '/both/': ['/about'], '/both': ['/services'], '/news/new/': ['/about'], '/舊/': ['/about'] };
+  assert.deepEqual(await go(s, '/news/new/?a=1'), [301, '/news/new?a=1']);
+  assert.deepEqual(await go(s, '/news/a/'), [301, '/news/new']);
+  assert.deepEqual(s.api.asked, []);
+  assert.deepEqual(await go(s, '/old-page/?a=1'), [301, '/about?a=1']);
+  assert.deepEqual(await go(s, '/2020/01/post/'), [301, '/news/new']);
+  assert.deepEqual(await go(s, '/both/'), [301, '/about']);
+  assert.deepEqual(await go(s, '/plain/'), [301, '/services']);
+  assert.deepEqual(await go(s, '/舊/'), [301, '/about']);
+  assert.deepEqual(await go(s, '/none/'), [404, null]);
+});
+
 test('a redirect neither leaves the site nor goes in circles, whatever the platform answers', async () => {
   const bad = ['https://evil.test/', '//evil.test', '/\\evil.test', '/%2f/evil.test', 'javascript:alert(1)', '/x\r\nSet-Cookie: a=1', '', '/from', '/two', '/gone', '/news/gone', 7, null];
   for (const to of bad) {
@@ -84,6 +111,8 @@ test('the platform is asked seldom, and never for a page this site has', async (
   const s = site({ docs: [doc('a')] });
   for (let i = 0; i < 3; i++) for (const p of ['/', '/news/a', '/none', '/assets/x.png']) await s.request(p);
   assert.deepEqual(s.api.asked.map((c) => c.path), ['/none', '/assets/x.png']);
+  for (const p of ['/favicon.ico', '/apple-touch-icon-precomposed.png', '/.env', '/.well-known/x', '//x']) assert.equal((await s.request(p)).status, 404, p);
+  assert.equal(s.api.asked.length, 2);
   s.api.redirects = { '/none': ['/about'] };
   s.time += 299_000;
   assert.equal((await s.request('/none')).status, 404);
@@ -95,9 +124,58 @@ test('the platform is asked seldom, and never for a page this site has', async (
   assert.equal(s.api.asked.length, 30 - 1);
   const r = await s.request('/wp-99');
   assert.deepEqual([r.status, r.headers.get('retry-after')], [503, '60']);
-  assert.match(r.html, /找不到頁面/);
+  assert.match(r.html, /暫時無法顯示/);
+  assert.doesNotMatch(r.html, /找不到/);
   assert.equal((await s.request('//evil.test/')).status, 404);
   assert.equal((await s.request(`/${'x'.repeat(600)}`)).status, 404);
+});
+
+test('at most 60 requests a minute, whatever is asked for; both spellings of one address count once', async () => {
+  for (const [path, addresses] of [[(i) => `/old-${i}`, 30], [(i) => `/舊頁${i}`, 30], [(i) => `/舊頁${i}/`, 15]]) {
+    const s = site({ docs: [doc('a')] });
+    let clear = 0;
+    for (let i = 0; i < 60; i++) clear += (await s.request(path(i))).status === 404;
+    assert.equal(clear, addresses);
+    assert.ok(s.api.asked.length <= 60, `${s.api.asked.length}`);
+  }
+});
+
+test('fifty visitors at once ask once', async () => {
+  const s = site({ docs: [doc('a')] });
+  await s.request('/');
+  s.api.redirects = { '/moved': ['/about'] };
+  const all = await Promise.all(Array.from({ length: 50 }, () => s.request('/moved')));
+  assert.deepEqual([[...new Set(all.map((r) => r.status))], s.api.asked.length], [[301], 1]);
+});
+
+test('an old answer is better than none: the platform is offline, or the limit is used up', async () => {
+  const s = site({ docs: [doc('a')] });
+  s.api.redirects = { '/moved': ['/about'] };
+  const both = async () => [(await s.request('/moved')).status, (await s.request('/none')).status];
+  assert.deepEqual(await both(), [301, 404]);
+  s.time += 301_000;
+  for (let i = 0; i < 30; i++) await s.request(`/wp-${i}`);
+  assert.deepEqual(await both(), [301, 404]);
+  s.api.mode = 'down';
+  s.time += 301_000;
+  for (let i = 0; i < 3; i++) { assert.deepEqual(await both(), [301, 404]); s.later(); }
+});
+
+test('an error about one address says nothing about the others', async () => {
+  const s = site({ docs: [doc('a')] }), fetch = s.api.fetch;
+  s.api.redirects = { '/moved': ['/about'] };
+  s.api.fetch = async (url, init) => (url.endsWith('path=%2Fbroken') ? new Response('{}', { status: 500 }) : fetch(url, init));
+  s.instance();
+  assert.deepEqual([(await s.request('/broken')).status, (await s.request('/none')).status, (await s.request('/moved')).status], [503, 404, 301]);
+});
+
+test('a full memory gives up "no redirect" before a redirect it knows', async () => {
+  const s = site({ docs: [doc('a')] });
+  s.api.redirects = { '/moved': ['/about'] };
+  await s.request('/moved');
+  for (let i = 0; i < 520; i++) { if (i % 28 === 0) s.time += 61_000; await s.request(`/wp-${i}`); }
+  s.api.mode = 'down';
+  assert.equal((await s.request('/moved')).status, 301);
 });
 
 test('redirects while the platform is offline: known ones for five minutes, others 503 after one attempt a minute', async () => {
@@ -147,6 +225,10 @@ test('structured data and share tags of an article', async () => {
   const own = site({ config: { ...config, shareImage: '/assets/share.png' } });
   assert.match((await own.request('/about')).html, /og:image" content="https:\/\/www\.example\.com\/assets\/share\.png"/);
   assert.match((await s.request('/about')).html, /twitter:card" content="summary"/);
+  // A cover that may not be shown falls back to the next picture.
+  const other = site({ config: { ...config, shareImage: '/assets/share.png' }, docs: [doc('a', { content: { cover_image: 'https://other.test/x.png' } }), doc('b', { content: { cover_image: '/assets/b.png' }, seo: { og_image_key: 'a b.png' } })] });
+  await other.fill();
+  for (const [p, want] of [['/news/a', 'share'], ['/news/b', 'b']]) assert.match((await other.request(p)).html, new RegExp(`og:image" content="https://www\\.example\\.com/assets/${want}\\.png"`));
 });
 
 test('only the official host may be indexed', async () => {

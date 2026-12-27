@@ -148,7 +148,8 @@ function head({ data, entry, view, cfg, preview, script }) {
   const name = entry?.seo_title || page.title;
   const title = view === 'home' ? name || site.name : `${name || site.name}｜${site.name}`;
   const url = cfg.siteUrl + page.path; // route() answers a document at its one URL only
-  const image = safeImage(entry?.seo_image ? `${cfg.imageOrigin}/${entry.seo_image}` : page.image || cfg.shareImage, cfg.imageOrigin);
+  // The first one that may be shown: a picture on another host must not hide the site's own.
+  const image = [entry?.seo_image && `${cfg.imageOrigin}/${entry.seo_image}`, page.image, cfg.shareImage].find((v) => v && safeImage(v, cfg.imageOrigin)) ?? '';
   const meta = (key, id, v) => (v ? `<meta ${key}="${id}" content="${escapeHtml(v)}">` : '');
   const missing = view === 'not-found';
   const share = image && (image[0] === '/' ? cfg.siteUrl + image : image);
