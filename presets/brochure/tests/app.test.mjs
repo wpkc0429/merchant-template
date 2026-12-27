@@ -102,7 +102,7 @@ test('the shape of the real API: a response recorded by the platform\'s own test
   const index = JSON.parse(s.kv.data.get('v1:index'));
   // Only "about" was recorded alone. Its version is the etag of its own response; the others are listed and wait.
   assert.deepEqual(index.docs.map((d) => [d.key, d.version]), [['about', 'ffb5b5d547c6decc']]);
-  assert.deepEqual(index.pending, [{ key: 'hidden', type: 'page', path: '/hidden' }, { key: 'post-1', type: 'article', path: '/news/post-1-slug' }]);
+  assert.deepEqual(index.pending, [{ key: 'global', type: 'global', path: '' }, { key: 'hidden', type: 'page', path: '/hidden' }, { key: 'post-1', type: 'article', path: '/news/post-1-slug' }]);
 });
 
 test('hostile content stays text in the page and in <head>', async () => {
@@ -145,6 +145,8 @@ test('site.config.json values that would weaken the CSP are refused', () => {
   }
   assert.equal(originOf('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
   assert.throws(() => readConfig({ ...config, publishableKey: 'secret' }), /publishableKey/);
+  assert.deepEqual([undefined, '', '/media', '/a/b-c_d.e'].map((imagePath) => readConfig({ ...config, imagePath }).imagePath), ['', '', '/media', '/a/b-c_d.e']);
+  for (const v of ['media', '/media/', '/', '//evil.test', '/a/../b', '/a b', '/a?x', '/"', 1]) assert.throws(() => readConfig({ ...config, imagePath: v }), /imagePath/, String(v));
 });
 
 const withContact = (over) => ({ ...config, contact: { ...config.contact, ...over } });

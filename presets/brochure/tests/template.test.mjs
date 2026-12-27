@@ -58,7 +58,7 @@ test('the current page is marked by the core', () => {
 });
 
 test('body class', () => {
-  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', form: '', fields: [], nodes: ['<p', '>', 'a', '</p>', '\n'] });
+  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', form: '', fields: [], edits: [], menu: false, nodes: ['<p', '>', 'a', '</p>', '\n'] });
   for (const bad of ['<p>a</p><body></body>', '<body id="x"></body>', '<body>', '<body><p></body></p>', '<body></body><body></body>', '<body class="a&quot;b"></body>', '<div></body></div>']) assert.throws(() => compile(bad), /<\/?body>|does not close|is not closed|element <body>|body class/, bad);
 });
 

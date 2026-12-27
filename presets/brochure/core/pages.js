@@ -12,6 +12,8 @@ export const VIEWS = [...SECTIONS, 'article', 'page', 'not-found'];
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** The document with what every page shows, such as the button in the header. Its key and its type are the platform's. */
+export const GLOBAL = 'global';
 export const KEY = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,149}$/;
 
@@ -66,23 +68,22 @@ export function buildIndex(rows, found, rest) {
   for (const { key, type_key: type } of [...rows].sort((a, b) => (a.key < b.key ? -1 : 1))) {
     const path = paths.get(key) ?? '';
     if (found.has(key)) docs.push({ ...found.get(key), path });
-    else if (path || type === 'robots') pending.push({ key, type, path });
+    else if (path || type === 'robots' || (key === GLOBAL && type === GLOBAL)) pending.push({ key, type, path });
   }
   return { ...rest, docs, pending };
 }
 
-/** What a path shows: { view, type?, name?, entry?, pending? }, { redirect } or null (no such address). With a `type` the page
-    needs a document: `entry`, or `pending` when it is published but not loaded yet, or the visitor's own draft. */
+/** What a path shows: { view, type?, name?, entry?, pending? }, { redirect } or null (no such address). `pending`: its document is
+    published but not loaded yet. With a `type` the page needs a document: one of the two, or the visitor's own draft. */
 export function route(path, index) {
   if (path !== '/' && path.endsWith('/') && safePath(path.slice(0, -1))) return { redirect: path.slice(0, -1) };
   if (!safePath(path)) return null;
-  const entry = index.docs.find((d) => d.path === path);
+  const entry = index.docs.find((d) => d.path === path), pending = index.pending.find((d) => d.path === path);
   const [first = '', second, ...rest] = path.slice(1).split('/');
   if (rest.length) return null;
-  if (second === undefined && (first === '' || (first !== 'home' && SECTIONS.includes(first)))) return { view: first || 'home', entry };
+  if (second === undefined && (first === '' || (first !== 'home' && SECTIONS.includes(first)))) return { view: first || 'home', entry, pending };
   const [type, name] = second === undefined ? ['page', first] : ['article', second];
   if ((second !== undefined && first !== 'news') || (type === 'page' && VIEWS.includes(name)) || !SLUG.test(name)) return null;
-  const pending = index.pending.find((d) => d.path === path);
   if (entry || pending) return { view: type, type, name, entry, pending };
   const byKey = [...index.docs, ...index.pending].find((d) => d.type === type && d.key === name && d.path); // its URL is its slug
   return byKey ? { redirect: byKey.path } : { view: type, type, name };
@@ -117,16 +118,20 @@ function articleCards(index, cfg) {
 }
 
 /** The data a view can read. This is the contract with the design layer; names are only ever added. */
-export function pageData({ view, entry, content = {}, path, index, cfg, now }) {
+export function pageData({ view, entry, content = {}, global = {}, path, index, cfg, now }) {
   const own = cfg.pages[view] ?? {};
   const c = entry ? card(entry, index, cfg) : {};
+  // The texts of a fixed page (a type of the page's own name, content.schema.json) are listed on the platform under a name for
+  // the owner, such as "首頁". That is not the title of the page.
+  const listed = entry && entry.type === view && SECTIONS.includes(view);
   return {
     site: { ...cfg.site, year: new Date(now).getUTCFullYear() },
     page: {
       ...c, path, content,
-      title: c.title || own.title || '',
+      title: (listed ? own.title || (view === 'home' ? '' : c.title) : c.title || own.title) || '',
       description: entry?.seo_description || c.summary || own.description || cfg.site.description,
     },
+    global,
     articles: view === 'home' || view === 'news' ? articleCards(index, cfg) : [],
   };
 }
@@ -143,13 +148,17 @@ function articleData({ entry, headline, description, url, image, cfg }) {
   return `<script type="application/ld+json">${json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}</script>`;
 }
 
+/** The address of a picture of the platform. It keeps a picture as <key>/thumb.webp and <key>/large.webp (api/internal/media,
+    URLFor); a key that already names a file is taken as it is. */
+const pictureUrl = (key, cfg) => (key ? `${cfg.imageOrigin}${cfg.imagePath}/${key}${/\.[A-Za-z0-9]{2,5}$/.test(key) ? '' : '/large.webp'}` : '');
+
 function head({ data, entry, view, cfg, preview, script }) {
   const { site, page } = data;
   const name = entry?.seo_title || page.title;
   const title = view === 'home' ? name || site.name : `${name || site.name}｜${site.name}`;
   const url = cfg.siteUrl + page.path; // route() answers a document at its one URL only
   // The first one that may be shown: a picture on another host must not hide the site's own.
-  const image = [entry?.seo_image && `${cfg.imageOrigin}/${entry.seo_image}`, page.image, cfg.shareImage].find((v) => v && safeImage(v, cfg.imageOrigin)) ?? '';
+  const image = [pictureUrl(entry?.seo_image, cfg), page.image, cfg.shareImage].find((v) => v && safeImage(v, cfg.imageOrigin)) ?? '';
   const meta = (key, id, v) => (v ? `<meta ${key}="${id}" content="${escapeHtml(v)}">` : '');
   const missing = view === 'not-found';
   const share = image && (image[0] === '/' ? cfg.siteUrl + image : image);
@@ -187,11 +196,11 @@ ${body}
 const banner = (text) => `<form class="core-preview" method="post" action="/_preview"><p role="status">${escapeHtml(text)}</p><input type="hidden" name="end" value="1"><button type="submit">結束預覽</button></form>\n`;
 
 /** The whole HTML document of one page. `preview` is the banner text of a draft preview, or ''. */
-export function renderPage({ views, view, entry, content, path, index, cfg, now, preview = '' }) {
-  const data = pageData({ view, entry, content, path, index, cfg, now });
+export function renderPage({ views, view, entry, content, global, path, index, cfg, now, preview = '' }) {
+  const data = pageData({ view, entry, content, global, path, index, cfg, now });
   const body = render(views[view], data, { path, imageOrigin: cfg.imageOrigin, form: views[view].form && formEnd(cfg) });
   // What nobody published is not a page view: an unknown address, and the owner's own preview.
-  const script = scripts({ cfg, form: views[view].form, anyForm: Object.values(views).some((v) => v.form), count: view !== 'not-found' && !preview });
+  const script = scripts({ cfg, form: views[view].form, anyForm: Object.values(views).some((v) => v.form), count: view !== 'not-found' && !preview, menu: views[view].menu });
   return htmlDocument(cfg.lang, head({ data, entry, view, cfg, preview, script }), views[view].bodyClass, (preview ? banner(preview) : '') + body);
 }
 

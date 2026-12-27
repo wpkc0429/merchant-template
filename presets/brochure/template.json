@@ -7,7 +7,7 @@
   "sites": {
     "storefront": {
       "root": ".",
-      "designPaths": ["views/", "public/styles.css", "public/assets/"]
+      "designPaths": ["views/", "public/styles.css", "public/assets/", "content.schema.json"]
     },
     "admin": {
       "root": "admin",

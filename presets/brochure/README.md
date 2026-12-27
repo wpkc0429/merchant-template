@@ -5,7 +5,7 @@
 
 | 位置 | 誰可以改 | 內容 |
 |---|---|---|
-| `views/`、`public/styles.css`、`public/assets/`、`DESIGN.md` | 設計層（可交給 AI） | 版面、樣式、圖片與字型 |
+| `views/`、`content.schema.json`、`public/styles.css`、`public/assets/`、`DESIGN.md` | 設計層（可交給 AI） | 版面、樣式、圖片與字型 |
 | `site.config.json`、`wrangler.jsonc`、`setup/seed.json`、`public/_headers` | 網站擁有者的部署設定 | 名稱、聯絡方式、來源、KV 編號、種子內容 |
 | `core/`、`public/_core/`、`scripts/`、`package*.json` | 鎖定核心 | 只有人審查後能改，改完執行 `node scripts/check-layers.mjs --update` |
 
@@ -18,6 +18,7 @@ npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要（N
 npm run dev                             # 本機模擬，不需要帳號
 npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
+node scripts/content-schema.mjs         # 可在後台改的文字：檔案和樣板是否一致；--write 把樣板現在的文字寫回檔案
 node scripts/form-definitions.mjs       # 印出 setup/forms.json 的表單，交給平台後台建立
 node tests/dev-check.mjs                # 用 wrangler dev 加假平台跑一遍（範本 repo 才有）
 node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有）
@@ -94,6 +95,40 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 {{#if page.published}}{{text page.published_text}}{{else}}{{#if page.last_published}}{{text page.last_published_text}}更新{{/if}}{{/if}}
 ```
 
+## 在後台改的文字與圖片
+
+樣板裡加了 `data-edit` 的地方，網站擁有者可以在平台後台改。樣板上的文字就是預設值：後台沒填、填了空白、還沒發佈，或平台從來沒有回應過，都顯示它，而且和沒有這項功能時一字不差。
+
+| 寫法 | 放在哪裡 | 作用 |
+|---|---|---|
+| `data-edit="page.content.faq.title"` | 只有文字的元素（裡面可以有 `span`、`strong`、`wbr`、`br`、`a` 等） | 換掉整段文字。原本的行內標記與連結跟著消失，並加上 class `b-own` |
+| `data-edit="page.content.hero.image"` | `<img>` | 換圖片；說明文字是 `…image_alt`。換了圖片而沒有寫說明時是 `alt=""`，不會留著主題照片的說明 |
+| `data-edit-list="page.content.faq.items"` | 只裝元素的容器 | 可以增加、刪除、重排的清單。裡面每個元素是一種版型，欄位寫 `data-edit="item.title"` |
+| `data-edit-box` | 包住清單的區塊 | 清單被清空時，整個區塊不顯示 |
+
+- 名稱固定三段：`page.content.區塊.欄位` 是這一頁的文件（鍵與類型都是 `home`、`about`、`services`、`news` 或 `contact`），`global.區塊.欄位` 是全站共用的文件（鍵與類型都是 `global`），例如頁首與頁尾。
+- 清單的每一筆先找文字相同的版型，再用同一個位置的，都用完時重複使用。沒填的欄位不顯示，不會出現主題的示範文字；表格的格子會留著，欄位才不會錯開。
+- 文字一律跳脫；圖片只收 `/assets/…` 與設定的圖片來源。`data-edit` 裡不能有插槽或區塊。守門會指出放錯的地方。
+- 不能在後台改的：選單、表單、圖示、連結的目的地，以及 `site.config.json` 的資料。
+
+`content.schema.json` 是同一份清單給平台的說法，格式是平台的內容 schema（`"format": 2`）。守門會比對它和樣板：少了、多了、種類不同或預設值不同都失敗。改了樣板的文字後執行 `node scripts/content-schema.mjs --write`。
+
+啟用的順序：
+
+1. 先換掉主題的示範文字（見「上線前檢查」）。**還有示範文字時不要註冊**：平台會用檔案裡的預設值建立每一頁的第一份草稿。
+2. 由人在平台註冊這個檔案（`PUT /api/v1/admin/sites/{id}/content/schema`），先用 `?dry_run=true` 看報告。沒有任何程式會自動註冊。
+3. 在後台修改並發佈，網站約一分鐘內更新。之後改了樣板的文字或換了主題，要再註冊一次。
+
+發佈過的文字以平台為準：之後改樣板的預設值，不會改到已經發佈的那一段。
+
+## 文字的換行
+
+文章內文，以及後台填的文字，核心會把日期、數字與單位、段落最後三個字包進 `<span class="b-nw">`，樣式讓它們不拆成兩行。不增加、不刪除、也不改變任何字元，所以複製、搜尋與朗讀的內容不變；`pre` 與 `code` 裡不處理。
+
+## 選單
+
+`<details>` 裡有 `<nav>` 的頁面，核心會載入 `/_core/menu.js`：按 Esc、焦點離開或點選單以外的地方時收起來。沒有 JavaScript 時選單照常開關。
+
 ## 表單
 
 樣板寫欄位，其餘由核心加上：防機器人的隱藏欄位、狀態文字、錯誤訊息、送不出去時的電話與信箱、瀏覽器程式。
@@ -125,11 +160,11 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 - `/sitemap.xml`：所有頁面，不含設為 noindex 的，也不含設定還沒載入的。
 - `/robots.txt`：後台的 robots 內容，沒有時允許全部，最後都附上 sitemap 的網址。這兩個檔案都來自快照，平台離線時照常回應。快照讀不到、平台也沒有回應時回 503，因為不知道網站擁有者設了什麼規則。設為 noindex 的頁面不要在 robots 裡禁止，否則搜尋引擎看不到 noindex。
 - 不是 `siteUrl` 主機的網址（例如 `workers.dev`），所有頁面都回 `X-Robots-Tag: noindex`。靜態檔案由 Cloudflare 直接回應，不會有這個標頭。
-- **轉址**：找不到頁面時才向平台查，結果在記憶體放 5 分鐘。網址結尾有 `/` 時，先看去掉 `/` 之後有沒有這一頁，沒有才查轉址：先查原本的寫法，再查去掉 `/` 的。目的地必須是這個網站現在有的頁面，否則當作沒有這筆轉址（記在日誌 `redirect_to_no_page`）；所以不會轉到別的網站，也不會繞圈。查詢字串會保留。
+- **轉址**：找不到頁面時才向平台查，有轉址時在記憶體放 5 分鐘，沒有時放 60 秒，所以看過 404 之後才新增的轉址，約一分鐘內生效。網址結尾有 `/` 時，先看去掉 `/` 之後有沒有這一頁，沒有才查轉址：先查原本的寫法，再查去掉 `/` 的。目的地必須是這個網站現在有的頁面，否則當作沒有這筆轉址（記在日誌 `redirect_to_no_page`）；所以不會轉到別的網站，也不會繞圈。查詢字串會保留。
 - 改了 slug 時，平台**不會**自動建立舊網址的轉址，要在後台另外新增。
 - 平台沒有回應時，沿用記憶體裡先前的答案；沒有查過的網址回 503 而不是 404，因為它可能已經搬走。
 - 每個執行個體每分鐘最多查 30 個不同的網址（最多 60 次請求；有中文又以 `/` 結尾的算兩個），超過時和上一項相同。`/favicon.ico`、`/apple-touch-icon…` 與 `/.` 開頭的網址不查，直接回 404。
-- 分享圖：依序用搜尋設定的分享圖、文章的封面、`site.config.json` 的 `shareImage`（只能是 `/assets/…` 或設定的圖片來源）。
+- 分享圖：依序用搜尋設定的分享圖、文章的封面、`site.config.json` 的 `shareImage`（只能是 `/assets/…` 或設定的圖片來源）。平台的圖片網址是 `imageOrigin` ＋ `imagePath` ＋ `/圖片鍵/large.webp`；圖片放在某個路徑底下時（例如本機 MinIO 的 `/ecommerce-media`），把那一段填在 `site.config.json` 的 `imagePath`，平常不用寫。
 
 ## 內容怎麼更新
 

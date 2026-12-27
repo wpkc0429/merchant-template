@@ -17,6 +17,7 @@ import { headersFile } from '../core/headers.js';
 import { tokenize } from '../core/html.js';
 import { VIEWS } from '../core/pages.js';
 import { compile } from '../core/template.js';
+import { FILE as CONTENT, schemaProblems } from './content-schema.mjs';
 import { formProblems } from './form-definitions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,12 +46,19 @@ const template = JSON.parse(read('template.json'));
 
 /* ---- design layer ---- */
 const wanted = VIEWS.map((v) => `views/${v}.html`);
-const views = walk('views'), withForm = {};
+const views = walk('views'), withForm = {}, compiled = {};
 for (const f of views) if (!wanted.includes(f)) fail(`${f}: unknown view (the views are ${VIEWS.join(', ')})`);
 for (const f of wanted) {
   if (!views.includes(f)) fail(`${f}: missing`);
-  else attempt('', () => { const v = compile(read(f), f); if (v.form) withForm[f] = v; });
+  else attempt('', () => { const v = compile(read(f), f); compiled[f.slice(6, -5)] = v; if (v.form) withForm[f] = v; });
 }
+
+// The platform's form would offer a text that no page shows, or show another default than the page. A site without data-edit in
+// its views, such as every one made before there was this file, needs none.
+if (Object.keys(compiled).length === wanted.length) attempt(`${CONTENT}: `, () => {
+  const file = existsSync(path.join(ROOT, CONTENT)) ? JSON.parse(read(CONTENT)) : null;
+  for (const p of schemaProblems(file, compiled)) fail(`${CONTENT}: ${p}`);
+});
 
 // Everything under public/ is published. Scripts belong to the core (public/_core/).
 const ASSET = /^public\/assets\/[A-Za-z0-9._/-]+\.(?:webp|png|jpe?g|gif|avif|svg|ico|woff2)$/;
@@ -114,7 +122,7 @@ if (Object.keys(pkg.devDependencies ?? {}).join() !== 'wrangler' || !/^\d+\.\d+\
 
 /* ---- the locked core ---- */
 if (args[0]) {
-  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/form-definitions.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
+  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/content-schema.mjs', 'scripts/form-definitions.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
     'package.json', 'package-lock.json', '.npmrc'].filter((f) => existsSync(path.join(ROOT, f)));
   const now = Object.fromEntries(files.map((f) => [f, createHash('sha256').update(read(f)).digest('hex')]));
   if (args[0] === '--update') writeFileSync(path.join(ROOT, MANIFEST), `${JSON.stringify(now, null, 2)}\n`);

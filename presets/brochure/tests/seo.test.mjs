@@ -114,10 +114,16 @@ test('the platform is asked seldom, and never for a page this site has', async (
   for (const p of ['/favicon.ico', '/apple-touch-icon-precomposed.png', '/.env', '/.well-known/x', '//x']) assert.equal((await s.request(p)).status, 404, p);
   assert.equal(s.api.asked.length, 2);
   s.api.redirects = { '/none': ['/about'] };
-  s.time += 299_000;
+  // "No redirect" is believed for a minute, a redirect for five: one made after somebody has seen the 404 works soon.
+  s.time += 59_000;
   assert.equal((await s.request('/none')).status, 404);
   s.time += 2_000;
   assert.equal((await s.request('/none')).status, 301);
+  s.api.redirects = {};
+  s.time += 299_000;
+  assert.equal((await s.request('/none')).status, 301);
+  s.time += 2_000;
+  assert.equal((await s.request('/none')).status, 404);
   // A bot that tries addresses: a limit per minute, after which nobody says "not found" for sure.
   s.api.asked.length = 0;
   for (let i = 0; i < 40; i++) await s.request(`/wp-${i}`);
@@ -229,6 +235,13 @@ test('structured data and share tags of an article', async () => {
   const other = site({ config: { ...config, shareImage: '/assets/share.png' }, docs: [doc('a', { content: { cover_image: 'https://other.test/x.png' } }), doc('b', { content: { cover_image: '/assets/b.png' }, seo: { og_image_key: 'a b.png' } })] });
   await other.fill();
   for (const [p, want] of [['/news/a', 'share'], ['/news/b', 'b']]) assert.match((await other.request(p)).html, new RegExp(`og:image" content="https://www\\.example\\.com/assets/${want}\\.png"`));
+});
+
+test('the share picture: a key of the platform gets its size, and the address may have a path in it', async () => {
+  const picture = async (key, imagePath) => /og:image" content="([^"]*)"/.exec((await (await site({ config: { ...config, imagePath }, docs: [doc('a', { seo: { og_image_key: key } })] }).fill()).request('/news/a')).html)?.[1];
+  assert.equal(await picture('shops/1/content/0b1c'), 'https://images.example.com/shops/1/content/0b1c/large.webp');
+  assert.equal(await picture('shops/1/content/0b1c', '/ecommerce-media'), 'https://images.example.com/ecommerce-media/shops/1/content/0b1c/large.webp');
+  assert.equal(await picture('shops/1/a.webp', '/m/n'), 'https://images.example.com/m/n/shops/1/a.webp');
 });
 
 test('only the official host may be indexed', async () => {
