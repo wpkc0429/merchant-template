@@ -19,7 +19,7 @@ const docs = [
 test('routes', async () => {
   const s = site({ docs });
   for (const [path, status] of Object.entries({
-    '/': 200, '/about': 200, '/services': 200, '/news': 200, '/contact': 200, '/news/old': 200, '/news/my-slug': 200, '/news/new': 200, '/privacy': 200,
+    '/': 200, '/about': 200, '/services': 200, '/news': 200, '/contact': 200, '/news/old': 200, '/news/my-slug': 200, '/news/new': 301, '/privacy': 200,
     '/news/privacy': 404, '/old': 404, '/robots': 404, '/tax': 404, '/news/none': 404, '/none': 404, '/home': 404, '/article': 404, '/not-found': 404,
     '/news/a/b': 404, '/About': 404, '/__proto__': 404, '/constructor': 404, '/news/__proto__': 404, '/sitemap.xml': 404, '/views/home.html': 404, '/%0d%0aX:1': 404,
   })) assert.equal((await s.request(path)).status, status, path);
@@ -46,15 +46,63 @@ test('lists, article and <head>', async () => {
   assert.deepEqual([...news.matchAll(/<h2><a href="([^"]*)"/g)].map((m) => m[1]), ['/news/my-slug', '/news/old', '/news/hidden']);
   assert.match(news, /<span>稅務<\/span>/);
   assert.match(news, /2026 年 12 月 2 日/); // 17:00 UTC is the next day in the site's time zone
-  const a = (await s.request('/news/new')).html;
+  const a = (await s.request('/news/my-slug')).html;
   assert.match(a, /<title>SEO 標題｜範例公司<\/title>/);
   assert.match(a, /<meta name="description" content="SEO 說明">/);
   assert.match(a, /<link rel="canonical" href="https:\/\/www\.example\.com\/news\/my-slug">/);
   assert.match(a, /og:image" content="https:\/\/images\.example\.com\/shops\/1\/a\.webp"/);
+  assert.ok(!a.includes('published_time')); // the platform only knows the last publish
+  assert.match(a, /<time datetime="2026-12-02">2026 年 12 月 2 日更新<\/time>/);
   assert.match(a, /<div class="prose"><p>內文 new<\/p><\/div>/);
   assert.match((await s.request('/news/hidden')).html, /name="robots" content="noindex"/);
   assert.match((await s.request('/about')).html, /<title>關於（後台）｜範例公司<\/title>/);
   assert.match((await s.request('/')).html, /<title>範例公司<\/title>/);
+});
+
+const head = (html) => [/<title>([^<｜]*)/.exec(html)?.[1], /canonical" href="https:\/\/www\.example\.com([^"]*)/.exec(html)?.[1]];
+
+test('every document has one URL, and routes, lists and canonical agree on it', async () => {
+  const page = (key, slug) => doc(key, { type_key: 'page', title: key, seo: { slug } });
+  const docs = [
+    page('about', 'about-slug'), page('company', 'about'), page('p-home', 'home'), page('x1', 'article'), page('not-found', null), page('x2', 'fine'),
+    doc('a', { title: 'a', seo: { slug: 'b' } }), doc('b', { title: 'b', seo: { slug: 'c' } }), doc('d2', { title: 'd2', seo: { slug: 'same' } }), doc('d1', { title: 'd1', seo: { slug: 'same' } }), doc('bad', { title: 'bad', seo: { slug: '../x' } }),
+    doc('services', { title: 'services' }), // an article with a fixed page's key is still an article
+  ];
+  const want = { about: '/about', company: '/company', 'p-home': '/p-home', x1: '/x1', x2: '/fine', a: '/news/a', b: '/news/c', d1: '/news/same', d2: '/news/d2', bad: '/news/bad', services: '/news/services' };
+  for (const order of [docs, [...docs].reverse()]) {
+    const s = await site({ docs: order }).fill();
+    for (const [key, path] of Object.entries(want)) assert.deepEqual(head((await s.request(path)).html), [key, path]);
+    const list = [...(await s.request('/news')).html.matchAll(/<h2><a href="([^"]*)">([^<]*)/g)].map((m) => [m[2], m[1]]);
+    assert.deepEqual(Object.fromEntries(list), Object.fromEntries(Object.entries(want).filter(([, p]) => p.startsWith('/news/'))));
+    for (const p of ['/about-slug', '/home', '/article', '/not-found']) assert.equal((await s.request(p)).status, 404, p);
+    for (const [from, to] of [['/x2', '/fine'], ['/news/b', '/news/c'], ['/news/d1', '/news/same']]) {
+      const r = await s.request(from);
+      assert.deepEqual([r.status, r.headers.get('location')], [301, to]);
+    }
+  }
+});
+
+test('a built-in type is never the content of a fixed page', async () => {
+  const s = site({ docs: ['article', 'category', 'image', 'robots'].map((type_key, i) => doc(['about', 'services', 'contact', 'news'][i], { type_key, title: '不該出現' })) });
+  for (const p of ['/about', '/services', '/contact', '/news']) assert.ok(!head((await s.request(p)).html)[0].includes('不該出現'), p);
+});
+
+test('the shape of the real API: a response recorded by the platform\'s own tests', async () => {
+  const lines = read('tests/fixtures/site-content.txt').trim().split('\n');
+  const recorded = Object.fromEntries(lines.flatMap((l, i) => (l.startsWith('GET ') ? [[l.slice(4), lines[i + 1]]] : [])));
+  const respond = (path) => {
+    const m = /^(\d+)\|.*?\|ETag=([^|]*)\|.*?(\{.*)$/.exec(recorded[path] ?? recorded['/api/v1/site/content/nope']);
+    return new Response(m[3], { status: Number(m[1]), headers: m[2] ? { etag: m[2] } : {} });
+  };
+  const s = site({ api: { calls: [], fetch: async (url) => respond(new URL(url).pathname) } });
+  await s.request('/');
+  const about = await s.request('/about');
+  assert.match(about.html, /<title>S about｜/);
+  assert.match(about.html, /canonical" href="https:\/\/www\.example\.com\/about"/);
+  const index = JSON.parse(s.kv.data.get('v1:index'));
+  // Only "about" was recorded alone. Its version is the etag of its own response; the others are listed and wait.
+  assert.deepEqual(index.docs.map((d) => [d.key, d.version]), [['about', 'ffb5b5d547c6decc']]);
+  assert.deepEqual(index.pending, [{ key: 'hidden', type: 'page', path: '/hidden' }, { key: 'post-1', type: 'article', path: '/news/post-1-slug' }]);
 });
 
 test('hostile content stays text in the page and in <head>', async () => {
@@ -127,6 +175,12 @@ test('the preview form refuses other sites, header injection and open redirects'
     assert.equal(r.headers.get('x-evil'), null);
   }
   assert.equal((await post(s, { token: TOKEN, pad: 'x'.repeat(9000) })).status, 400);
+  for (const length of ['', 'x', '-1', '1e1']) assert.equal((await post(s, { token: TOKEN }, { 'content-length': length })).status, 400, length);
+  let read = 0;
+  const body = new ReadableStream({ pull(c) { read++; c.enqueue(new Uint8Array(65_536)); if (read > 50) c.close(); } });
+  const r = await s.request('/_preview', { method: 'POST', body, duplex: 'half', headers: { origin: 'https://www.example.com' } });
+  assert.equal(r.status, 400);
+  assert.ok(read <= 2, `${read} chunks read`); // refused before the body is read
 });
 
 test('a preview shows the draft and says so; other visitors keep the published text', async () => {
@@ -137,10 +191,24 @@ test('a preview shows the draft and says so; other visitors keep the published t
   assert.ok(!p.html.includes('<script'));
   assert.equal(p.headers.get('cache-control'), 'no-store');
   assert.match(p.headers.get('x-robots-tag'), /noindex/);
+  assert.match(p.html, /<meta name="robots" content="noindex">/);
   const u = await s.preview('/news/unpublished');
   assert.deepEqual([u.status, /未發佈/.test(u.html)], [200, true]);
   assert.equal((await s.request('/news/unpublished')).status, 404);
   assert.match((await s.request('/news/old')).html, /內文 old/);
+});
+
+test('a draft is shown only on the page of that document', async () => {
+  const s = site({ docs, drafts: {} });
+  for (const [path, draft] of [['/news/old', doc('other', { title: '別份草稿' })], ['/news/old', doc('old', { title: '別種草稿', type_key: 'page' })], ['/privacy', doc('privacy', { title: '別種草稿' })]]) {
+    s.api.drafts = { [path.split('/').at(-1)]: draft };
+    const r = await s.preview(path);
+    assert.equal(r.status, 200);
+    assert.ok(!/別份草稿|別種草稿/.test(r.html), path);
+  }
+  const before = s.api.calls.length;
+  await s.preview(`/news/${'a'.repeat(100)}`); // a slug may be longer than any key: not worth a request
+  assert.equal(s.api.calls.slice(before).filter((c) => c.path.endsWith('/preview')).length, 0);
 });
 
 test('drafts never reach KV or the memory of the instance', async () => {

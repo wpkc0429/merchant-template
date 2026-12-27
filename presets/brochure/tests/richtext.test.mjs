@@ -129,6 +129,12 @@ test('anything that is not text gives nothing', () => {
   for (const v of [undefined, null, 1, true, {}, ['<p>x</p>']]) assert.equal(clean(v), '');
 });
 
+test('size and depth are limited', () => {
+  assert.equal(clean('x'.repeat(150_000)).length, 100_000);
+  const deep = clean('<b>'.repeat(300) + 'x');
+  assert.equal(deep, `${'<b>'.repeat(100)}x${'</b>'.repeat(100)}`);
+});
+
 test('random tag soup stays inside the allowlist, and a second pass changes nothing', () => {
   const parts = ['<', '>', '</', '/>', '"', "'", '=', ' ', '\n', '<!--', '-->', '--!>', '<!', '<?', '&', '&lt;', '&#x3c;', '&quot;', 'script', 'style', 'svg', 'math', 'title', 'textarea', 'p', 'a', 'img', 'td', 'li', 'table', 'ul', 'href', 'src', 'onerror', 'javascript:', 'https://images.example.com/x', '\0', '文', ']]>', 'template', 'noscript', '<p>', '<a href="', '<img src="', '<script>', '</script>'];
   let seed = 42;

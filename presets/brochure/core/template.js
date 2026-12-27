@@ -8,7 +8,11 @@
 //
 // There is no raw output, no expression and no function call. compile() throws on a slot in a place where it could do
 // harm and on markup outside the allowlists below, so a bad view fails in the guard (scripts/check-layers.mjs).
-import { tokenize, decodeRefs, escapeHtml } from './html.js';
+//
+// The output is written from the checked tokens, never copied from the source: a tag is its allowlisted name and
+// attributes, and every other piece is escaped by itself. So two pieces can never join into a tag, whatever a slot, a block
+// or a dropped comment does between them.
+import { tokenize, decodeRefs, escapeHtml, escapeMarkupText } from './html.js';
 import { sanitize } from './richtext.js';
 import { safeHref, safeImage } from './urls.js';
 
@@ -85,18 +89,20 @@ export function compile(source, name = 'view') {
     else { nodes = top.parent; blocks.pop(); }
   }
   function text(from, to) {
+    const lone = html.slice(from, to).indexOf('<');
+    if (lone >= 0) fail('a "<" that starts no tag must be written as &lt;', from + lone);
     let at = from;
     for (const m of html.slice(from, to).matchAll(MARK)) {
       offset = from + m.index;
-      emit(html.slice(at, offset));
+      emit(escapeMarkupText(html.slice(at, offset)));
       const slot = slots[m[1]];
       used++;
       if (VALUE_OPS.has(slot.op)) value(slot); else block(slot);
       at = offset + m[0].length;
     }
-    emit(html.slice(at, to));
+    emit(escapeMarkupText(html.slice(at, to)));
   }
-  function attribute(tag, a, from) {
+  function attribute(tag, a) {
     offset = a.start;
     const isData = /^(?:data|aria)-[a-z][a-z0-9-]*$/.test(a.name);
     if (!ATTRS.has(a.name) && !isData) fail(`attribute ${a.name.replace(MARK, '{{...}}')} is not allowed`);
@@ -106,7 +112,8 @@ export function compile(source, name = 'view') {
       const v = decodeRefs(a.value);
       if (a.name === 'href' && !safeHref(v)) fail(`unsafe href "${a.value}"`);
       if (a.name === 'src' && !safeImage(v)) fail(`src must be a file under /assets/, not "${a.value}"`);
-      return from;
+      emit(a.value || a.quote ? ` ${a.name}="${escapeMarkupText(a.value)}"` : ` ${a.name}`);
+      return;
     }
     if (a.quote !== '"') fail(`a slot in ${a.name} needs double quotes around the value`);
     const whole = marks.length === 1 && marks[0][0] === a.value;
@@ -115,20 +122,16 @@ export function compile(source, name = 'view') {
     for (const m of marks) if (slots[m[1]].op !== want) fail(`${a.name} takes {{${want}}} only`);
     if (want !== 'text' && !whole) fail(`{{${want}}} must be the whole value of ${a.name}`);
     used += marks.length;
-    if (want !== 'text') {
-      // The core writes the attribute itself, so an unsafe or missing value leaves no attribute behind.
-      emit(html.slice(from, a.start));
-      nodes.push({ op: want, path: slots[marks[0][1]].path });
-      return a.end;
-    }
-    let at = from;
-    const start = a.end - 1 - a.value.length;
+    // render() writes the whole attribute, so an unsafe or missing link or image leaves no attribute behind.
+    if (want !== 'text') { nodes.push(slots[marks[0][1]]); return; }
+    let at = 0;
+    emit(` ${a.name}="`);
     for (const m of marks) {
-      emit(html.slice(at, start + m.index));
+      emit(escapeMarkupText(a.value.slice(at, m.index)));
       nodes.push(slots[m[1]]);
-      at = start + m.index + m[0].length;
+      at = m.index + m[0].length;
     }
-    return at;
+    emit(`${escapeMarkupText(a.value.slice(at))}"`);
   }
 
   const tokens = tokenize(html);
@@ -137,7 +140,7 @@ export function compile(source, name = 'view') {
     offset = t.start;
     if (t.type === 'text') { text(t.start, t.end); continue; }
     if (t.type === 'comment') continue; // comments are not published; a slot in one is caught by the count below
-    if (t.type === 'raw') { emit(html.slice(t.start, t.end)); continue; }
+    if (t.type === 'raw') { emit(escapeMarkupText(html.slice(t.start, t.end))); continue; }
     if (t.name === 'body') { // optional wrapper that carries the page's body class
       if (t.type === 'start') {
         if (bodyState !== 'none' || root.nodes.some((n) => typeof n !== 'string' || n.trim()) || t.attrs.some((a) => a.name !== 'class')) fail('<body> may only wrap the whole view and carry a class');
@@ -151,19 +154,15 @@ export function compile(source, name = 'view') {
     if (!isSvg && !ELEMENTS.has(t.name)) fail(`element <${t.name.replace(MARK, '{{...}}')}> is not allowed`);
     if (t.type === 'end') {
       if (open.pop() !== t.name) fail(`</${t.name}> does not close the last open element`);
-      emit(html.slice(t.start, t.end));
+      emit(`</${t.name}>`);
       continue;
     }
     if (t.name === 'form' && t.attrs.find((a) => a.name === 'method')?.value.toLowerCase() !== 'post') fail('a form needs method="post", so that its fields can never end up in a URL');
-    let from = t.start;
-    for (const a of t.attrs) from = attribute(t, a, from);
+    emit(`<${t.name}`);
+    for (const a of t.attrs) attribute(t, a);
     const href = t.name === 'a' && open.includes('nav') && t.attrs.find((a) => a.name === 'href' && /^\/[a-z0-9/-]*$/.test(a.value));
-    if (href) {
-      emit(html.slice(from, href.end));
-      nodes.push({ op: 'current', href: href.value });
-      from = href.end;
-    }
-    emit(html.slice(from, t.end));
+    if (href) nodes.push({ op: 'current', href: href.value });
+    emit(isSvg && t.selfClosing ? '/>' : '>');
     if (!VOID.has(t.name) && !(isSvg && t.selfClosing)) open.push(t.name);
   }
   offset = html.length;
@@ -198,8 +197,8 @@ export function render(view, data, { path = '/', imageOrigin = '' } = {}) {
       const v = lookup(scope, n.path);
       if (n.op === 'text') { if (typeof v === 'string' || Number.isFinite(v)) out.push(escapeHtml(v)); }
       else if (n.op === 'rich') out.push(sanitize(v, imageOrigin));
-      else if (n.op === 'link') { if (safeHref(v)) out.push(`href="${escapeHtml(v)}"`); }
-      else if (n.op === 'image') { if (safeImage(v, imageOrigin)) out.push(`src="${escapeHtml(v)}"`); }
+      else if (n.op === 'link') { if (safeHref(v)) out.push(` href="${escapeHtml(v)}"`); }
+      else if (n.op === 'image') { if (safeImage(v, imageOrigin)) out.push(` src="${escapeHtml(v)}"`); }
       else if (n.op === 'if') run(filled(v) ? n.nodes : n.otherwise, scope);
       else if (Array.isArray(v)) for (const item of v.slice(0, n.max)) run(n.nodes, { ...scope, item });
     }

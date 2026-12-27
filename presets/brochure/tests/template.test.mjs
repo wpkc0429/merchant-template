@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { scanHtml } from '../../../scripts/lib/html-scan.mjs';
 import { compile, render } from '../core/template.js';
 
 const run = (src, data = {}, opt) => render(compile(src), data, { imageOrigin: 'https://images.example.com', ...opt });
@@ -14,7 +15,7 @@ test('values, lists and conditions', () => {
 
 test('a missing or wrongly typed value gives an empty string, never an error', () => {
   const src = '<p>{{text a.b.c}}</p><div>{{rich a.b}}</div><a href="{{link a}}">x</a><img src="{{image a.b}}" alt="">{{#each a}}x{{/each}}';
-  for (const a of [undefined, null, 1, {}, { b: { c: {} } }, () => 1]) assert.equal(run(src, { a }), '<p></p><div></div><a >x</a><img  alt="">', String(a));
+  for (const a of [undefined, null, 1, {}, { b: { c: {} } }, () => 1]) assert.equal(run(src, { a }), '<p></p><div></div><a>x</a><img alt="">', String(a));
 });
 
 test('inherited names are out of reach', () => {
@@ -28,8 +29,8 @@ test('inherited names are out of reach', () => {
 test('links and images are checked and leave no attribute behind when unsafe', () => {
   assert.equal(run('<a class="b" href="{{link u}}">x</a>', { u: '/news/a?x=1&y="2"' }), '<a class="b" href="/news/a?x=1&amp;y=&quot;2&quot;">x</a>');
   for (const u of ['javascript:alert(1)', 'data:text/html,x', '//evil.test', '&#106;avascript:x', '']) assert.ok(!run('<a href="{{link u}}">x</a>', { u }).match(/href="(?:javascript|data|\/\/)/), u);
-  assert.equal(run('<a href="{{link u}}">x</a>', { u: 'JaVascript:alert(1)' }), '<a >x</a>');
-  assert.equal(run('<img src="{{image u}}" alt="a">', { u: 'https://evil.test/x.png' }), '<img  alt="a">');
+  assert.equal(run('<a href="{{link u}}">x</a>', { u: 'JaVascript:alert(1)' }), '<a>x</a>');
+  assert.equal(run('<img src="{{image u}}" alt="a">', { u: 'https://evil.test/x.png' }), '<img alt="a">');
   assert.equal(run('<img src="{{image u}}" alt="a">', { u: 'https://images.example.com/x.png' }), '<img src="https://images.example.com/x.png" alt="a">');
 });
 
@@ -45,84 +46,95 @@ test('the current page is marked by the core', () => {
 });
 
 test('body class', () => {
-  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', nodes: ['<p>', 'a', '</p>', '\n'] });
-  for (const bad of ['<p>a</p><body></body>', '<body id="x"></body>', '<body>', '<body><p></body></p>', '<body></body><body></body>', '<body class="a&quot;b"></body>', '<div></body></div>']) assert.throws(() => compile(bad), Error, bad);
+  assert.deepEqual(compile('<body class="l-first l-first--data"><p>a</p></body>\n'), { bodyClass: 'l-first l-first--data', nodes: ['<p', '>', 'a', '</p>', '\n'] });
+  for (const bad of ['<p>a</p><body></body>', '<body id="x"></body>', '<body>', '<body><p></body></p>', '<body></body><body></body>', '<body class="a&quot;b"></body>', '<div></body></div>']) assert.throws(() => compile(bad), /<\/?body>|does not close|is not closed|element <body>|body class/, bad);
 });
 
+// name: [view, the exact reason]. The reason matters: a view may also be refused for something else in it.
 const REFUSED = {
-  'slot in script': '<script>var a = "{{text a}}"</script>',
-  'slot in style': '<style>a{color:{{text a}}}</style>',
-  'slot in textarea': '<textarea>{{text a}}</textarea>',
-  'slot in a comment': '<!-- {{text a}} -->',
-  'slot in on*': '<p onclick="{{text a}}">x</p>',
-  'slot in style=': '<p style="{{text a}}">x</p>',
-  'slot in class': '<p class="{{text a}}">x</p>',
-  'slot in id': '<p id="{{text a}}">x</p>',
-  'slot as attribute name': '<p {{text a}}>x</p>',
-  'slot in attribute name': '<p data-{{text a}}="1">x</p>',
-  'slot as tag name': '<{{text a}}>x</p>',
-  'slot in tag name': '<p{{text a}}>x</p>',
-  'slot without quotes': '<p title={{text a}}>x</p>',
-  'slot in single quotes': "<p title='{{text a}}'>x</p>",
-  'slot in svg': '<svg><text>{{text a}}</text></svg>',
-  'block in a tag': '<p {{#if a}}hidden{{/if}}>x</p>',
-  'block in an attribute': '<p title="{{#if a}}x{{/if}}">x</p>',
-  'text in href': '<a href="{{text a}}">x</a>',
-  'rich in an attribute': '<p title="{{rich a}}">x</p>',
-  'link in text': '<p>{{link a}}</p>',
-  'link in src': '<img src="{{link a}}">',
-  'link with a prefix': '<a href="https://x.test/{{link a}}">x</a>',
-  'link twice': '<a href="{{link a}}{{link b}}">x</a>',
-  'image in text': '<p>{{image a}}</p>',
-  'image in href': '<a href="{{image a}}">x</a>',
-  'image on input': '<input type="image" src="{{image a}}">',
-  'rich in p': '<p>{{rich a}}</p>',
-  'rich in a': '<a href="/"><div>{{rich a}}</div></a>',
-  'script': '<script src="/x.js"></script>',
-  'script in capitals': '<ScRiPt>x</sCrIpT>',
-  'style element': '<style>a{}</style>',
-  'iframe': '<iframe src="/"></iframe>',
-  'object': '<object data="/x"></object>',
-  'base': '<base href="https://evil.test/">',
-  'meta': '<meta http-equiv="refresh" content="0;url=https://evil.test">',
-  'link element': '<link rel="stylesheet" href="https://evil.test/x.css">',
-  'foreignObject': '<svg><foreignObject></foreignObject></svg>',
-  'svg use': '<svg><use href="#a"/></svg>',
-  'svg animate': '<svg><animate attributeName="href"/></svg>',
-  'svg part outside svg': '<path d="M0"/>',
-  'on* attribute': '<p onclick="x()">x</p>',
-  'on* in capitals': '<p OnClick="x()">x</p>',
-  'on* after a slash': '<img/onerror=x>',
-  'style attribute': '<p style="color:red">x</p>',
-  'srcdoc': '<p srcdoc="x">x</p>',
-  'formaction': '<button formaction="https://evil.test">x</button>',
-  'form action': '<form method="post" action="https://evil.test"></form>',
-  'form without post': '<form data-form="contact"></form>',
-  'javascript: link': '<a href="javascript:alert(1)">x</a>',
-  'encoded javascript: link': '<a href="java&#115;cript&colon;alert(1)">x</a>',
-  'image from elsewhere': '<img src="https://evil.test/x.png">',
-  'aria-current': '<a href="/" aria-current="page">x</a>',
-  'unknown slot': '{{raw a}}',
-  'triple braces': '{{{text a}}}',
-  'expression': '{{text a + b}}',
-  'call': '{{text a()}}',
-  'index': '{{text a[0]}}',
-  'open braces': '{{text a',
-  'close braces': 'a}}',
-  'reserved characters': '\ue0000\ue001',
-  'unclosed if': '{{#if a}}x',
-  'crossed blocks': '{{#if a}}{{#each b}}{{/if}}{{/each}}',
-  'else in each': '{{#each a}}{{else}}{{/each}}',
-  'two else': '{{#if a}}{{else}}{{else}}{{/if}}',
-  'block opens an element': '{{#if a}}<b>{{/if}}{{text c}}</b>',
-  'else swaps elements': '<div>{{#if a}}</div><p>{{else}}{{/if}}</p>',
-  'unclosed element': '<div><p>x</p>',
-  'wrong end tag': '<div></p></div>',
-  'tag cut off': '<p>{{text a}}</p><a href="',
-  'slot in a cut off tag': '<p>x</p><a title="{{text a}}"',
+  'slot in script': ['<script>var a = "{{text a}}"</script>', 'element <script> is not allowed'],
+  'slot in style': ['<style>a{color:{{text a}} }</style>', 'element <style> is not allowed'],
+  'slot in textarea': ['<textarea>{{text a}}</textarea>', 'a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)'],
+  'slot in a comment': ['<!-- {{text a}} -->', 'a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)'],
+  'slot in on*': ['<p onclick="{{text a}}">x</p>', 'attribute onclick is not allowed'],
+  'slot in style=': ['<p style="{{text a}}">x</p>', 'attribute style is not allowed'],
+  'slot in class': ['<p class="{{text a}}">x</p>', 'no slot is allowed in class of <p>'],
+  'slot in id': ['<p id="{{text a}}">x</p>', 'no slot is allowed in id of <p>'],
+  'slot as attribute name': ['<p {{text a}}>x</p>', 'attribute {{...}} is not allowed'],
+  'slot in attribute name': ['<p data-{{text a}}="1">x</p>', 'attribute data-{{...}} is not allowed'],
+  'slot as tag name': ['<{{text a}}>x', 'a "<" that starts no tag must be written as &lt;'],
+  'slot as tag name in an element': ['<p><{{text a}}></p>', 'a "<" that starts no tag must be written as &lt;'],
+  'tag built by a block': ['<{{#if a}}meta http-equiv="refresh" content="0;url=https://evil.test">{{/if}}', 'a "<" that starts no tag must be written as &lt;'],
+  'script built by a block': ['<{{#if a}}script src="/assets/a.js">{{/if}}', 'a "<" that starts no tag must be written as &lt;'],
+  'tag built by a list': ['<{{#each a}}{{text item}}{{/each}}>', 'a "<" that starts no tag must be written as &lt;'],
+  'tag built by else': ['{{#if a}}<{{else}}{{/if}}base href="https://evil.test">', 'a "<" that starts no tag must be written as &lt;'],
+  'tag built by a dropped comment': ['<<!-- x -->img src=x onerror=alert(1)>', 'a "<" that starts no tag must be written as &lt;'],
+  'end tag built by a dropped comment': ['<div><<!-- x -->/div><b>x</b></div>', 'a "<" that starts no tag must be written as &lt;'],
+  'end tag built by a slot': ['<div></{{text a}}></div>', 'a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)'],
+  'lone < in text': ['<p>1 < 2</p>', 'a "<" that starts no tag must be written as &lt;'],
+  'lone < at the end': ['<p>x</p><', 'a "<" that starts no tag must be written as &lt;'],
+  'slot in tag name': ['<p{{text a}}>x</p>', 'element <p{{...}}> is not allowed'],
+  'slot without quotes': ['<p title={{text a}}>x</p>', 'a slot in title needs double quotes around the value'],
+  'slot in single quotes': ["<p title='{{text a}}'>x</p>", 'a slot in title needs double quotes around the value'],
+  'slot in svg': ['<svg><text>{{text a}}</text></svg>', 'no slot inside <svg>'],
+  'block in a tag': ['<p {{#if a}}hidden{{/if}}>x</p>', 'attribute {{...}}hidden{{...}} is not allowed'],
+  'block in an attribute': ['<p title="{{#if a}}x{{/if}}">x</p>', 'title takes {{text}} only'],
+  'text in href': ['<a href="{{text a}}">x</a>', 'href takes {{link}} only'],
+  'rich in an attribute': ['<p title="{{rich a}}">x</p>', 'title takes {{text}} only'],
+  'link in text': ['<p>{{link a}}</p>', '{{link}} belongs in <a href="..."> only'],
+  'link in src': ['<img src="{{link a}}">', 'src takes {{image}} only'],
+  'link with a prefix': ['<a href="https://x.test/{{link a}}">x</a>', '{{link}} must be the whole value of href'],
+  'link twice': ['<a href="{{link a}}{{link b}}">x</a>', '{{link}} must be the whole value of href'],
+  'image in text': ['<p>{{image a}}</p>', '{{image}} belongs in <img src="..."> only'],
+  'image in href': ['<a href="{{image a}}">x</a>', 'href takes {{link}} only'],
+  'image on input': ['<input type="image" src="{{image a}}">', 'no slot is allowed in src of <input>'],
+  'rich in p': ['<p>{{rich a}}</p>', '{{rich}} may not be inside <p>'],
+  'rich in a': ['<a href="/"><div>{{rich a}}</div></a>', '{{rich}} may not be inside <a>'],
+  'script': ['<script src="/x.js"></script>', 'element <script> is not allowed'],
+  'script in capitals': ['<ScRiPt>x</sCrIpT>', 'element <script> is not allowed'],
+  'style element': ['<style>a{}</style>', 'element <style> is not allowed'],
+  'iframe': ['<iframe src="/"></iframe>', 'element <iframe> is not allowed'],
+  'object': ['<object data="/x"></object>', 'element <object> is not allowed'],
+  'base': ['<base href="https://evil.test/">', 'element <base> is not allowed'],
+  'meta': ['<meta http-equiv="refresh" content="0;url=https://evil.test">', 'element <meta> is not allowed'],
+  'link element': ['<link rel="stylesheet" href="https://evil.test/x.css">', 'element <link> is not allowed'],
+  'foreignObject': ['<svg><foreignObject></foreignObject></svg>', 'element <foreignobject> is not allowed'],
+  'svg use': ['<svg><use href="#a"/></svg>', 'element <use> is not allowed'],
+  'svg animate': ['<svg><animate attributeName="href"/></svg>', 'element <animate> is not allowed'],
+  'svg part outside svg': ['<path d="M0"/>', 'element <path> is not allowed'],
+  'on* attribute': ['<p onclick="x()">x</p>', 'attribute onclick is not allowed'],
+  'on* in capitals': ['<p OnClick="x()">x</p>', 'attribute onclick is not allowed'],
+  'on* after a slash': ['<img/onerror=x>', 'attribute onerror is not allowed'],
+  'style attribute': ['<p style="color:red">x</p>', 'attribute style is not allowed'],
+  'srcdoc': ['<p srcdoc="x">x</p>', 'attribute srcdoc is not allowed'],
+  'formaction': ['<button formaction="https://evil.test">x</button>', 'attribute formaction is not allowed'],
+  'form action': ['<form method="post" action="https://evil.test"></form>', 'attribute action is not allowed'],
+  'form without post': ['<form data-form="contact"></form>', 'a form needs method="post", so that its fields can never end up in a URL'],
+  'javascript: link': ['<a href="javascript:alert(1)">x</a>', 'unsafe href "javascript:alert(1)"'],
+  'encoded javascript: link': ['<a href="java&#115;cript&colon;alert(1)">x</a>', 'unsafe href "java&#115;cript&colon;alert(1)"'],
+  'image from elsewhere': ['<img src="https://evil.test/x.png">', 'src must be a file under /assets/, not "https://evil.test/x.png"'],
+  'aria-current': ['<a href="/" aria-current="page">x</a>', 'aria-current is set by the core'],
+  'unknown slot': ['{{raw a}}', 'unknown slot {{raw a}}'],
+  'triple braces': ['{{{text a}}}', 'unmatched {{ or }}'],
+  'expression': ['{{text a + b}}', 'unknown slot {{text a + b}}'],
+  'call': ['{{text a()}}', 'unknown slot {{text a()}}'],
+  'index': ['{{text a[0]}}', 'unknown slot {{text a[0]}}'],
+  'open braces': ['{{text a', 'unmatched {{ or }}'],
+  'close braces': ['a}}', 'unmatched {{ or }}'],
+  'reserved characters': ['\ue0000\ue001', 'private use characters U+E000 and U+E001 are reserved'],
+  'unclosed if': ['{{#if a}}x', '{{#if}} is not closed'],
+  'crossed blocks': ['{{#if a}}{{#each b}}{{/if}}{{/each}}', '{{/if}} has no matching start'],
+  'else in each': ['{{#each a}}{{else}}{{/each}}', '{{else}} has no matching start'],
+  'two else': ['{{#if a}}{{else}}{{else}}{{/if}}', '{{else}} has no matching start'],
+  'block opens an element': ['{{#if a}}<b>{{/if}}{{text c}}</b>', 'elements opened inside {{#if}} must be closed inside it'],
+  'else swaps elements': ['<div>{{#if a}}</div><p>{{else}}{{/if}}</p>', 'elements opened inside {{#if}} must be closed inside it'],
+  'unclosed element': ['<div><p>x</p>', '<div> is not closed'],
+  'wrong end tag': ['<div></p></div>', '</p> does not close the last open element'],
+  'tag cut off': ['<p>{{text a}}</p><a href="', 'a tag is cut off'],
+  'slot in a cut off tag': ['<p>x</p><a title="{{text a}}"', 'a tag is cut off'],
 };
 test('refused by the compiler', async (t) => {
-  for (const [name, src] of Object.entries(REFUSED)) await t.test(name, () => assert.throws(() => compile(src, 'views/x.html'), /^Error: views\/x\.html:1: /));
+  for (const [name, [src, reason]] of Object.entries(REFUSED)) await t.test(name, () => assert.throws(() => compile(src, 'views/x.html'), { message: `views/x.html:1: ${reason}` }));
 });
 
 test('errors name the line', () => {
@@ -136,4 +148,36 @@ test('hostile values cannot leave their place', () => {
     assert.ok(!/<script|<img src=x|onmouseover='|SECRET/.test(out), out);
     assert.equal((out.match(/<[a-z]/g) ?? []).length, 4, out);
   }
+});
+
+test('every piece of text is escaped by itself', () => {
+  assert.equal(run('a > b & "c" \'d\' &lt;b&gt;'), 'a &gt; b &amp; &quot;c&quot; &#39;d&#39; &lt;b&gt;');
+  assert.equal(run('&l<!-- x -->t;b'), '&amp;lt;b');       // a dropped comment does not complete a reference
+  assert.equal(run('&#x3{{text a}}', { a: 'c;' }), '&amp;#x3c;'); // nor does a value
+  assert.equal(run('<p title="&#x2{{text a}}" lang=zh>x</p>', { a: '2;' }), '<p title="&amp;#x22;" lang="zh">x</p>');
+  assert.equal(run('<textarea>a "b" > </textarea>'), '<textarea>a &quot;b&quot; &gt; </textarea>');
+  assert.equal(run('<a title="1" title="2" href="/x" href="javascript:alert(1)">x</a>'), '<a title="1" href="/x">x</a>'); // a duplicate is not written
+});
+
+test('random views: what compiles only ever writes allowlisted tags, the same ones for every value', () => {
+  const parts = ['<', '>', '</', '/>', '"', "'", '=', ' ', '&', '&lt;', '<!--', '-->', '<!', '<?', 'p', 'b', 'img', 'script', 'meta', 'title', 'onclick', 'href', '<b>', '</b>', '<p>', '</p>', '<p title="', '<a href="', '">', '</a>', '<svg>', '</svg>', '<path d="M0"/>', '<br>', '<textarea>', '</textarea>',
+    '{{text v}}', '{{text v}}', '{{rich v}}', '{{link v}}', '{{#if v}}', '{{else}}', '{{/if}}', '{{#each l}}', '{{/each}}', '{{text item}}'];
+  let seed = 7, accepted = 0;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const tags = (html) => scanHtml(html).tokens.map((t) => {
+    assert.ok(t.type === 'start' || t.type === 'end', html);
+    assert.match(t.name, /^(?:p|b|a|img|svg|path|br|textarea)$/, html);
+    for (const [name] of t.attrs ?? []) assert.match(name, /^(?:title|href|d)$/, html);
+    return t.type + t.name;
+  }).join();
+  for (let i = 0; i < 60_000; i++) {
+    const src = Array.from({ length: 1 + rnd(7) }, () => parts[rnd(parts.length)]).join('');
+    let view;
+    try { view = compile(src); } catch { continue; }
+    accepted++;
+    const out = (v) => tags(render(view, { v, l: [v] }));
+    const plain = out('x');
+    for (const v of ['img src=x onerror=alert(1)>', '"><script>1</script>', '/b>', '!--', 'lt;script&gt;']) assert.equal(out(v), plain, src);
+  }
+  assert.ok(accepted > 2000, String(accepted));
 });

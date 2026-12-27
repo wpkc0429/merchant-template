@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../core/api.js';
-import { doc, fakeApi, site } from './helpers.mjs';
+import { createApp } from '../core/app.js';
+import { config, doc, fakeApi, site, views } from './helpers.mjs';
 
 const index = (kv) => JSON.parse(kv.data.get('v1:index'));
 const titles = (html) => [...html.matchAll(/<h2><a href="[^"]*">([^<]*)/g)].map((m) => m[1]);
@@ -77,78 +78,245 @@ test('a slow platform: the visitor waits 1.5 seconds at most and gets the snapsh
   assert.ok(performance.now() - again < 300);
 });
 
-test('one document fails: the old index stays, and the next run finishes the job', async () => {
-  const s = site({ docs: [doc('a')] });
+test('one document keeps failing: the rest is updated, takedowns too, and it is not asked for again and again', async () => {
+  const s = site({ docs: [doc('a'), doc('b'), doc('c')] });
   await s.request('/news');
-  const old = s.kv.data.get('v1:index');
-  s.api.docs = [doc('a', { title: '改過' }), doc('b')];
-  s.api.failDocs = 'b';
-  assert.deepEqual(titles((await s.later().request('/news')).html), ['標題 a']);
-  assert.equal(s.kv.data.get('v1:index'), old);
+  s.api.docs = [s.api.docs[0], doc('b', { title: '改過' }), doc('bad'), doc('d', { published_at: '2026-12-03T00:00:00Z' })];
+  s.api.failDocs = ['b', 'bad'];
+  // One run: "c" is gone, "d" is there, "b" keeps its old version, "bad" is left out.
+  assert.deepEqual(titles((await s.later().request('/news')).html), ['標題 d', '標題 a', '標題 b']);
+  assert.equal((await s.request('/news/c')).status, 404);
+  const i = index(s.kv);
+  assert.deepEqual([i.docs.map((d) => d.key), i.pending.map((d) => d.key), i.list_etag], [['a', 'b', 'd'], ['bad'], '']);
+  const calls = docCalls(s), puts = s.kv.puts.length;
+  for (let n = 0; n < 5; n++) await s.later().request('/news');
+  assert.equal(docCalls(s), calls);         // ten minutes of rest
+  assert.equal(s.kv.puts.length, puts);     // and no writing of the same index
   s.api.failDocs = false;
-  const before = docCalls(s);
-  assert.deepEqual(titles((await s.later().request('/news')).html), ['改過', '標題 b']);
-  assert.equal(docCalls(s), before + 1); // "a" was kept from the failed run
+  s.time += 600_000;
+  assert.deepEqual(titles((await s.later().request('/news')).html), ['標題 d', '標題 a', '改過', '標題 bad']);
+  assert.notEqual(index(s.kv).list_etag, '');
 });
 
-test('more than 40 changes: 40 per run, the index switches when all are there', async () => {
-  const s = site({ docs: Array.from({ length: 95 }, (_, i) => doc(`d${i}`)) });
-  assert.equal(titles((await s.request('/news')).html).length, 0);
-  assert.equal(docCalls(s), 40);
-  assert.ok(!s.kv.data.has('v1:index'));
-  await s.later().request('/news');
-  assert.equal(docCalls(s), 80);
-  assert.equal(titles((await s.later().request('/news')).html).length, 95);
-  assert.equal(docCalls(s), 95);
-});
-
-test('KV refuses a document write: the index is not written; this instance still shows the new content', async () => {
-  const s = site({ docs: [doc('a')] });
+test('a takedown counts even when nothing can be loaded', async () => {
+  const s = site({ docs: [doc('a'), doc('b')] });
   await s.request('/news');
-  const old = s.kv.data.get('v1:index');
-  s.api.docs = [doc('a', { title: '改過' })];
-  s.kv.fail = 'v1:doc:';
-  assert.deepEqual(titles((await s.later().request('/news')).html), ['改過']);
-  assert.equal(s.kv.data.get('v1:index'), old);
-  assert.ok(s.logs.some((l) => l.includes('snapshot_update_failed')));
-  s.kv.fail = '';
-  s.instance();
-  assert.deepEqual(titles((await s.request('/news')).html), ['改過']);
+  s.api.docs = [s.api.docs[0], ...Array.from({ length: 30 }, (_, n) => doc(`n${n}`))];
+  s.api.failDocs = true;
+  assert.deepEqual(titles((await s.later().request('/news')).html), ['標題 a']);
+  assert.deepEqual(index(s.kv).docs.map((d) => d.key), ['a']);
+  s.kv.fail = 'put';
+  s.api.docs = [];
+  assert.match((await s.later().request('/news')).html, /目前還沒有消息/); // from memory
 });
 
-test('KV refuses the index write: pages work and the next run writes it', async () => {
+test('a takedown does not wait for documents that are slow to load', async () => {
+  const s = site({ docs: [doc('a'), doc('b')] });
+  await s.request('/news');
+  const real = s.api.fetch;
+  s.api.docs = [s.api.docs[0], doc('slow')];
+  s.api.fetch = (url, init) => (url.endsWith('/slow') ? new Promise(() => {}) : real(url, init));
+  s.instance().later();
+  assert.deepEqual(titles((await s.request('/news', {}, false)).html), ['標題 a']);
+});
+
+test('while the platform does not answer, visitors cause no further requests', async () => {
+  const s = site({ docs: Array.from({ length: 5 }, (_, n) => doc(`d${n}`)) });
+  await s.request('/news');
+  for (const k of s.kv.puts) if (k.startsWith('v1:doc:')) s.kv.data.delete(k);
+  s.api.mode = 'down';
+  const calls = s.api.calls.length;
+  s.instance().later();
+  for (let n = 0; n < 5; n++) assert.match((await s.request(`/news/d${n}`)).html, new RegExp(`摘要 d${n}`));
+  assert.equal(s.api.calls.length - calls, 1);
+});
+
+test('a new site is filled 8 documents at a time, newest first, 10 seconds apart; a cut off run loses nothing', async () => {
+  const s = site({ docs: Array.from({ length: 20 }, (_, n) => doc(`d${n}`, { published_at: new Date(Date.UTC(2026, 10, 1 + n)).toISOString() })) });
+  assert.deepEqual(titles((await s.request('/news')).html), [19, 18, 17, 16, 15, 14, 13, 12].map((n) => `標題 d${n}`));
+  assert.equal(docCalls(s), 8);
+  await s.request('/news');
+  assert.equal(docCalls(s), 8);
+  s.time += 10_001;
+  // This run is cut off while it waits for its fifth document, and the instance is gone.
+  const real = s.api.fetch;
+  let n = 0;
+  s.api.fetch = (url, init) => (url.includes('/content/') && ++n === 5 ? new Promise(() => {}) : real(url, init));
+  s.instance();
+  await s.request('/news', {}, false);
+  s.api.fetch = real;
+  s.instance();
+  await s.fill();
+  assert.equal(docCalls(s), 20); // the four it had are not fetched again
+  assert.equal(index(s.kv).docs.length, 20);
+  assert.notEqual(index(s.kv).list_etag, '');
+});
+
+test('large documents: a run stops at 100,000 characters', async () => {
+  const s = site({ docs: Array.from({ length: 8 }, (_, n) => doc(`d${n}`, { content: { body: 'x'.repeat(40_000) } })) });
+  await s.request('/news');
+  assert.equal(docCalls(s), 3);
+});
+
+test('more than 8 paywalled documents, which have no etag, are loaded once', async () => {
+  const s = site({ docs: Array.from({ length: 45 }, (_, n) => doc(`d${n}`)) });
+  s.api.docs.forEach((d) => s.api.paywalled.add(d.key));
+  await s.fill();
+  assert.equal(index(s.kv).docs.length, 45);
+  assert.equal(docCalls(s), 45);
+  const puts = s.kv.puts.length;
+  for (let n = 0; n < 5; n++) await s.later().request('/news');
+  await s.instance().request('/news');
+  assert.deepEqual([docCalls(s), s.kv.puts.length], [45, puts]);
+  s.api.docs[0].published_at = '2026-12-05T00:00:00Z';
+  await s.later().request('/news');
+  assert.equal(docCalls(s), 46);
+});
+
+test('a document that goes behind a paywall loses its full text at once, even when it cannot be loaded', async () => {
+  const s = site({ docs: [doc('a', { content: { body: '<p>全文</p>' } })] });
+  assert.match((await s.request('/news/a')).html, /全文/);
+  s.api.paywalled.add('a');
+  s.api.failDocs = true;
+  assert.equal((await s.later().request('/news/a')).status, 503);
+  assert.equal(index(s.kv).docs.length, 0);
+});
+
+test('KV refuses a write: this instance shows the new content, asks for each document once, and tries KV again later', async () => {
+  const s = site({ docs: Array.from({ length: 40 }, (_, n) => doc(`d${n}`)) });
+  s.kv.fail = 'put';
+  await s.request('/news');
+  assert.equal(docCalls(s), 1); // the run stops at the first refusal
+  for (let n = 0; n < 6; n++) await s.later().request('/news');
+  assert.equal(titles((await s.request('/news')).html).length, 40);
+  assert.ok(s.api.calls.length <= 50, `${s.api.calls.length} requests`);
+  assert.ok(!s.kv.data.has('v1:index'));
+  assert.ok(s.logs.some((l) => l.includes('kv_write_failed')));
+  const calls = s.api.calls.length;
+  for (let n = 0; n < 30; n++) await s.later().request('/news'); // half an hour: the pause doubles
+  assert.ok(s.api.calls.length - calls <= 30 + 5, `${s.api.calls.length - calls} requests`);
+  s.kv.fail = '';
+  s.time += 3_600_000;
+  await s.fill();
+  assert.equal(index(s.kv).docs.length, 40);
+});
+
+test('KV refuses the index write: pages work and it is written after the pause', async () => {
   const s = site({ docs: [doc('a')] });
   s.kv.fail = 'v1:index';
   assert.equal((await s.request('/news/a')).status, 200);
   assert.ok(!s.kv.data.has('v1:index'));
   s.kv.fail = '';
   await s.later().request('/news');
+  assert.ok(!s.kv.data.has('v1:index'));
+  s.time += 300_000;
+  await s.request('/news');
   assert.equal(index(s.kv).docs.length, 1);
 });
 
-test('KV cannot be read: the seed is shown, the reason is logged, nothing is written', async () => {
-  const seed = { documents: [doc('s', { title: '種子消息' })] };
-  const s = site({ docs: [doc('a')], seed });
+test('KV cannot be read but the platform answers: the content comes from there, within limits', async () => {
+  const s = site({ docs: Array.from({ length: 30 }, (_, n) => doc(`d${n}`, { published_at: new Date(Date.UTC(2026, 10, 1 + n)).toISOString() })), seed: { documents: [doc('s', { title: '種子消息' })] } });
   s.kv.fail = 'get';
-  assert.deepEqual(titles((await s.request('/news')).html), ['種子消息']);
-  assert.match((await s.request('/news/s')).html, /內文 s/);
+  assert.equal(titles((await s.request('/news')).html)[0], '標題 d29');
+  assert.match((await s.request('/news/d29')).html, /內文 d29/);
+  assert.match((await s.request('/news/d3')).html, /內文 d3</); // listed, not loaded yet: asked for by itself
+  assert.equal((await s.request('/news/none')).status, 404);     // the list is known, so this is true
+  for (let n = 0; n < 20; n++) { const r = await s.request(`/news/d${n}`); assert.equal(r.status, n < 11 ? (n === 3 || n < 10 ? 200 : 503) : 503, `d${n}`); }
+  assert.equal(docCalls(s), 8 + 10);
   assert.equal(s.kv.puts.length, 0);
   assert.ok(s.logs.some((l) => l.includes('kv_read_failed') && l.includes('429')));
 });
 
-test('empty KV and no platform: the seed; without a seed every page still opens', async () => {
-  const seed = { documents: [doc('s', { title: '種子消息' }), { key: 'broken' }] };
-  const s = site({ seed });
+test('nothing is known about what is published: 503 with Retry-After, never 404', async () => {
+  for (const [kvFail, mode] of [['get', 'down'], ['', 'down'], ['', '500'], ['get', '429']]) {
+    const s = site({ docs: [doc('a')], seed: { documents: [doc('s')] } });
+    s.kv.fail = kvFail;
+    s.api.mode = mode;
+    for (const p of ['/news/a', '/privacy', '/news/never-existed']) {
+      const r = await s.request(p);
+      assert.deepEqual([r.status, r.headers.get('retry-after')], [503, '60'], `${mode} ${p}`);
+    }
+    for (const p of ['/', '/news', '/about', '/news/s']) assert.equal((await s.request(p)).status, 200, p);
+    assert.equal((await s.request('/a/b/c')).status, 404); // no document can ever have this address
+    assert.ok(s.api.calls.length <= 1, `${s.api.calls.length}`);
+  }
+});
+
+test('a published document that is not loaded yet is 503 when it cannot be fetched, 200 when it can', async () => {
+  const s = site({ docs: Array.from({ length: 9 }, (_, n) => doc(`d${n}`, { published_at: new Date(Date.UTC(2026, 10, 1 + n)).toISOString(), seo: { slug: `slug-${n}` } })) });
+  await s.request('/news');
+  s.api.failDocs = 'd0';
+  assert.equal((await s.request('/news/slug-0')).status, 503);
+  assert.equal((await s.request('/news/d0')).headers.get('location'), '/news/slug-0');
+  s.api.failDocs = false;
+  s.instance();
+  s.time -= 60_000;
+  assert.match((await s.request('/news/slug-0')).html, /內文 d0/);
+});
+
+test('the check interval differs between instances', async () => {
+  const s = site({ docs: [doc('a')] });
+  const intervals = [];
+  for (const random of [0, 0.99]) {
+    s.app = createApp({ config, views, seed: null, fetch: s.api.fetch, now: () => s.time, random: () => random, log() {} });
+    await s.request('/news');
+    const calls = s.api.calls.length, from = s.time;
+    while (s.api.calls.length === calls) { s.time += 1_000; await s.request('/news'); }
+    intervals.push((s.time - from) / 1_000);
+  }
+  assert.deepEqual(intervals, [60, 75]);
+});
+
+test('an index that is already in KV is not written again', async () => {
+  const s = site({ docs: [doc('a')] });
+  await s.request('/news');
+  s.api.docs = [doc('a', { title: '改過' })];
+  // Three instances see the old index; the first one to finish writes the new one.
+  const old = s.kv.data.get('v1:index'), get = s.kv.get;
+  s.later();
+  const puts = s.kv.puts.length;
+  for (let n = 0; n < 3; n++) {
+    let first = true;
+    s.kv.get = async (k) => { if (k === 'v1:index' && first) { first = false; return old; } return get(k); };
+    s.instance();
+    assert.deepEqual(titles((await s.request('/news')).html), ['改過']);
+  }
+  assert.equal(s.kv.puts.length - puts, 2); // one document, one index
+});
+
+test('a list or document that is not what was asked for is refused', async () => {
+  const s = site({ docs: [doc('a')] });
+  await s.request('/news');
+  const good = s.kv.data.get('v1:index'), real = s.api.fetch;
+  const list = (documents) => { s.api.fetch = async () => new Response(JSON.stringify({ documents })); s.app = site({ kv: s.kv, api: s.api }).app; };
+  const row = { key: 'x', type_key: 'article', etag: '"abc"' };
+  for (const documents of [[{ ...row, etag: 'a:b/../c' }], [{ ...row, etag: undefined }], [{ ...row, etag: 'x'.repeat(65) }], Array.from({ length: 1001 }, (_, n) => ({ ...row, key: `k${n}` }))]) {
+    list(documents);
+    await s.later().request('/news');
+    assert.equal(s.kv.data.get('v1:index'), good);
+  }
+  // The API answers with another document than the one asked for.
+  s.api.docs = [...s.api.docs, doc('b')];
+  s.api.fetch = async (url, init) => real(url.replace(/\/b$/, '/a'), init);
+  s.app = site({ kv: s.kv, api: s.api }).app;
+  assert.deepEqual(titles((await s.later().request('/news')).html), ['標題 a']);
+  assert.ok(!s.kv.puts.some((k) => k.startsWith('v1:doc:b:')));
+});
+
+test('memory that is newer than KV wins', async () => {
+  const s = site({ docs: [doc('a')] });
+  await s.request('/news');
+  const old = new Map(s.kv.data);
+  s.api.docs = [doc('a', { title: '改過' })];
+  await s.later().request('/news');
+  s.kv.data = old; // another place still reads the old copy
   s.api.mode = 'down';
-  assert.deepEqual(titles((await s.request('/news')).html), ['種子消息']);
-  const bare = site({ seed: null });
-  bare.api.mode = 'down';
-  for (const p of ['/', '/about', '/services', '/news', '/contact']) assert.equal((await bare.request(p)).status, 200, p);
+  assert.deepEqual(titles((await s.later().request('/news')).html), ['改過']);
 });
 
 test('damaged values in KV are ignored', async () => {
   const seed = { documents: [doc('s', { title: '種子消息' })] };
-  for (const bad of ['null', '{"v":2,"at":1,"docs":[]}', '{"v":1,"at":1,"docs":[{"key":"__proto__"}]}', '{"v":1,"at":1,"docs":{}}', 'not json']) {
+  for (const bad of ['null', '{"v":2,"at":1,"docs":[],"pending":[]}', '{"v":1,"at":1,"docs":[{"key":"__proto__","path":""}],"pending":[]}', '{"v":1,"at":1,"docs":{},"pending":[]}', '{"v":1,"at":1,"docs":[]}', 'not json']) {
     const s = site({ docs: [doc('a')], seed });
     s.kv.data.set('v1:index', bad);
     s.api.mode = 'down';
@@ -184,7 +352,7 @@ test('a slower, older run does not overwrite a newer index', async () => {
   let raced = false;
   api.fetch = async (...a) => {
     // While this run is fetching, another instance finishes with newer content.
-    if (a[0].endsWith('/a')) { raced = true; s.kv.data.set('v1:index', JSON.stringify({ v: 1, at: s.time + 10, list_etag: 'x', docs: [] })); }
+    if (a[0].endsWith('/a')) { raced = true; s.kv.data.set('v1:index', JSON.stringify({ v: 1, at: s.time + 10, list_etag: 'x', docs: [], pending: [] })); }
     return real(...a);
   };
   const s = site({ api });

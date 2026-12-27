@@ -29,7 +29,11 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 | `/<slug>` | `page`（內容類型 `page`） |
 | 其他 | `not-found`，狀態 404 |
 
-後台若有一份文件的鍵與固定頁同名（例如 `about`），它的內容與搜尋設定會用在那一頁。
+每份文件只有一個網址，路由、列表與 canonical 都用它：
+
+1. 鍵與固定頁同名（例如 `about`，內建的列表類型除外）的文件，就是那一頁的內容與搜尋設定，不看它的 slug。
+2. 其他文件用 slug。slug 是樣板名稱、別份文件的鍵，或已被用掉時，改用自己的鍵。
+3. 用鍵開啟時，轉到 slug 的網址。
 
 ## 樣板語法
 
@@ -42,22 +46,31 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 | `{{#each 路徑}}…{{/each}}` | 目前這一筆叫 `item`；`{{#each 路徑 3}}` 最多 3 筆 |
 | `{{#if 路徑}}…{{else}}…{{/if}}` | 有值才顯示；空字串、`false`、空清單都算沒有 |
 
-沒有原樣輸出、運算式或函式呼叫。插槽放錯位置、白名單以外的元素與屬性、沒有關好的標籤，都會在守門時失敗並指出行號。
+沒有原樣輸出、運算式或函式呼叫。文字裡的 `<` 要寫成 `&lt;`。插槽放錯位置、白名單以外的元素與屬性、沒有關好的標籤，都會在守門時失敗並指出行號。
 樣板可以用一個 `<body class="…">` 包住全部內容來指定 class；`<head>` 由核心產生。`<nav>` 裡指向目前頁面的連結由核心加上 `aria-current`。
 
 ## 樣板可以用的資料
 
 - `site`：`name`、`description`、`phone`、`phone_url`、`email`、`email_url`、`address`、`hours`、`year`
-- `page`：`title`、`description`、`path`、`summary`、`image`、`tags`、`category`、`date`、`date_text`、`url`、`content`（後台內容的原始欄位，例如 `page.content.body`）
-- `articles`（只有 `home` 與 `news`，新的在前）：`title`、`summary`、`image`、`tags`、`category`、`date`、`date_text`、`url`
+- `page`：`title`、`description`、`path`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`、`content`（後台內容的原始欄位，例如 `page.content.body`）
+- `articles`（只有 `home` 與 `news`，最近發佈的在前）：`title`、`summary`、`image`、`tags`、`category`、`last_published`、`last_published_text`、`url`
+
+`last_published` 是**最後一次**發佈的日期（網站時區），改一個錯字再發佈也會變，所以樣板寫成「更新」，搜尋資料也不輸出
+`article:published_time`。平台提供首次發佈日期後，會另外加一個名稱（位置在 `core/pages.js` 的 `summarise()`）。
 
 ## 內容怎麼更新
 
-頁面只讀 KV 快照。每個執行個體每分鐘最多向平台確認一次；有變動才重抓那幾份，全部存好後才換索引。
-平台沒有回應、回傳錯誤或格式不對時，畫面維持上一份好的內容；KV 也是空的時候用 `setup/seed.json`。
-清單為空而回應正常，代表全部下架，網站會照做。
+頁面只讀 KV 快照。每個執行個體約每分鐘（60 到 75 秒）向平台確認一次。
+
+- 一次最多載入 8 份、約 10 萬字，抓到一份就存一份；還沒載完時 10 秒後繼續。第一次有 100 份內容時約需兩分多鐘。
+- 平台清單上沒有的，當次就下架。某一份抓不到時沿用它的舊版，其他照常更新，那一份 10 分鐘後再試。
+- 平台沒有回應、回傳錯誤或格式不對時，畫面維持上一份好的內容。清單為空而回應正常，代表全部下架，網站會照做。
+- KV 不能讀寫時改放在記憶體，直接向平台拿，次數有上限。
+- KV 是空的、平台也沒有回應時，用 `setup/seed.json`。這時不知道有哪些內容，找不到的文章回 503 而不是 404，搜尋引擎才不會把它移除。
+- 付費內容沒有版本標記，只在重新發佈後更新；它的試閱設定改了而沒有重新發佈，網站不會知道。
+- 舊版內容（`v1:doc:*`）會留在 KV，由之後的清理工作處理。
 
 ## 草稿預覽
 
 在 `/_preview` 貼上後台給的預覽碼。預覽碼放在只有伺服器讀得到的 cookie，約 10 分鐘失效；
-草稿只存在那一次請求，不寫入 KV，其他客人看不到。
+草稿只存在那一次請求，不寫入 KV，其他客人看不到。還沒發佈過的文件用**鍵**開啟（`/news/<鍵>` 或 `/<鍵>`），slug 要發佈後才有用。

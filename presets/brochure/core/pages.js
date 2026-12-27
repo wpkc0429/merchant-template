@@ -17,56 +17,98 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,149}$/;
 /** A document body of the platform (GET /site/content/{key}) that has the shape we need, else null. */
 export const validDoc = (d) => (isObject(d) && typeof d.key === 'string' && KEY.test(d.key) && typeof d.type_key === 'string' && isObject(d.content) ? d : null);
 
-/** The index entry of a document: what lists, <head> and routing need, without the body. */
-export function summarise(d, etag) {
+const slugOf = (d) => (isObject(d.seo) && SLUG.test(d.seo.slug ?? '') ? d.seo.slug : d.key);
+
+/** The index entry of a document: what lists, <head> and routing need, without the body. `version` names its body in KV. */
+export function summarise(d, version) {
   const c = d.content, seo = isObject(d.seo) ? d.seo : {};
   return {
-    key: d.key, etag, type: d.type_key, slug: SLUG.test(seo.slug ?? '') ? seo.slug : d.key,
+    key: d.key, version, type: d.type_key, slug: slugOf(d),
     title: str(d.title, 300), summary: str(c.summary, 500) || str(c.description, 500),
     image: str(c.cover_image, 2048) || str(c.hero_image, 2048) || str(c.image, 2048),
     category: str(c.category, 63), tags: (Array.isArray(c.tags) ? c.tags : []).filter((t) => typeof t === 'string').slice(0, 20),
-    date: Number.isNaN(Date.parse(d.published_at)) ? '' : d.published_at,
+    // The platform's published_at is the time of the LAST publish. A first-published date gets a field of its own here, and
+    // its own names in card() and head(), when the API has one.
+    last_published: Number.isNaN(Date.parse(d.published_at)) ? '' : d.published_at,
     seo_title: str(seo.seo_title, 150), seo_description: str(seo.seo_description, 300), seo_image: str(seo.og_image_key, 255), noindex: seo.noindex === true,
   };
 }
 
-const find = (index, type, name) => index.docs.find((d) => d.type === type && d.slug === name) ?? index.docs.find((d) => d.type === type && d.key === name);
+/** The one URL of every document ('' = it has none), as a Map from key to path. Everything else uses this answer: routes,
+    lists, canonical. `rows` are documents or list rows of the platform. The result does not depend on their order.
+    A fixed page's key keeps the fixed path. Otherwise the slug, unless it is a view's name, another document's key or
+    already used (the smaller key goes first); then the key. */
+export function assignPaths(rows) {
+  const paths = new Map();
+  for (const type of ['article', 'page']) {
+    const base = type === 'article' ? '/news/' : '/';
+    const free = (name) => type === 'article' || !VIEWS.includes(name);
+    const own = rows.filter((d) => d.type_key === type && !(type === 'page' && SECTIONS.includes(d.key))).sort((a, b) => (a.key < b.key ? -1 : 1));
+    const taken = new Set(own.map((d) => d.key));
+    for (const d of own) {
+      const slug = slugOf(d);
+      const name = slug !== d.key && free(slug) && !taken.has(slug) ? slug : d.key;
+      taken.add(name);
+      paths.set(d.key, free(name) ? base + name : '');
+    }
+  }
+  for (const d of rows) if (SECTIONS.includes(d.key) && !LISTED.includes(d.type_key)) paths.set(d.key, d.key === 'home' ? '/' : `/${d.key}`);
+  return paths;
+}
 
-/** What a path shows: { view, type?, name?, entry? }, { redirect } or null (not found). `entry` may be missing for a draft. */
+/** The index of a site: an entry for every row that `found` (a Map from key to summary) has, and in `pending` what is
+    published but not loaded yet. */
+export function buildIndex(rows, found, rest) {
+  const paths = assignPaths(rows);
+  const docs = [], pending = [];
+  for (const { key, type_key: type } of [...rows].sort((a, b) => (a.key < b.key ? -1 : 1))) {
+    const path = paths.get(key) ?? '';
+    if (found.has(key)) docs.push({ ...found.get(key), path });
+    else if (path) pending.push({ key, type, path });
+  }
+  return { ...rest, docs, pending };
+}
+
+/** What a path shows: { view, type?, name?, entry?, pending? }, { redirect } or null (no such address). With a `type` the page
+    needs a document: `entry`, or `pending` when it is published but not loaded yet, or the visitor's own draft. */
 export function route(path, index) {
   if (path !== '/' && path.endsWith('/') && safePath(path.slice(0, -1))) return { redirect: path.slice(0, -1) };
   if (!safePath(path)) return null;
+  const entry = index.docs.find((d) => d.path === path);
   const [first = '', second, ...rest] = path.slice(1).split('/');
   if (rest.length) return null;
-  if (second !== undefined) return first === 'news' && SLUG.test(second) ? { view: 'article', type: 'article', name: second, entry: find(index, 'article', second) } : null;
-  if (first === '' || (first !== 'home' && SECTIONS.includes(first))) {
-    const view = first || 'home';
-    return { view, entry: index.docs.find((d) => d.key === view && !LISTED.includes(d.type)) }; // a document with the page's own key carries its SEO and content
-  }
-  return VIEWS.includes(first) || !SLUG.test(first) ? null : { view: 'page', type: 'page', name: first, entry: find(index, 'page', first) };
+  if (second === undefined && (first === '' || (first !== 'home' && SECTIONS.includes(first)))) return { view: first || 'home', entry };
+  const [type, name] = second === undefined ? ['page', first] : ['article', second];
+  if ((second !== undefined && first !== 'news') || (type === 'page' && VIEWS.includes(name)) || !SLUG.test(name)) return null;
+  const pending = index.pending.find((d) => d.path === path);
+  if (entry || pending) return { view: type, type, name, entry, pending };
+  const byKey = [...index.docs, ...index.pending].find((d) => d.type === type && d.key === name && d.path); // its URL is its slug
+  return byKey ? { redirect: byKey.path } : { view: type, type, name };
 }
 
 let formatter;
-function dateText(iso, cfg) {
-  if (!iso) return '';
+/** The calendar day in the site's time zone: { iso: '2026-12-02', text: '2026 年 12 月 2 日' }. */
+function day(time, cfg) {
+  if (!time) return { iso: '', text: '' };
   if (formatter?.zone !== cfg.timeZone) formatter = { zone: cfg.timeZone, format: new Intl.DateTimeFormat('en-US', { timeZone: cfg.timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }) };
-  const [month, day, year] = formatter.format.format(new Date(iso)).split('/');
-  return `${year} 年 ${month} 月 ${day} 日`;
+  const [m, d, y] = formatter.format.format(new Date(time)).split('/');
+  return { iso: `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`, text: `${y} 年 ${m} 月 ${d} 日` };
 }
 
 function card(e, index, cfg) {
-  const category = e.category && find(index, 'category', e.category);
+  const named = (field) => index.docs.find((d) => d.type === 'category' && d[field] === e.category);
+  const last = day(e.last_published, cfg);
   return {
-    title: e.title, summary: e.summary, image: e.image, tags: e.tags, category: category ? category.title : e.category,
-    date: e.date.slice(0, 10), date_text: dateText(e.date, cfg), url: e.type === 'article' ? `/news/${e.slug}` : `/${e.slug}`,
+    title: e.title, summary: e.summary, image: e.image, tags: e.tags, category: ((e.category && (named('key') ?? named('slug'))) || {}).title ?? e.category,
+    last_published: last.iso, last_published_text: last.text, url: e.path,
   };
 }
 
-// Published articles, newest first. An index object is never changed, so its cards are made once.
+// Published articles, last published first. An index object is never changed, so its cards are made once.
 const cards = new WeakMap();
 function articleCards(index, cfg) {
   if (cards.get(index)?.cfg !== cfg) {
-    const list = index.docs.filter((d) => d.type === 'article').map((d) => [Date.parse(d.date || 0), d]).sort((a, b) => b[0] - a[0]);
+    const list = index.docs.filter((d) => d.type === 'article').map((d) => [Date.parse(d.last_published || 0), d]).sort((a, b) => b[0] - a[0]);
     cards.set(index, { cfg, list: list.map(([, d]) => card(d, index, cfg)) });
   }
   return cards.get(index).list;
@@ -91,7 +133,7 @@ function head({ data, entry, view, cfg, preview }) {
   const { site, page } = data;
   const name = entry?.seo_title || page.title;
   const title = view === 'home' ? name || site.name : `${name || site.name}｜${site.name}`;
-  const url = cfg.siteUrl + (entry && (view === 'article' || view === 'page') ? page.url : page.path);
+  const url = cfg.siteUrl + page.path; // route() answers a document at its one URL only
   const image = safeImage(entry?.seo_image ? `${cfg.imageOrigin}/${entry.seo_image}` : page.image || cfg.shareImage, cfg.imageOrigin);
   const meta = (key, id, v) => (v ? `<meta ${key}="${id}" content="${escapeHtml(v)}">` : '');
   const missing = view === 'not-found';
@@ -105,7 +147,6 @@ function head({ data, entry, view, cfg, preview }) {
     meta('property', 'og:title', title), meta('property', 'og:description', page.description),
     missing ? '' : meta('property', 'og:url', url), meta('property', 'og:site_name', site.name),
     meta('property', 'og:image', image && (image[0] === '/' ? cfg.siteUrl + image : image)),
-    view === 'article' ? meta('property', 'article:published_time', entry?.date) : '',
     '<link rel="stylesheet" href="/styles.css">',
     preview ? '<link rel="stylesheet" href="/_core/preview.css">' : '',
   ].filter(Boolean).join('\n');

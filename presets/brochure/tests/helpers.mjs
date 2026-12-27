@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createApp } from '../core/app.js';
@@ -33,32 +34,36 @@ export function fakeApi(docs = [], drafts = {}) {
   const api = { docs, drafts, mode: 'ok', calls: [], failDocs: false, etagPrefix: 'e' };
   let n = 0;
   const tags = new WeakMap();
-  api.etag = (d) => { if (!tags.has(d)) tags.set(d, `${api.etagPrefix}${++n}`); return tags.get(d); };
+  api.paywalled = new Set();
+  api.etag = (d) => { if (api.paywalled.has(d.key)) return ''; if (!tags.has(d)) tags.set(d, `${api.etagPrefix}${++n}`); return tags.get(d); };
   const json = (body, status = 200, headers = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
   api.fetch = async (url, init) => {
     const u = new URL(url), headers = new Headers(init.headers);
     api.calls.push({ path: u.pathname, url, headers, redirect: init.redirect });
     if (api.mode === 'down') throw new TypeError('network');
     if (api.mode === 'slow') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+    if (api.mode === '429') return json({ error: {} }, 429);
     if (api.mode === '500') return json({ error: {} }, 500);
     if (api.mode === 'html') return json('<html>login</html>');
     if (api.mode === 'empty-body') return json('');
     if (api.mode === 'shape') return json({ documents: [{ key: 'ok', type_key: 'article', etag: '"x"' }, { key: 7 }] });
     if (api.mode === 'redirect') return new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } });
+    if (headers.get('x-publishable-key') !== config.publishableKey) return json({ error: { code: 'unknown_publishable_key' } }, 404);
     const path = u.pathname.replace('/api/v1/site/content', '');
     if (path === '') {
-      const etag = `L${api.docs.map(api.etag).join('-')}`;
+      const etag = `L${createHash('sha256').update(JSON.stringify(api.docs.map((d) => [d.key, d.published_at, api.etag(d)]))).digest('hex').slice(0, 16)}`;
       if (headers.get('if-none-match') === `"${etag}"`) return new Response(null, { status: 304 });
-      return json({ schema_version: 1, documents: api.docs.map((d) => ({ key: d.key, type_key: d.type_key, title: d.title, published_at: d.published_at, etag: `"${api.etag(d)}"`, seo: d.seo })) }, 200, { etag: `"${etag}"` });
+      const quoted = (d) => (api.etag(d) ? `"${api.etag(d)}"` : ''); // '' = paywalled
+      return json({ schema_version: 1, documents: api.docs.map((d) => ({ key: d.key, type_key: d.type_key, title: d.title, published_at: d.published_at, etag: quoted(d), seo: d.seo })) }, 200, { etag: `"${etag}"` });
     }
     const [, key, preview] = path.split('/');
     if (preview) {
       if (headers.get('x-preview-token') !== TOKEN) return json({}, 401);
       return api.drafts[key] ? json({ ...api.drafts[key], status: 0, draft_rev: 1, preview: true }) : json({}, 404);
     }
-    if (api.failDocs === true || api.failDocs === key) return json({}, 500);
+    if (api.failDocs === true || [api.failDocs].flat().includes(key)) return json({}, 500);
     const d = api.docs.find((x) => x.key === key);
-    return d ? json(d, 200, { etag: `W/"${api.etag(d)}"` }) : json({}, 404);
+    return d ? json(d, 200, api.etag(d) ? { etag: `W/"${api.etag(d)}"` } : {}) : json({}, 404);
   };
   return api;
 }
@@ -82,7 +87,7 @@ export function fakeKv() {
 /** One site: app + fake API + fake KV + clock. `get()` waits for the background work too, unless told not to. */
 export function site({ docs, drafts, kv = fakeKv(), api = fakeApi(docs, drafts), seed, config: cfg = config, sources = views } = {}) {
   const s = { api, kv, time: Date.parse('2026-12-20T00:00:00Z'), logs: [] };
-  s.instance = () => { s.app = createApp({ config: cfg, views: sources, seed, fetch: api.fetch, now: () => s.time, log: (m) => s.logs.push(m) }); return s; };
+  s.instance = () => { s.app = createApp({ config: cfg, views: sources, seed, fetch: api.fetch, now: () => s.time, random: () => 0, log: (m) => s.logs.push(m) }); return s; };
   s.instance();
   s.request = async (path, init = {}, settle = true) => {
     const jobs = [];
@@ -91,6 +96,8 @@ export function site({ docs, drafts, kv = fakeKv(), api = fakeApi(docs, drafts),
     return { status: r.status, headers: r.headers, html: await r.text() };
   };
   s.later = () => { s.time += 61_000; return s; };
+  /** Runs until every document is loaded. */
+  s.fill = async () => { for (let i = 0; i < 40; i++) { await s.request('/news'); s.time += 11_000; } return s; };
   s.preview = (path, token = TOKEN) => s.request(path, { headers: { cookie: `a=1; __Host-brochure-preview=${token}` } });
   return s;
 }
