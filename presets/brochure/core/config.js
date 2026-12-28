@@ -27,6 +27,9 @@ export function readConfig(raw) {
     cfg[k] = originOf(raw[k]);
     if (!cfg[k]) throw new Error(`site.config.json: ${k} must be an origin such as https://www.example.com, without a path`);
   }
+  // The public address of the platform's pictures may have a path (a bucket behind one host). A CSP source needs the origin only.
+  cfg.imagePath = raw.imagePath ?? '';
+  if (typeof cfg.imagePath !== 'string' || cfg.imagePath.includes('..') || !/^(?:(?:\/[A-Za-z0-9._-]+)+)?$/.test(cfg.imagePath)) throw new Error('site.config.json: imagePath must be empty or a path such as /media, without a "/" at the end');
   if (!/^pk_[A-Za-z0-9_]{8,}$/.test(cfg.publishableKey)) throw new Error('site.config.json: publishableKey must look like pk_...');
   if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(cfg.lang)) throw new Error('site.config.json: lang must be a language tag');
   try { new Intl.DateTimeFormat('en', { timeZone: cfg.timeZone }); } catch { throw new Error('site.config.json: timeZone is not a known time zone'); }

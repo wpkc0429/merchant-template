@@ -4,7 +4,7 @@
 
 ## 設計工作只改設計層
 
-- 官網：`views/*.html`、`public/styles.css`、`public/assets/`。
+- 官網：`views/*.html`、`content.schema.json`、`public/styles.css`、`public/assets/`。
 - 後台：`admin/design/`。
 - 兩邊共用的 `DESIGN.md` 只能在 `design/bundle-*` 分支改，而且要和兩邊的 `:root` token 一致。
 
@@ -12,6 +12,7 @@
 
 1. 從目前的 commit 開 `design/storefront-<名稱>` 或 `design/admin-<名稱>` 分支。
 2. 樣板只能用 `{{text}}`、`{{link}}`、`{{image}}`、`{{rich}}`、`{{#each}}`、`{{#if}}`。不能放 script、style、`style=` 或 `on*=`。
+   改到有 `data-edit` 的文字時，再執行 `node scripts/content-schema.mjs --write`，讓 `content.schema.json` 的預設值跟著改。已有的 `data-edit` 名稱不要改也不要拿掉：網站擁有者在後台寫的文字靠它找到位置。
 3. 改完執行，0 才算通過：
 
    ```bash

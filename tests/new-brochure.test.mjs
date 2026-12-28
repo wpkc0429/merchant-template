@@ -50,7 +50,7 @@ test('a brochure site has nothing of a shop in front, and nothing of the templat
   assert.deepEqual(files.filter((f) => /cart|checkout|catalog|commerce/i.test(f) && !f.startsWith('admin/')), []);
   for (const f of files.filter((x) => /^(?:core|views|public|setup)\/|^site\.config\.json$|^CLAUDE\.md$/.test(x))) assert.doesNotMatch(readFileSync(path.join(d, f), 'latin1'), /cart\b|checkout/i, f);
   assert.deepEqual(files.filter((f) => /^(?:presets|tests|catalog|docs|\.claude|fonts\/tools)\/|new-merchant|sync-core|import-catalog/.test(f)), []);
-  assert.deepEqual(readdirSync(path.join(d, 'scripts')).sort(), ['check-design-md.mjs', 'check-layers.mjs', 'check-live.mjs', 'check-locked.mjs', 'check-scope.mjs', 'check-uiux.mjs', 'core.manifest.json', 'form-definitions.mjs', 'lib', 'render-headers.mjs', 'uiux.config.json']);
+  assert.deepEqual(readdirSync(path.join(d, 'scripts')).sort(), ['check-design-md.mjs', 'check-layers.mjs', 'check-live.mjs', 'check-locked.mjs', 'check-scope.mjs', 'check-uiux.mjs', 'content-schema.mjs', 'core.manifest.json', 'form-definitions.mjs', 'lib', 'render-headers.mjs', 'uiux.config.json']);
   // Line ends: the lock and the headers compare bytes, so the site needs the template's rule.
   assert.equal(read(d, '.gitattributes'), read(TPL, '.gitattributes'));
   assert.match(git(d, 'check-attr', 'eol', 'core/app.js').out, /eol: lf/);
@@ -78,11 +78,23 @@ test('bad input is refused before anything is written', () => {
   const target = path.join(tmp(), 'site');
   for (const preset of ['', 'shop', 'Brochure', '../brochure', true]) assert.throws(() => make({ preset, target }), /--preset must be brochure/, String(preset));
   assert.throws(() => make({ siteUrl: 'http://www.brochure-site.dev', target }), /https/);
+  // A platform on this machine: the core takes it too. No other http address, and never for the pictures.
+  for (const apiBase of ['http://api.brochure-site.dev', 'http://127.0.0.2:8080', 'http://localhost.evil.test', 'http://[::1]:8080', 'http://0.0.0.0:8080', 'http://192.168.1.2']) assert.throws(() => make({ apiBase, target }), /https|origin/, apiBase);
+  assert.throws(() => make({ imageOrigin: 'http://127.0.0.1:9000', target }), /https/);
   assert.throws(() => make({ target: path.join(TPL, 'x') }), /outside the template/);
   assert.equal(existsSync(target), false);
   write(target, 'keep.txt', 'mine');
   assert.throws(() => make({ target }), /not empty/);
   assert.deepEqual(readdirSync(target), ['keep.txt']);
+});
+
+test('a platform on this machine can be the API', () => {
+  for (const apiBase of ['http://127.0.0.1:8080', 'http://localhost']) {
+    const d = make({ apiBase, git: false });
+    assert.equal(JSON.parse(read(d, 'site.config.json')).apiOrigin, apiBase);
+    const r = node(['scripts/check-layers.mjs', '--check'], d);
+    assert.equal(r.status, 0, r.out);
+  }
 });
 
 test('a name with braces is refused before anything is written; the admin copy reads them as placeholders', () => {

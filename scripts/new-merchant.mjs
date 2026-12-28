@@ -104,7 +104,9 @@ export function createMerchant({ target, name, slug, apiBase, publishableKey, si
   const admin = origin(adminOrigin, '--admin-origin', true);
   const img = origin(imageOrigin, '--image-origin', true);
   for (const [u, flag] of [[api, '--api-base'], [img, '--image-origin']]) {
-    const p = u ? originProblem(u.origin) : '';
+    // The brochure core talks to a platform on this machine as well (core/config.js, originOf); the shop's CSP does not.
+    const local = preset && flag === '--api-base' && u && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(u.origin);
+    const p = u && !local ? originProblem(u.origin) : '';
     if (p) throw new Error(`${flag} ${u.origin} ${p} (it goes into the storefront Content-Security-Policy)`);
   }
   if (publishableKey !== undefined && !/^pk_[A-Za-z0-9_]{8,}$/.test(publishableKey)) throw new Error('--publishable-key must look like pk_... (letters, digits, underscore)');

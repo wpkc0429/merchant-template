@@ -76,6 +76,23 @@ test('the guard refuses', async (t) => {
   }
 });
 
+test('texts for the platform\'s form: the guard wants content.schema.json to fit, and --write brings the texts over', () => {
+  const d = copy(), run = (...a) => node(d, 'scripts/content-schema.mjs', ...a), guard = () => node(d, 'scripts/check-layers.mjs');
+  assert.match(run().out, /nothing in the views is edited/);
+  edit(d, 'views/home.html', '<p class="lede">', '<h2 data-edit="page.content.hero.title">新的標題</h2><p class="lede">');
+  assert.match(guard().out, /FAIL {2}content\.schema\.json: missing, but 1 part/);
+  const field = { type: 'string', title: '標題', maxLength: 60, default: '舊的標題' }, object = (properties) => ({ type: 'object', additionalProperties: false, properties });
+  put(d, 'content.schema.json', JSON.stringify({ format: 2, types: { home: { title: '首頁', schema: object({ hero: { title: '頁首', ...object({ title: field }) } }) } }, documents: { home: { type: 'home' } }, collections: {} }));
+  assert.equal(guard().code, 1);
+  assert.match(guard().out, /home\.hero\.title: its default is not the text in the view/);
+  assert.equal(run('--write').code, 0);
+  assert.equal(guard().code, 0, guard().out);
+  assert.match(readFileSync(path.join(d, 'content.schema.json'), 'utf8'), /"default": "新的標題"/);
+  put(d, 'setup/theme-report.json', '{"sample_content":true}');
+  assert.match(run().out, /do not register content\.schema\.json/);
+  assert.equal(run('--other').code, 2);
+});
+
 const FORM = readFileSync(new URL('fixtures/form.html', import.meta.url), 'utf8');
 const OTHERS = [['email', 'email', true], ['phone', 'phone'], ['day', 'date'], ['topic', 'select', true, ['1\u00a0到\u00a02\u00a0位', '其他']], ['times', 'multiselect', false, ['上午', '下午']], ['message', 'textarea', true]]
   .map(([key, type, required = false, options]) => ({ key, label: key, type, required, ...(options ? { options } : {}) }));

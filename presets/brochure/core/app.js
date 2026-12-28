@@ -4,7 +4,7 @@ import { readConfig } from './config.js';
 import { contactLinks } from './forms.js';
 import { securityHeaders } from './headers.js';
 import { escapeHtml } from './html.js';
-import { corePage, renderPage, route, summarise, validDoc, KEY, VIEWS } from './pages.js';
+import { corePage, renderPage, route, summarise, validDoc, GLOBAL, KEY, VIEWS } from './pages.js';
 import { createRedirects } from './redirects.js';
 import { robots, sitemap } from './seo.js';
 import { createStore } from './store.js';
@@ -28,6 +28,7 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
   const api = createApi(cfg, fetchFn);
   const store = createStore({ api, seed, now, random, log });
   const views = Object.fromEntries(VIEWS.map((v) => [v, compile(sources[v], `views/${v}.html`)]));
+  const shared = VIEWS.some((v) => views[v].edits.some((e) => e.path.startsWith(`${GLOBAL}.`)));
   const redirects = createRedirects({ api, now });
   const siteHost = new URL(cfg.siteUrl).host;
   const baseHeaders = securityHeaders(cfg);
@@ -59,6 +60,8 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     }
 
     let entry = to?.entry, content, banner = '';
+    // Only a site whose views use the shared document asks for it. Without an answer the views show their own texts.
+    const global = shared ? sharedContent(index, env, ctx, token).catch(() => null) : null;
     if (token) {
       banner = '預覽中：這一頁沒有草稿可看，或預覽已過期，顯示的是已發佈的內容';
       const key = entry?.key ?? to?.pending?.key ?? to?.name ?? to?.view;
@@ -89,8 +92,22 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
     if (!found && (moved === undefined || (moved && index.seed))) return later();
     if (found && entry && !content) content = (await store.doc(env.CONTENT, entry, ctx))?.content;
     const view = found ? to.view : 'not-found';
-    const html = renderPage({ views, view, entry: found ? entry : undefined, content, path, index, cfg, now: now(), preview: banner });
+    const common = await global;
+    if (common?.draft && banner.startsWith('預覽中：這一頁沒有')) banner = '預覽中：頁首與頁尾顯示的是草稿，這一頁的其他部分是已發佈的內容';
+    const html = renderPage({ views, view, entry: found ? entry : undefined, content, global: common?.content, path, index, cfg, now: now(), preview: banner });
     return respond(html, { status: found ? 200 : 404, preview: Boolean(token), headers: viewHeaders[view] });
+  }
+
+  /** The document that all pages share: { content, draft }, or null. A preview shows its draft, for this request only. */
+  async function sharedContent(index, env, ctx, token) {
+    if (token) {
+      const r = await api.draft(GLOBAL, token, DRAFT_TIMEOUT), doc = r.ok && validDoc(r.data);
+      if (doc && doc.key === GLOBAL && doc.type_key === GLOBAL) return { content: doc.content, draft: true };
+    }
+    const own = (d) => d.key === GLOBAL && d.type === GLOBAL;
+    const entry = index.docs.find(own), pending = index.pending.find(own);
+    const doc = entry ? await store.doc(env.CONTENT, entry, ctx) : pending && await store.lookup(pending);
+    return doc ? { content: doc.content } : null;
   }
 
   /** Where a redirect ends: the address of a page that this site has right now, else ''. So it can neither leave the site nor
