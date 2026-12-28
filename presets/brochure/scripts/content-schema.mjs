@@ -47,8 +47,11 @@ export function schemaProblems(schema, views, { fix = false } = {}) {
   const out = [], all = parts(views, out), expected = new Set();
   if (schema === null) return all.length ? [...out, `missing, but ${all.length} part(s) of the views have data-edit`] : out;
   if (schema?.format !== 2 || !isObject(schema.types)) return [...out, 'needs "format": 2 and "types"'];
-  const strings = (node, where, limit) => {
+  const strings = (node, where, limit, kind = 'text') => {
     if (node?.type !== 'string') { out.push(`${where}: must be a string`); return; }
+    const editor = node['x-editor'] ?? 'text';
+    if (kind === PICTURE ? editor !== PICTURE : !['text', 'textarea'].includes(editor)) out.push(`${where}: is ${kind === PICTURE ? 'a picture' : 'a text'} in the view, so its x-editor must be ${kind === PICTURE ? '"image"' : '"text" or "textarea"'}`);
+    for (const k of ['enum', 'const', 'pattern', 'format', 'oneOf', '$ref']) if (Object.hasOwn(node, k)) out.push(`${where}: "${k}" is not possible here: the view shows any text`);
     if (typeof node.default !== 'string') { out.push(`${where}: needs a default`); return; }
     if (limit !== undefined && (node.maxLength ?? 0) < [...limit].length) out.push(`${where}: the text in the view is longer than maxLength`);
   };
@@ -67,12 +70,11 @@ export function schemaProblems(schema, views, { fix = false } = {}) {
       const names = new Set(Object.entries(e.kinds).flatMap(([k, kind]) => (kind === PICTURE ? [k, `${k}_alt`] : [k])));
       for (const k of names) if (!own(props, k)) out.push(`${where}: an entry has no "${k}" in the file`);
       for (const k of Object.keys(props)) if (!names.has(k)) out.push(`${where}: no entry in the view has "${k}"`);
-      for (const [k, p] of Object.entries(props)) strings(p, `${where}[].${k}`, e.items.map((i) => i[k] ?? '').sort((a, b) => b.length - a.length)[0]);
+      for (const [k, p] of Object.entries(props)) strings(p, `${where}[].${k}`, own(e.kinds, k) === PICTURE ? undefined : e.items.map((i) => i[k] ?? '').sort((a, b) => b.length - a.length)[0], own(e.kinds, k));
       if ((node.maxItems ?? 0) < e.items.length) out.push(`${where}: the view has more entries than maxItems`);
       compare(node, rows(e, props), where);
     } else {
-      strings(node, where, e.kind === PICTURE ? undefined : e.text);
-      if ((node['x-editor'] === PICTURE) !== (e.kind === PICTURE)) out.push(`${where}: is ${e.kind === PICTURE ? 'a picture' : 'a text'} in the view`);
+      strings(node, where, e.kind === PICTURE ? undefined : e.text, e.kind);
       compare(node, e.kind === PICTURE ? '' : e.text, where);
       if (e.kind !== PICTURE) continue;
       const alt = own(fields, `${e.name}_alt`);
@@ -85,6 +87,8 @@ export function schemaProblems(schema, views, { fix = false } = {}) {
     for (const name of Object.keys(own(s, 'properties') ?? { '': 0 })) if (!expected.has(`${type}.${section}.${name}`)) out.push(`${type}.${section}${name && `.${name}`}: no view shows it`);
   }
   for (const type of new Set(all.map((e) => e.type))) if (own(own(schema.documents, type), 'type') !== type) out.push(`documents needs "${type}": { "type": "${type}" }`);
+  // The core asks for the document of a page by the name of the page.
+  for (const [k, d] of Object.entries(schema.documents ?? {})) if ([...SECTIONS, 'global'].some((name) => name === k || name === own(d, 'type')) && own(d, 'type') !== k) out.push(`documents.${k} must be { "type": "${k}" }: a page has the document of its own name`);
   return out;
 }
 

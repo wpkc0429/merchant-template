@@ -104,12 +104,14 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 | `data-edit="page.content.faq.title"` | 只有文字的元素（裡面可以有 `span`、`strong`、`wbr`、`br`、`a` 等） | 換掉整段文字。原本的行內標記與連結跟著消失，並加上 class `b-own` |
 | `data-edit="page.content.hero.image"` | `<img>` | 換圖片；說明文字是 `…image_alt`。換了圖片而沒有寫說明時是 `alt=""`，不會留著主題照片的說明 |
 | `data-edit-list="page.content.faq.items"` | 只裝元素的容器 | 可以增加、刪除、重排的清單。裡面每個元素是一種版型，欄位寫 `data-edit="item.title"` |
-| `data-edit-box` | 包住清單的區塊 | 清單被清空時，整個區塊不顯示 |
+| `data-edit-label="page.content.plans.head_1"` | 有 `data-label` 的表格儲存格 | 手機上顯示的欄位名稱，跟著同名的 `<th data-edit>` 改 |
+| `data-edit-box` | 包住清單的區塊 | 清單被清空時，整個區塊不顯示；清單裡沒有一筆可用時，當作沒有填，顯示原來的文字 |
 
 - 名稱固定三段：`page.content.區塊.欄位` 是這一頁的文件（鍵與類型都是 `home`、`about`、`services`、`news` 或 `contact`），`global.區塊.欄位` 是全站共用的文件（鍵與類型都是 `global`），例如頁首與頁尾。
 - 清單的每一筆先找文字相同的版型，再用同一個位置的，都用完時重複使用。沒填的欄位不顯示，不會出現主題的示範文字；表格的格子會留著，欄位才不會錯開。
 - 文字一律跳脫；圖片只收 `/assets/…` 與設定的圖片來源。`data-edit` 裡不能有插槽或區塊。守門會指出放錯的地方。
-- 不能在後台改的：選單、表單、圖示、連結的目的地，以及 `site.config.json` 的資料。
+- 不能在後台改的：選單（包括選單裡的補充資料）、表單和表單旁的試算摘要、圖示、連結的目的地，以及 `site.config.json` 的資料和它們的名稱（例如「地址」「電話」）。
+- 表格：每一欄的名稱、每一列、表格說明都可以改；**欄位的數目與順序不能改**。樣式不要用欄位名稱找儲存格（`td[data-label="…"]`），名稱可能被改掉，要用位置（`td:nth-of-type(2)`）。
 
 `content.schema.json` 是同一份清單給平台的說法，格式是平台的內容 schema（`"format": 2`）。守門會比對它和樣板：少了、多了、種類不同或預設值不同都失敗。改了樣板的文字後執行 `node scripts/content-schema.mjs --write`。
 

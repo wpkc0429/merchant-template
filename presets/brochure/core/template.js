@@ -12,6 +12,8 @@
 //   <h2 data-edit="page.content.faq.title">...    text only, or a picture: <img data-edit="..."> also takes its alt text
 //                                                  from the name with _alt behind it
 //   <ul data-edit-list="page.content.faq.items">   every element in it is a pattern for one entry; in there data-edit="item.x"
+//   <td data-edit-label="page.content.plans.head_1" data-label="...">   the column's name on a phone: follows the heading that
+//                                                  the owner has written in <th data-edit="page.content.plans.head_1">
 //   <section data-edit-box>                        goes when the owner has emptied every list in it
 //
 // The names begin with page.content (the document of the page) or global (one document for all pages).
@@ -88,7 +90,7 @@ export function compile(source, name = 'view') {
   const blocks = [];  // open {{#if}} and {{#each}}
   const open = [];    // open elements
   const frames = []; // beside `open`: what each open element is for the owner's text
-  const edits = [];
+  const edits = [], labels = [];
   let nodes = root.nodes, used = 0, bodyClass = '', bodyState = 'none', form = '', menu = false;
   const fields = new Map();
   const emit = (text) => { if (text) nodes.push(text); };
@@ -236,7 +238,7 @@ export function compile(source, name = 'view') {
     const isData = /^(?:data|aria)-[a-z][a-z0-9-]*$/.test(a.name);
     if (!ATTRS.has(a.name) && !isData) fail(`attribute ${a.name.replace(MARK, '{{...}}')} is not allowed`);
     if (a.name === 'aria-current') fail('aria-current is set by the core');
-    if (/^data-edit(?:-list|-box)?$/.test(a.name)) return; // read by enter(), never published
+    if (/^data-edit(?:-list|-box|-label)?$/.test(a.name)) return; // read by enter(), never published
     if (['class', 'id'].includes(a.name) && RESERVED.test(decodeRefs(a.value))) fail(`${a.name} "${a.value}": names that start with core- belong to the core`);
     const marks = [...a.value.matchAll(MARK)];
     if (!marks.length) {
@@ -246,6 +248,7 @@ export function compile(source, name = 'view') {
       if (mine.kind === 'img' && a.name === 'src') { nodes.push({ op: 'src', value: a.value }); return; }
       if (mine.kind === 'img' && a.name === 'alt') { nodes.push({ op: 'alt', nodes: [escapeMarkupText(a.value)] }); return; }
       const out = a.value || a.quote ? ` ${a.name}="${escapeMarkupText(a.value)}"` : ` ${a.name}`;
+      if (a.name === 'data-label' && tag.attrs.some((b) => b.name === 'data-edit-label')) { const n = { op: 'label', path: tag.attrs.find((b) => b.name === 'data-edit-label').value.split('.'), text: out, at: offset }; labels.push(n); nodes.push(n); return; }
       if (mine.kind === 'edit' && a.name === 'class') nodes.push({ op: 'class', value: escapeMarkupText(a.value) });
       else if (mine.kind === 'edit' && THEIRS.has(a.name)) nodes.push({ op: 'theirs', text: out });
       else if (inside('list') && ONE_USE.has(a.name)) nodes.push({ op: 'once', text: out });
@@ -367,6 +370,11 @@ export function compile(source, name = 'view') {
   if (open.length) fail(`<${open.at(-1)}> is not closed`);
   if (bodyState === 'open') fail('<body> is not closed');
   if (used !== slots.length) fail('a slot sits where no slot is allowed (tag, attribute name, comment, script, style or textarea)');
+  for (const l of labels) {
+    const heading = edits.find((e) => e.path === l.path.join('.') && e.kind === 'text');
+    if (!heading) fail(`data-edit-label="${l.path.join('.')}" names no heading with that data-edit`, l.at);
+    l.heading = heading.text;
+  }
   for (const f of fields.values()) if (f.type === 'multiselect' && f.options.length < 2) fail(`"${f.name}" is a single box in a <fieldset> and would be sent as a list; a yes is called consent`, f.line);
   return { bodyClass, form, fields: [...fields.values()].map(({ name: n, type, required, options }) => ({ name: n, type, required, options })), edits, menu, nodes: root.nodes };
 }
@@ -396,6 +404,7 @@ export function render(view, data, { path = '/', imageOrigin = '', form = '' } =
       switch (n.op) {
         case 'class': if (how.own || n.value !== null) out.push(` class="${[n.value, how.own && 'b-own'].filter(Boolean).join(' ')}"`); continue;
         case 'theirs': if (!how.own) out.push(n.text); continue;
+        case 'label': { const v = words(text(scope, n.path)); out.push(v && v !== n.heading ? ` data-label="${escapeHtml(v)}"` : n.text); continue; }
         case 'once': if (!how.again) out.push(n.text); continue;
         case 'edit': {
           const v = text(scope, n.path), now = words(v), given = Boolean(now) && now !== n.text;
@@ -408,7 +417,10 @@ export function render(view, data, { path = '/', imageOrigin = '', form = '' } =
           continue;
         }
         case 'img': {
-          const src = safeImage(text(scope, n.path), imageOrigin), alt = text(scope, n.altPath).trim();
+          const wanted = lookup(scope, n.path), src = safeImage(text(scope, n.path), imageOrigin);
+          // A picture that cannot be shown leaves the theme's, and what the owner wrote about theirs does not describe that one.
+          const unusable = !src && (typeof wanted === 'string' ? Boolean(wanted.trim()) : filled(wanted));
+          const alt = unusable ? '' : text(scope, n.altPath).trim();
           if (how.again && !src) continue;
           // The default alt text describes the theme's picture, so it never goes with another one.
           for (const a of n.open) {
@@ -443,10 +455,13 @@ export function render(view, data, { path = '/', imageOrigin = '', form = '' } =
     }
   };
 
-  /** The entries of the owner for a list that say something, or null when the owner has no list of their own. */
+  /** The entries of the owner for a list that say something, or null when the owner has no list of their own: also when nothing
+      in it can be used. Only a list that was emptied is one with nothing in it. */
   const given = (n, scope) => {
     const v = lookup(scope, n.path);
-    return Array.isArray(v) ? v.filter((e) => n.names.some((k) => words(text({ e }, ['e', k])))).slice(0, MAX_ENTRIES) : null;
+    if (!Array.isArray(v)) return null;
+    const says = v.filter((e) => n.names.some((k) => words(text({ e }, ['e', k])))).slice(0, MAX_ENTRIES);
+    return says.length || !v.length ? says : null;
   };
   const emptied = (n, scope) => given(n, scope)?.length === 0;
   function entries(n, scope) {

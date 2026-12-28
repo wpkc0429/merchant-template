@@ -8,7 +8,7 @@ import { doc, fakeApi, site, TOKEN, views } from './helpers.mjs';
 
 const IMAGES = 'https://images.example.com';
 const show = (html, content, global) => render(compile(html), { page: { content }, global }, { imageOrigin: IMAGES }).trim();
-const same = (html) => html.replace(/ data-edit(?:-list|-box)?(?:="[^"]*")?/g, '').trim();
+const same = (html) => html.replace(/ data-edit(?:-list|-box|-label)?(?:="[^"]*")?/g, '').trim();
 const HOSTILE = ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>', '{{text site.name}}', '</h2><h1>x', "' onclick='x", '&lt;b&gt;'];
 
 const TITLE = '<h2 class="t" aria-label="週一公休" data-edit="page.content.faq.title">週一<wbr>公休，<span class="b-nw">12&nbsp;月</span></h2>';
@@ -35,7 +35,7 @@ test('a picture: only from the platform, and the theme\'s alt text never describ
   assert.equal(img('', '另一碗'), '<img src="/assets/a.webp" alt="另一碗" width="4">');
   assert.equal(img(`${IMAGES}/x.webp`, '一碗飯'), `<img src="${IMAGES}/x.webp" alt="" width="4">`);
   assert.equal(img(`${IMAGES}/x.webp`, '"><script>'), `<img src="${IMAGES}/x.webp" alt="&quot;&gt;&lt;script&gt;" width="4">`);
-  for (const bad of ['javascript:alert(1)', 'https://evil.test/x.png', `${IMAGES}.evil.test/x`, 'data:image/svg+xml,x', ['x']]) assert.equal(img(bad, '一碗飯'), same(IMG), String(bad));
+  for (const bad of ['javascript:alert(1)', 'https://evil.test/x.png', `${IMAGES}.evil.test/x`, 'data:image/svg+xml,x', ['x'], { a: 1 }, 7]) for (const alt of ['一碗飯', '海邊的照片', '']) assert.equal(img(bad, alt), same(IMG), `${bad}: the theme's picture keeps the theme's text`);
 });
 
 const LIST = `<section data-edit-box><h2 data-edit="page.content.faq.title">問</h2><ul class="l" data-edit-list="page.content.faq.items">
@@ -66,8 +66,11 @@ test('an entry never shows a sample text where the owner wrote nothing, nor an e
   assert.match(show(cell, { plans: { items: [{ title: '丙' }] } }), /<th class="b-own"><span class="b-nw">丙<\/span><\/th><td><\/td>/, 'a cell keeps its column');
 });
 
-test('an emptied list goes with its section; entries that say nothing do not count', () => {
-  for (const list of [[], [{}], [{ title: ' ', text: '' }], [null, 'x', 3]]) assert.equal(show(LIST, { faq: { title: '標', items: list } }), '', JSON.stringify(list));
+test('an emptied list goes with its section; a list in which nothing can be used is no list of the owner', () => {
+  assert.equal(show(LIST, { faq: { title: '標', items: [] } }), '');
+  const theirs = show(LIST, { faq: { title: '標' } });
+  for (const list of [[{}], [{ title: ' ', text: '' }], [null, 'x', 3], [[]], [{ title: 7 }], [{ unknown: 'x' }]]) assert.equal(show(LIST, { faq: { title: '標', items: list } }), theirs, JSON.stringify(list));
+  assert.equal(items(null, {}, { title: '丙' }).match(/<li/g).length, 1, 'next to a good one they do not count');
   const bare = '<div><ul data-edit-list="page.content.faq.items"><li data-edit="item.text">甲</li></ul></div>';
   assert.equal(show(bare, { faq: { items: [] } }), '<div></div>');
   assert.ok(show(bare, { faq: { items: Array(500).fill({ text: 'x' }) } }).match(/<li/g).length <= 200);
@@ -80,6 +83,20 @@ test('a picture in a list: the theme\'s photo stays with its own entry only', ()
   const two = list({ title: '甲', image: '', image_alt: '甲照' }, { title: '乙', image: '', image_alt: '' });
   assert.equal(two.match(/<img/g).length, 1);
   assert.match(list({ title: '甲' }, { title: '乙', image: `${IMAGES}/b.webp`, image_alt: '乙照' }), /b\.webp" alt="乙照"/);
+});
+
+const TABLE = `<table><thead><tr><th data-edit="page.content.plans.head">方案</th><th data-edit="page.content.plans.head_1">每人價格</th></tr></thead><tbody data-edit-list="page.content.plans.items">
+<tr><th data-edit="item.title">甲</th><td data-label="每人" data-edit-label="page.content.plans.head_1" data-edit="item.col_1">1 元</td></tr><tr><th data-edit="item.title">乙</th><td data-label="每人" data-edit-label="page.content.plans.head_1"><b data-edit="item.col_1">2 元</b></td></tr></tbody></table>`;
+test('the name of a column on a phone follows the heading of the owner', () => {
+  const table = (plans) => show(TABLE, { plans }), rows = [{ title: '丙', col_1: '3 元' }, { title: '丁', col_1: '4 元' }, { title: '戊', col_1: '5 元' }];
+  for (const plans of [{}, { head_1: '' }, { head_1: '每人價格' }, { head_1: 7 }]) assert.equal(table(plans), same(TABLE));
+  for (const out of [table({ head_1: '月費' }), table({ head_1: '月費', items: rows })]) {
+    assert.match(out, /<th class="b-own"><span class="b-nw">月費<\/span><\/th>/);
+    assert.ok(!out.includes('每人') && !out.includes('data-edit'), out);
+  }
+  assert.equal(table({ head_1: '月費', items: rows }).match(/ data-label="月費"/g).length, 3);
+  for (const bad of HOSTILE) assert.ok(!/<(?!\/?(?:table|thead|tbody|tr|th|td|b|span)\b)/.test(table({ head_1: bad, items: rows }).replace(/"[^"]*"/g, '""')), bad);
+  assert.throws(() => compile(TABLE.replace('data-edit-label="page.content.plans.head_1"', 'data-edit-label="page.content.plans.head_2"')), /names no heading/);
 });
 
 test('marks in the wrong place stop the view', () => {
@@ -107,7 +124,12 @@ test('the page shows its document and the shared one, and its own texts while th
   const home = (await s.request('/')).html;
   assert.match(home, /<h2 class="b-own">我的標題<\/h2>/);
   for (const p of ['/', '/about', '/news/a', '/none']) assert.match((await s.request(p)).html, /<p class="b-own">我的頁尾<\/p>/, p);
-  assert.ok(!home.includes('data-edit') && !home.includes('首頁｜'), 'the name in the list of the platform is not the title of the page');
+  const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
+  const without = site({ docs: [] });
+  await without.fill();
+  assert.ok(!home.includes('data-edit'));
+  assert.equal(titleOf(home), titleOf((await without.request('/')).html), 'the name in the list of the platform is not the title of the page');
+  assert.equal(titleOf(home), '範例公司');
   s.api.mode = 'down';
   s.time += 3_600_000;
   assert.match((await s.instance().request('/')).html, /我的標題[^]*我的頁尾/, 'the snapshot is kept');
@@ -163,9 +185,24 @@ test('the file and the views have to say the same', () => {
     [(s) => { faq(s).title.default = '舊'; }, /home\.faq\.title: its default is not the text in the view/], [(s) => { delete faq(s).title; }, /is in views\/home\.html but not in the file/],
     [(s) => { faq(s).old = text('x'); }, /home\.faq\.old: no view shows it/], [(s) => { faq(s).items.default.pop(); }, /home\.faq\.items: its default/],
     [(s) => { delete faq(s).items.items.properties.note; }, /an entry has no "note"/], [(s) => { faq(s).items.items.properties.x = text(''); }, /no entry in the view has "x"/],
-    [(s) => { faq(s).items.maxItems = 1; }, /more entries than maxItems/], [(s) => { faq(s).title['x-editor'] = 'image'; }, /is a text in the view/],
+    [(s) => { faq(s).items.maxItems = 1; }, /more entries than maxItems/], [(s) => { faq(s).title['x-editor'] = 'image'; }, /is a text in the view, so its x-editor/], [(s) => { faq(s).title['x-editor'] = 'richtext'; }, /title: is a text in the view/], [(s) => { faq(s).title['x-editor'] = 'link'; }, /title: is a text/],
+    [(s) => { faq(s).items.items.properties.text['x-editor'] = 'image'; }, /items\[\]\.text: is a text in the view/], [(s) => { faq(s).title.enum = ['問']; }, /title: "enum" is not possible/], [(s) => { faq(s).title.const = '問'; }, /"const"/],
+    [(s) => { faq(s).items.items.properties.note.pattern = 'x'; }, /items\[\]\.note: "pattern"/], [(s) => { s.documents.about = { type: 'home' }; }, /documents\.about must be/], [(s) => { s.documents.start = { type: 'home' }; }, /documents\.start must be/],
     [(s) => { faq(s).title.maxLength = 0; }, /longer than maxLength/], [(s) => { s.documents = {}; }, /documents needs "home"/], [(s) => { s.format = 1; }, /"format": 2/],
   ]) { const s = schema(); change(s); assert.match(schemaProblems(s, V).join('\n'), why); }
+  // A picture of a list, and one by itself.
+  const P = compiledViews('<div><img src="/assets/a.webp" alt="照" data-edit="page.content.faq.image"><ul data-edit-list="page.content.faq.items"><li><img src="/assets/a.webp" alt="照" data-edit="item.image"><p data-edit="item.text">字</p></li></ul></div>');
+  const image = { type: 'string', title: 'x', maxLength: 2048, default: '', 'x-editor': 'image' }, pictures = () => {
+    const s = schema(), alt = text('照', { 'x-editor': 'textarea' });
+    s.types.home.schema.properties.faq.properties = { image: { ...image }, image_alt: { ...alt }, items: { type: 'array', maxItems: 5, items: { type: 'object', additionalProperties: false, properties: { image: { ...image }, image_alt: text(''), text: text('') } }, default: [{ image: '', image_alt: '照', text: '字' }] } };
+    s.documents.article_x = { type: 'article' };
+    return s;
+  };
+  assert.deepEqual(schemaProblems(pictures(), P), []);
+  for (const [change, why] of [
+    [(s) => { faq(s).image['x-editor'] = 'text'; }, /faq\.image: is a picture in the view/], [(s) => { delete faq(s).image['x-editor']; }, /faq\.image: is a picture/], [(s) => { faq(s).image_alt['x-editor'] = 'image'; }, /image_alt: is a text/],
+    [(s) => { faq(s).items.items.properties.image['x-editor'] = 'text'; }, /items\[\]\.image: is a picture/], [(s) => { faq(s).items.items.properties.image_alt['x-editor'] = 'richtext'; }, /items\[\]\.image_alt: is a text/],
+  ]) { const s = pictures(); change(s); assert.match(schemaProblems(s, P).join('\n'), why); }
   const s = schema();
   faq(s).title.default = '舊'; faq(s).items.default = [];
   assert.deepEqual(schemaProblems(s, V, { fix: true }), []);
@@ -196,4 +233,8 @@ test('nothing wider than a narrow column is held together, and a long row of dig
   const at = performance.now();
   for (const s of ['1'.repeat(50_000), '1 '.repeat(25_000), '約'.repeat(50_000), '1,'.repeat(25_000), ' '.repeat(50_000)]) assert.equal(tied(s, true).replace(/<\/?span[^>]*>/g, ''), s);
   assert.ok(performance.now() - at < 2_000);
+  const blanks = performance.now();
+  for (const s of [`甲${' '.repeat(50_000)}乙`, `甲${' \n'.repeat(25_000)}乙`, `甲${'\t'.repeat(50_000)}\n乙`]) assert.match(ownText(s, 'p').replace(/<[^>]*>/g, ''), /^甲[^]*乙$/);
+  assert.ok(performance.now() - blanks < 300, `${performance.now() - blanks} ms`);
+  assert.equal(ownText(' 甲 \r\n \n\t乙 ', 'p'), '<span>甲<br>乙</span>');
 });

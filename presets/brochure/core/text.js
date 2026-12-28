@@ -69,7 +69,8 @@ export function tiedRich(html) {
     span around it, or a flex container would take every part as a column of its own. */
 export function ownText(v, tag = 'span') {
   const prose = tag === 'p' || tag === 'li', heading = /^h\d$/.test(tag);
-  const out = v.trim().split(/\s*\n\s*/).map((line) => {
+  // Not one pattern for the break and the blanks around it: that takes the square of the time on a long row of blanks.
+  const out = v.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
     const safe = escapeHtml(line);
     // A price, a time or the words on a button: never broken, however little room the column leaves it.
     if (!prose && !heading && wide(line) <= LONGEST_OWN) return `<span class="b-nw">${safe}</span>`;
