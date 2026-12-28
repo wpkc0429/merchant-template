@@ -27,6 +27,12 @@ Design-layer action: none
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
 
+Publishing after a new content schema (folded into this unreleased section; human-reviewed core change; no version bump, tag or release by this entry): a document that was published before the schema changed could never be published again. `needsAttention` stays true until the corrected draft is published, and the admin refused to publish because of it. The platform decides now, and its refusal is said at the fields.
+
+* `ctx.actions.publishContentDocument` no longer throws `reason: "needsAttention"`. A draft that does not fit is `kind: "invalid"` with `fields`; a refusal without a field is `reason: "refused"`.
+
+Design-layer action: in `admin/design/views/content-document.js` remove `disabled: doc.needsAttention` from the publish button and show the message of a refused publish (see `publish()` in `admin/design-defaults/views/content-document.js`); copy the texts `content.banner.attention`, `cf.err.needsAttention` and `cf.report.needsAttention` from `admin/design-defaults/copy.js`.
+
 Brochure sites: release, rollback and core update (folded into this unreleased section; no version bump, tag or release by this entry). Shops get one change: `sync-core.mjs` knows `--site`, which only works in the template checkout; everything else about it is as before.
 
 * `scripts/release.mjs` (`npm run deploy`, `npm run rollback`) with `releases.json`; `sync-core.mjs --site` updates an existing brochure site.

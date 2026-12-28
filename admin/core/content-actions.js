@@ -119,7 +119,7 @@ function createContentActions({ ask }) {
     return { ok: true, doc: { ...doc, schemaNode: doc.schemaNode || node, draft: hydrate(doc.schemaNode || node, doc.draft) } };
   }
 
-  /** opts.rev = the draft_rev the person reviewed (If-Match). A document that needs attention cannot be published. */
+  /** opts.rev = the draft_rev the person reviewed (If-Match). Whether the draft fits the structure is for the platform to say (422): `needsAttention` is also true while only the PUBLISHED copy is out of date, and publishing is what ends that. */
   async function publishContentDocument(key, opts = {}) {
     need("content.publish");
     requireKey(key);
@@ -127,10 +127,14 @@ function createContentActions({ ask }) {
     const rev = Number(opts.rev);
     if (!(Number.isInteger(rev) && rev > 0)) throw new ActionError("internal", t("cf.err.internal"), { reason: "no_rev" });
     const cur = await guarded(() => content.getDocument(S(), key));
-    if (cur.needsAttention) throw blocked("needsAttention", t("cf.err.needsAttention"));
     if (!(await ask("confirm.publishContent", { key, title: cur.title || key }, { danger: false }))) return CANCELLED;
-    const doc = await guarded(() => content.publishDocument(S(), key, rev), cur.schemaNode);
-    return { ok: true, doc: doc };
+    let doc;
+    try { doc = await content.publishDocument(S(), key, rev); } catch (e) {
+      if (!(e instanceof content.ContentError) || e.kind !== "invalid") throw toActionError(e);
+      if (!(e.details || []).length) throw blocked("refused", cur.schemaNode ? t("cf.err.server", { message: e.message }) : t("cf.err.noType")); // not about a field: the type is gone, or the site has too much published
+      throw invalid(toActionError(e, cur.schemaNode).fields, t("cf.err.needsAttention"));
+    }
+    return { ok: true, doc };
   }
 
   async function unpublishContentDocument(key) {

@@ -201,9 +201,24 @@ ok("routes: view for list/document/revisions, manage for the schema screen; /con
 // ── 6. publish / unpublish / delete / restore ──
 as("owner");
 reset();
-on("GET", "/content/documents/home", { body: docBody({ needs_attention: true }) });
-e = await rejects(() => actions.publishContentDocument("home", { rev: 4 }));
-ok("a document that needs attention cannot be published (no dialog, no request but the read)", e && e.kind === "state" && calls.every((c) => c.method === "GET"));
+// needs_attention, as the platform has it: true while the draft OR the published copy does not fit the active schema. A good draft over an old published copy keeps it until it is published.
+for (const key of ["home", "global"]) {
+  let flag = true;
+  reset(); asked.length = 0;
+  on("GET", `/content/documents/${key}`, () => ({ body: docBody({ key, type_key: key, status: 1, needs_attention: flag, published: { heading: "old" } }) }));
+  on("POST", `/content/documents/${key}/publish`, () => { flag = false; return { body: docBody({ key, type_key: key, status: 1, needs_attention: flag, published: goodContent }) }; });
+  e = await rejects(async () => { res = await actions.publishContentDocument(key, { rev: 4 }); });
+  ok(`${key}: a good draft over a published copy of an older schema is published, and that ends "needs attention"`, !e && res.ok && res.doc.needsAttention === false && asked.length === 1 && calls.filter((c) => c.method === "POST").length === 1, e && e.message);
+}
+{
+  const refuse = async (message, details, doc = {}) => { reset(); asked.length = 0; on("GET", "/content/documents/home", { body: docBody({ needs_attention: true, draft: { ...goodContent, title: "" }, ...doc }) }); on("POST", "/content/documents/home/publish", { status: 422, body: { error: { code: "validation_failed", message, details } } }); return rejects(() => actions.publishContentDocument("home", { rev: 4 })); };
+  e = await refuse("payload does not conform to the schema", [{ pointer: "/title", message: "minLength: got 0, want 1" }]);
+  ok("a draft that does not fit: the platform refuses it, and the field says why", e && e.kind === "invalid" && e.message === defaults["cf.err.needsAttention"] && Object.keys(e.fields).join() === "/title" && e.fields["/title"].includes("minLength"), e && JSON.stringify(e.fields));
+  e = await refuse("the site's published content would exceed 2 MiB", null);
+  ok("a refusal that is not about a field does not send the person to marked fields", e && e.reason === "refused" && e.message.includes("2 MiB") && !e.fields, e && e.message);
+  e = await refuse("the document's type is not in the site's content schema", null, { schema_node: null });
+  ok("a type that is gone is said", e && e.reason === "refused" && e.message === defaults["cf.err.noType"], e && e.message);
+}
 reset(); asked.length = 0;
 on("GET", "/content/documents/home", { body: docBody() });
 on("POST", "/content/documents/home/publish", (r) => ({ body: docBody({ status: 1 }) }));
