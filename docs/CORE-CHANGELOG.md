@@ -32,6 +32,7 @@ Brochure sites: release, rollback and core update (folded into this unreleased s
 * `scripts/release.mjs` (`npm run deploy`, `npm run rollback`) with `releases.json`; `sync-core.mjs --site` updates an existing brochure site.
 * A site whose views still have the mark of a theme or of the preset shows no page to requests that came through Cloudflare. Static files are `noindex` on every host but the site's own.
 * `/_preview` takes a link of the admin (`#token=...&path=...`). Forms send an `Idempotency-Key` and read the platform's field codes; paywalled documents use `version_tag`. All of it works with an older platform.
+* The form no longer refuses what the platform takes: phone numbers with an extension (`#12`, `ext 12`, 分機 12, 轉 12), dots or `(+886)`, mail addresses without a dot after the @, and options are sent to the letter. `tests/fixtures/phone-numbers.json` holds the platform's own examples.
 
 Brochure design-layer action: none
 

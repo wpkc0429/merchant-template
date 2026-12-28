@@ -1,4 +1,6 @@
 // The contact form and the page views: what the pages hold, and public/_core/*.js run on pages this site rendered.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readConfig } from '../core/config.js';
@@ -135,7 +137,7 @@ test('everything that is wrong is said at once, next to its field, before anythi
   await p.submit();
   assert.equal(p.sent.length, 0);
   assert.deepEqual(p.errors(), {
-    name: '這一欄要填', email: '信箱格式不對，例如 name@example.com', phone: '電話格式不對，只能有數字、空格、括號和 -，例如 0912-345-678', topic: '請選擇一項', message: '最多 5000 個字，現在有 5001 個字', consent: '要勾選這一項才能送出',
+    name: '這一欄要填', email: '信箱格式不對，例如 name@example.com', phone: '電話格式不對，例如 0912-345-678，有分機就寫 02-1234-5678 #12', topic: '請選擇一項', message: '最多 5000 個字，現在有 5001 個字', consent: '要勾選這一項才能送出',
   });
   assert.match(p.status(), /有 6 個欄位要修改/);
   assert.equal(p.document.activeElement.name, 'name');
@@ -151,14 +153,36 @@ test('everything that is wrong is said at once, next to its field, before anythi
   assert.deepEqual([p.errors(), p.sent.length], [{}, 1]);
 });
 
+/** What the platform gets for one value of one field; null when the page does not send it. */
+async function sends(p, name, typed) {
+  p.sent.length = 0; p.form.hidden = false;
+  p.fill({ ...GOOD, [name]: typed });
+  await p.submit();
+  return p.sent[0]?.body.fields[name] ?? null;
+}
+// One table for both sides: the examples of the platform's own test, api/internal/phonenum/phonenum_test.go. What it accepts is the value it stores.
+const PHONES = JSON.parse(read('tests/fixtures/phone-numbers.json'));
 test('the checks agree with the platform on phone numbers', async () => {
   const p = await page();
-  for (const [typed, want] of [['0912345678', '0912345678'], ['+886 2 1234 5678', '+886 2 1234 5678'], ['(02) 1234-5678', '02-1234-5678'], ['０９１２－３４５－６７８', '0912-345-678'], ['', ''], ['02-1234-5678 分機 9', null], ['+', null], ['12345', null], ['1'.repeat(31), null]]) {
-    p.sent.length = 0; p.form.hidden = false;
-    p.fill({ ...GOOD, phone: typed });
-    await p.submit();
-    assert.equal(p.sent[0]?.body.fields.phone ?? null, want, typed);
+  for (const [typed, stored] of Object.entries(PHONES.accepted)) assert.equal(await sends(p, 'phone', typed), stored.replace(/^\((\d+)\) */, '$1-'), typed);
+  for (const typed of PHONES.refused.filter(Boolean)) {
+    assert.equal(await sends(p, 'phone', typed), null, typed);
+    assert.match(p.errors().phone, [...typed].length > 30 ? /^最多 30 個字/ : /^電話格式不對/, typed);
   }
+  assert.equal(await sends(p, 'phone', ''), ''); // the field may stay empty
+});
+test('the table of phone numbers is the one of the platform', { skip: !process.env.PLATFORM_DIR && 'set PLATFORM_DIR to a checkout of the platform' }, () => {
+  const go = readFileSync(path.join(process.env.PLATFORM_DIR, 'api/internal/phonenum/phonenum_test.go'), 'utf8'), [yes, no] = go.split('func TestCleanRefuses');
+  const STRING = '"(?:[^"\\\\]|\\\\.)*"', of = (s) => JSON.parse(s);
+  assert.deepEqual(Object.fromEntries([...yes.matchAll(new RegExp(`(${STRING}): (${STRING})`, 'g'))].map((m) => [of(m[1]), of(m[2])])), PHONES.accepted);
+  assert.deepEqual([...[...no.split('} {')[0].matchAll(new RegExp(STRING, 'g'))].map((m) => of(m[0])).filter((s) => s !== '1'), '1'.repeat(31)], PHONES.refused);
+});
+
+test('no other field is stricter than the platform either', async () => {
+  const p = await page();
+  for (const [name, typed, want = typed] of [['email', 'name@localhost'], ['email', '王小明@例子.tw'], ['email', `${'a'.repeat(242)}@example.com`], ['name', '𠮷'.repeat(200)], ['message', '😀'.repeat(5000)], ['name', ' 王 小明 ', '王 小明'], ['day', '2028-02-29']]) assert.equal(await sends(p, name, typed), want, `${name} ${typed.slice(0, 20)}`);
+  for (const [name, typed, says] of [['email', `${'a'.repeat(243)}@example.com`, /^最多 254 個字/], ['email', 'a@b@c.tw', /^信箱/], ['email', 'a b@c.tw', /^信箱/], ['name', '𠮷'.repeat(201), /^最多 200 個字，現在有 201 個字/]]) { assert.equal(await sends(p, name, typed), null); assert.match(p.errors()[name], says); }
+  assert.equal(await sends(p, 'topic', ' 1 到 2 位'), ' 1 到 2 位', 'an option is sent to the letter');
 });
 
 test('what the platform refuses is said next to the field, in the visitor\'s language', async () => {
