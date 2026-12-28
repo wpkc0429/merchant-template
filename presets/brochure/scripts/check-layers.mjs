@@ -122,7 +122,7 @@ if (Object.keys(pkg.devDependencies ?? {}).join() !== 'wrangler' || !/^\d+\.\d+\
 
 /* ---- the locked core ---- */
 if (args[0]) {
-  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/content-schema.mjs', 'scripts/form-definitions.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
+  const files = [...walk('core'), ...walk('public/_core'), 'scripts/check-layers.mjs', 'scripts/check-live.mjs', 'scripts/content-schema.mjs', 'scripts/form-definitions.mjs', 'scripts/release.mjs', 'scripts/render-headers.mjs', 'scripts/uiux.config.json',
     'package.json', 'package-lock.json', '.npmrc'].filter((f) => existsSync(path.join(ROOT, f)));
   const now = Object.fromEntries(files.map((f) => [f, createHash('sha256').update(read(f)).digest('hex')]));
   if (args[0] === '--update') writeFileSync(path.join(ROOT, MANIFEST), `${JSON.stringify(now, null, 2)}\n`);

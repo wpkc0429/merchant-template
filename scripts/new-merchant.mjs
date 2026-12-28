@@ -231,12 +231,17 @@ function createBrochure({ dest, tpl, name, slug, api, site, admin, img, publisha
   }
 }
 
-function fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }) {
-  const all = listFiles(templateRoot), at = 'presets/brochure/';
-  const files = [
+/** What a brochure site is made of: [path in the template, path in the site]. Also for scripts/sync-brochure.mjs. */
+export function brochureFiles(all, tpl, own) {
+  const at = 'presets/brochure/';
+  return [
     ...all.filter((f) => inPaths(f, SHARED) && !inPaths(f, tpl.templateOnlyPaths || [])).map((f) => [f, f]),
     ...all.filter((f) => f.startsWith(at) && !inPaths(f.slice(at.length), own.templateOnlyPaths || [])).map((f) => [f, f.slice(at.length)]),
   ].filter(([f]) => !/(^|\/)config\.local\.js$/.test(f));
+}
+
+function fillBrochure({ dest, tpl, own, name, slug, api, site, admin, img, publishableKey, git, templateRoot }) {
+  const files = brochureFiles(listFiles(templateRoot), tpl, own);
   for (const [from, to] of files) {
     if (existsSync(path.join(dest, to))) throw new Error(`${to} is in the template root and in presets/brochure`);
     mkdirSync(path.dirname(path.join(dest, to)), { recursive: true });
@@ -281,6 +286,7 @@ function brochureReadme({ name, version, admin }) {
 |---|---|
 | \`views/\`、\`public/styles.css\`、\`public/assets/\`、\`DESIGN.md\` | 設計層（可交給 AI） |
 | \`site.config.json\`、\`wrangler.jsonc\`、\`setup/\`、\`site.theme.json\` | 網站擁有者 |
+| \`releases.json\` | \`scripts/release.mjs\` 自己寫，不要手改 |
 | \`core/\`、\`public/_core/\`、\`scripts/\`、\`admin/\`（\`admin/design/\` 除外） | 鎖定核心，由範本更新 |
 
 \`\`\`bash
@@ -289,6 +295,7 @@ node scripts/render-headers.mjs         # 改了 site.config.json 的來源後�
 npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要
 npm run dev                             # 本機預覽，示範內容可以用
 npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
+npm run rollback                        # 退回上一個版本（7 天內，正式環境動作，由人執行）
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
 \`\`\`
 

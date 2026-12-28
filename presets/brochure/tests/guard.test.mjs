@@ -79,6 +79,8 @@ test('the guard refuses', async (t) => {
 test('texts for the platform\'s form: the guard wants content.schema.json to fit, and --write brings the texts over', () => {
   const d = copy(), run = (...a) => node(d, 'scripts/content-schema.mjs', ...a), guard = () => node(d, 'scripts/check-layers.mjs');
   assert.match(run().out, /nothing in the views is edited/);
+  rmSync(path.join(d, 'content.schema.json')); // as in a site made before the preset had one
+  assert.match(run().out, /nothing in the views is edited/);
   edit(d, 'views/home.html', '<p class="lede">', '<h2 data-edit="page.content.hero.title">新的標題</h2><p class="lede">');
   assert.match(guard().out, /FAIL {2}content\.schema\.json: missing, but 1 part/);
   const field = { type: 'string', title: '標題', maxLength: 60, default: '舊的標題' }, object = (properties) => ({ type: 'object', additionalProperties: false, properties });

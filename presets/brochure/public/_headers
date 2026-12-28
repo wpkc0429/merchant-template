@@ -7,3 +7,7 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
+  X-Robots-Tag: noindex
+
+https://www.example.com/*
+  ! X-Robots-Tag

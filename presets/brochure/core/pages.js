@@ -12,6 +12,8 @@ export const VIEWS = [...SECTIONS, 'article', 'page', 'not-found'];
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** What a view says as long as it holds sample texts: the footer line of a theme, and the text of the preset itself. */
+export const SAMPLE_MARK = '本頁為設計示意', PRESET_MARK = '套用主題後，這裡會換成主題的內容';
 /** The document with what every page shows, such as the button in the header. Its key and its type are the platform's. */
 export const GLOBAL = 'global';
 export const KEY = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -205,4 +207,4 @@ export function renderPage({ views, view, entry, content, global, path, index, c
 }
 
 /** A page of the core itself (preview entry, last-resort error). `body` is trusted core markup. */
-export const corePage = (cfg, title, body) => htmlDocument(cfg.lang, `<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n<title>${escapeHtml(title)}</title>\n<link rel="stylesheet" href="/_core/preview.css">`, 'core-page', body);
+export const corePage = (cfg, title, body, head = '') => htmlDocument(cfg.lang, `<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n<title>${escapeHtml(title)}</title>\n<link rel="stylesheet" href="/_core/preview.css">${head}`, 'core-page', body);

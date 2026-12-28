@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --show-interactive-dev-session=false",
-    "deploy": "node scripts/check-live.mjs && wrangler deploy --config wrangler.jsonc",
+    "deploy": "node scripts/release.mjs deploy",
+    "rollback": "node scripts/release.mjs rollback",
     "check": "node scripts/check-layers.mjs --check"
   },
   "devDependencies": {

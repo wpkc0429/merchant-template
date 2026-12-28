@@ -28,8 +28,10 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 const validIndex = (x) => (x?.v === 1 && Number.isFinite(x.at) && Array.isArray(x.docs) && x.docs.every((d) => KEY.test(d?.key) && typeof d.path === 'string') && Array.isArray(x.pending) ? x : null);
 const sameContent = (a, b) => a && b && a.list_etag === b.list_etag && JSON.stringify([a.docs, a.pending]) === JSON.stringify([b.docs, b.pending]);
 
-// The ETag of a document's own response. A paywalled document has none; the time of its last publish has to do.
-const versionOf = (d) => (d.etag ?? '').replaceAll('"', '') || `~${Date.parse(d.published_at) || 0}`;
+const TAG = /^"?([A-Za-z0-9_-]{1,64})"?$/;
+// The ETag of a document's own response. A paywalled document has none: the list has a version_tag for it, which also changes with its
+// noindex. A platform without that field: the time of the last publish has to do.
+const versionOf = (d) => (d.etag ?? '').replaceAll('"', '') || `~${TAG.exec(d.version_tag ?? '')?.[1] ?? (Date.parse(d.published_at) || 0)}`;
 const isPaywalled = (version) => version[0] === '~';
 
 /** The rows of GET /site/content, or null when any part has the wrong shape: a damaged list must not unpublish a page. */

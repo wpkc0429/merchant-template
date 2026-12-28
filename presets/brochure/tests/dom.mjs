@@ -38,14 +38,14 @@ Object.assign(El.prototype, {
 });
 
 /** Opens a rendered page and runs its scripts. `platform(url, init)` answers every request; `turnstile` is a fake of its API. */
-export async function open(html, { url = 'https://www.example.com/contact', referrer = '', platform = async () => new Response(null, { status: 204 }), navigator = {}, session = new Map(), turnstile, prerendering = false, timer = setTimeout } = {}) {
+export async function open(html, { url = 'https://www.example.com/contact', referrer = '', platform = async () => new Response(null, { status: 204 }), navigator = {}, crypto = {}, session = new Map(), turnstile, prerendering = false, timer = setTimeout } = {}) {
   const document = new MiniDocument(), sent = [], events = {};
   document.body = parseHtml(document, html.slice(html.indexOf('<body')).replace(/^<body[^>]*>/, '').replace(/<\/body>[\s\S]*/, '')).body;
   document.head = new El(document, 'head');
   Object.assign(document, { referrer, prerendering, querySelector: (s) => document.body.querySelector(s), querySelectorAll: (s) => document.body.querySelectorAll(s) });
   const listen = (t, fn) => { (events[t] ??= []).push(fn); };
   document.addEventListener = listen;
-  const window = { document, navigator, URL, URLSearchParams, AbortController, setTimeout: timer, clearTimeout, location: new URL(url), addEventListener: listen,
+  const window = { document, navigator, crypto, URL, URLSearchParams, AbortController, setTimeout: timer, clearTimeout, location: new URL(url), addEventListener: listen,
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) },
     fetch: async (u, init) => { sent.push({ url: u, headers: init.headers, init, body: JSON.parse(init.body) }); return platform(u, init, window); } };
   window.window = window;

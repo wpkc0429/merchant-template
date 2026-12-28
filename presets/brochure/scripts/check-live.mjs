@@ -2,15 +2,18 @@
 /* May this site go online? No dependencies. Writes nothing.
 
      node scripts/check-live.mjs           every reason why not
+     node scripts/check-live.mjs --api     the same, and asks the platform whether it takes the forms of this site (scripts/release.mjs does)
      node scripts/check-live.mjs --build   the same, as the build step of wrangler (wrangler.jsonc, "build")
 
    Sample content of a theme is for a preview on this machine only. What may run is decided by what wrangler itself says it is
    doing: it runs the build step with WRANGLER_COMMAND set, over any value from outside. Only "dev" (the local
    preview) and "types" (writes a type file) may go on with sample content. A deploy, an upload of a version, a command that
    is not known here and a missing name all need the full check. No setting, argument or host name turns it off.
-   NOT stopped here: "wrangler dev --tunnel" (or the key t in its terminal session), which opens a public address, and
-   "wrangler dev --remote", which runs on Cloudflare. wrangler calls all of them "dev" and does not tell the build step more, and
-   the key comes after it. Never use them with sample content; "npm run dev" starts without the keys.
+   NOT stopped here: "wrangler dev --tunnel" (or the key t in its terminal session), which opens a public address,
+   "wrangler dev --remote", which runs on Cloudflare, and a deploy with settings from another folder. wrangler calls the first two "dev" and
+   does not tell the build step more, the key comes after it, and other settings have no build step. The Worker itself (core/app.js) then
+   shows no page while a view still has the mark of a theme or of the preset. Pictures and styles are open all the same, and so is a
+   site whose marks are gone but not its sample texts. Never use them with sample content; "npm run dev" starts without the keys.
 
    Refused: the template itself; a site that fails its layer guard (that includes a wrangler.jsonc without exactly
    this build step, or other settings that wrangler would read instead); placeholders, example origins and Turnstile test
@@ -29,11 +32,15 @@ import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createApi } from '../core/api.js';
+import { readConfig } from '../core/config.js';
 import { decodeRefs, tokenize } from '../core/html.js';
-import { VIEWS } from '../core/pages.js';
+import { PRESET_MARK, SAMPLE_MARK, VIEWS } from '../core/pages.js';
+import { compile } from '../core/template.js';
+import { formProblems } from './form-definitions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const RECORD = 'site.theme.json', REPORT = 'setup/theme-report.json', MARKER = '本頁為設計示意', PRESET_TEXT = '套用主題後，這裡會換成主題的內容';
+const RECORD = 'site.theme.json', REPORT = 'setup/theme-report.json';
 // What a theme leaves in setup/ besides the report. setup/forms.json is not listed: a site without a theme may have its own.
 const TRACES = ['setup/theme-sample.json', 'setup/theme-licenses.json', 'setup/licenses'];
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -94,7 +101,7 @@ function isWhole(report, record) {
     `views` is { name: html }, `traces` the names of TRACES that exist. */
 export function sampleProblems({ record, report, views, traces = [] }) {
   const out = [];
-  for (const [v, html] of Object.entries(views)) if (html.includes(MARKER)) out.push(`views/${v}.html still says ${MARKER}`);
+  for (const [v, html] of Object.entries(views)) if (html.includes(SAMPLE_MARK)) out.push(`views/${v}.html still says ${SAMPLE_MARK}`);
   if (record === null && report === null) {
     const made = Object.keys(views).filter((v) => /\sdata-block\s*=/i.test(views[v]));
     if (made.length) out.push(`${made.map((v) => `views/${v}.html`).join(', ')}: made by a theme (data-block), but ${RECORD} and ${REPORT} are gone: restore them from git`);
@@ -149,16 +156,33 @@ export function liveProblems(root, warn = () => {}) {
   // Cloudflare's public test keys let every bot through (or no one), and the platform's real secret refuses their tokens.
   if (/^[123]x0+/.test(config.turnstileSiteKey ?? '')) out.push('site.config.json: turnstileSiteKey is a public test key');
   const views = Object.fromEntries(VIEWS.map((v) => [v, read(`views/${v}.html`) ?? '']));
-  for (const v of VIEWS) if (views[v].includes(PRESET_TEXT)) out.push(`views/${v}.html still holds the text of the preset (${PRESET_TEXT})`);
+  for (const v of VIEWS) if (views[v].includes(PRESET_MARK)) out.push(`views/${v}.html still holds the text of the preset (${PRESET_MARK})`);
   out.push(...sampleProblems({ record: read(RECORD), report: read(REPORT), views, traces: TRACES.filter((f) => read(f) !== null) }));
+  return out;
+}
+
+/** Where the forms of the views differ from what the platform has stored for them. An older platform has no such address, and one that is
+    off or out of reach does not answer: `warn` gets that, it is no reason to stay offline. */
+export async function platformFormProblems(root, warn, fetchFn = fetch) {
+  const read = (f) => readFileSync(path.join(root, f), 'utf8'), out = [];
+  const cfg = readConfig(JSON.parse(read('site.config.json'))), api = createApi(cfg, fetchFn);
+  for (const v of VIEWS) {
+    const view = compile(read(`views/${v}.html`), `views/${v}.html`), name = `views/${v}.html`;
+    if (!view.form) continue;
+    const r = await api.form(view.form, 5_000);
+    if (!r.ok || !Array.isArray(r.data?.fields)) { warn(`WARN  the platform did not say what the form "${view.form}" needs (${r.reason ?? r.status}): see in its admin that the form is there and switched on`); continue; }
+    out.push(...formProblems({ forms: [{ ...r.data, key: view.form }] }, { [name]: view }).map((p) => `on the platform: ${p}`));
+    if (r.data.turnstile_required && !cfg.turnstileSiteKey) out.push(`on the platform: the form "${view.form}" asks for the check against bots, but turnstileSiteKey in site.config.json is empty: it would refuse everything that visitors send`);
+  }
   return out;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args[0] && args[0] !== '--build')) { console.error('usage: node scripts/check-live.mjs [--build]'); process.exit(2); }
+  if (args.length > 1 || (args[0] && !['--build', '--api'].includes(args[0]))) { console.error('usage: node scripts/check-live.mjs [--build | --api]'); process.exit(2); }
   const warnings = [], problems = liveProblems(ROOT, (w) => warnings.push(w));
-  if (args[0] && ['dev', 'types'].includes(process.env.WRANGLER_COMMAND)) {
+  if (args[0] === '--api' && !problems.length) problems.push(...await platformFormProblems(ROOT, (w) => warnings.push(w)));
+  if (args[0] === '--build' && ['dev', 'types'].includes(process.env.WRANGLER_COMMAND)) {
     console.log(problems.length ? `preview: ${problems.length} thing(s) keep this site offline (node scripts/check-live.mjs). Never with --tunnel or --remote: they make it reachable from outside` : 'check-live ok');
     process.exit(0);
   }

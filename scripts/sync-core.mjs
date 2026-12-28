@@ -5,6 +5,9 @@
 
      node scripts/sync-core.mjs --from <template checkout at an annotated vX.Y.Z tag> [--dry-run] [--yes] [--ack-design-actions] [--allow-untagged]
 
+   A BROCHURE SITE (new-merchant --preset brochure) has no copy of this script. For it, run the one of the template checkout:
+     node <template checkout>/scripts/sync-core.mjs --site <the site's repo> [...]        see scripts/sync-brochure.mjs
+
    THE SOURCE IS A TAG ONLY: the template checkout must have HEAD exactly at the annotated tag v<version> (the version in
    its template.json) with a clean work tree, otherwise the sync is refused (exit 2) unless --allow-untagged is given.
 
@@ -54,11 +57,11 @@ import { readJson, cmpSemver, inPaths, pathsOverlap, isSafeListedPath, listFiles
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 
-class Refuse extends Error { constructor(m, code = 2) { super(m); this.code = code; } }
+export class Refuse extends Error { constructor(m, code = 2) { super(m); this.code = code; } }
 
 const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
 
-function runGuard(cwd, args, label) {
+export function runGuard(cwd, args, label) {
   const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
   return { ok: r.status === 0, label, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
@@ -140,7 +143,7 @@ function mergeManifest(site, mineM, theirsM, owned, rootPrefix) {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-async function confirm(q) {
+export async function confirm(q) {
   if (!process.stdin.isTTY) throw new Refuse('not a terminal: pass --yes to apply without a prompt');
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const ans = await new Promise((r) => rl.question(q, r));
@@ -153,6 +156,10 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
   const val = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const dry = flag('--dry-run'), yes = flag('--yes'), ack = flag('--ack-design-actions'), allowUntagged = flag('--allow-untagged');
   const fromArg = val('--from');
+  if (flag('--site')) {
+    if (fromArg || !existsSync(path.join(root, 'scripts/sync-brochure.mjs'))) throw new Refuse('--site is for brochure sites: run the sync-core.mjs of the template checkout that the update comes from, without --from');
+    return (await import('./sync-brochure.mjs')).main({ templateRoot: root, site: val('--site'), dry, yes, ack, allowUntagged });
+  }
   if (!fromArg || flag('--help')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 40).join('\n')); return fromArg ? 0 : 2; }
 
   // ---- 1. refusals

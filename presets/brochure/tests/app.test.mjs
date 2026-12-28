@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import vm from 'node:vm';
 import { createApp } from '../core/app.js';
 import { headersFile, securityHeaders } from '../core/headers.js';
 import { httpsLink, originOf, readConfig } from '../core/config.js';
@@ -128,6 +129,27 @@ test('every response carries the security headers; the static files get the same
   assert.equal(read('public/_headers'), headersFile(readConfig(config)));
 });
 
+test('static files: noindex for every host, taken off again for the site\'s own', () => {
+  const rules = (siteUrl) => headersFile(readConfig({ ...config, siteUrl })).split('\n').filter((l) => /^(?:\/|https:)|Robots/.test(l));
+  assert.deepEqual(rules('https://www.example.com'), ['/*', '  X-Robots-Tag: noindex', 'https://www.example.com/*', '  ! X-Robots-Tag']);
+  assert.deepEqual(rules('http://localhost:8787'), ['/*', '  X-Robots-Tag: noindex']);
+});
+
+test('sample texts are shown on this machine only: what came through Cloudflare gets no page', async () => {
+  const outside = { headers: { 'cf-ray': '8f0000000000abcd-TPE' } }, own = Object.fromEntries(Object.entries(views).map(([k, v]) => [k, v.replaceAll('套用主題後，這裡會換成主題的內容', '自己寫的')]));
+  for (const sources of [views, { ...own, contact: own.contact.replace('</main>', '<p>本頁為設計示意，內容虛構</p></main>') }]) {
+    const s = site({ docs, sources });
+    assert.equal((await s.request('/')).status, 200);
+    for (const [path, init] of [['/', {}], ['/news/old', {}], ['/_preview', {}], ['/sitemap.xml', {}], ['/', { method: 'POST' }]]) {
+      const r = await s.request(path, { ...init, ...outside });
+      assert.deepEqual([r.status, r.headers.get('x-robots-tag'), r.headers.get('cache-control')], [403, 'noindex, nofollow', 'no-store'], path);
+      assert.match(r.html, /這個網站還沒有上線/);
+    }
+  }
+  const s = site({ docs, sources: own });
+  for (const path of ['/', '/news/old']) assert.equal((await s.request(path, outside)).status, 200, path);
+});
+
 test('methods', async () => {
   const s = site({ docs });
   for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
@@ -189,6 +211,38 @@ test('the preview form stores the token in a locked-down cookie and never in a U
   assert.equal(r.headers.get('set-cookie'), `__Host-brochure-preview=${TOKEN}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600`);
   const end = await post(s, { end: '1' });
   assert.match(end.headers.get('set-cookie'), /^__Host-brochure-preview=; .*Max-Age=0$/);
+});
+
+/** Runs public/_core/preview.js on the preview page, as far as it needs a browser. */
+function previewPage(html, hash) {
+  const fields = Object.fromEntries([...html.matchAll(/<input id="(\w+)"/g)].map((m) => [m[1], { value: '' }])), log = [], on = {};
+  const listen = (t, fn) => { on[t] = fn; };
+  const location = { hash, pathname: '/_preview' };
+  const form = { querySelector: (s) => fields[s.slice(1)], submit() { log.push(['submit', location.hash, fields.token.value, fields.path.value]); }, reset() { for (const f of Object.values(fields)) f.value = ''; } };
+  const window = { addEventListener: listen, location, URLSearchParams, history: { replaceState(_, __, to) { log.push(['address', to]); location.hash = ''; } }, document: { readyState: 'loading', addEventListener: listen, querySelector: () => form } };
+  vm.runInNewContext(read('public/_core/preview.js'), Object.assign(window, { window }));
+  return { log, on, location, fields };
+}
+
+test('a link from the admin: the code leaves the address before the page is there, then goes the way of a pasted one', async () => {
+  const s = site({ docs, drafts }), { html, headers } = await s.request('/_preview');
+  assert.match(html.slice(0, html.indexOf('</head>')), /<script src="\/_core\/preview\.js"><\/script>/); // in the head and not deferred
+  assert.equal(headers.get('content-security-policy'), (await s.request('/about')).headers.get('content-security-policy'));
+  assert.match(headers.get('content-security-policy'), /script-src 'self';/);
+  assert.ok(!(await s.request('/about')).html.includes('preview.js'));
+  const token = 'eyJhbGciOi.J9+/=_-.0123456789', p = previewPage(html, `#token=${encodeURIComponent(token)}&path=${encodeURIComponent('/news/old')}`);
+  assert.deepEqual(p.log, [['address', '/_preview']]);
+  p.on.DOMContentLoaded();
+  assert.deepEqual(p.log.slice(1), [['submit', '', token, '/news/old']]);
+  assert.deepEqual([p.fields.token.value, p.fields.path.value], ['', '']);
+  // The same tab gets a second link.
+  p.location.hash = '#token=second-token-0123456789';
+  p.on.hashchange();
+  assert.deepEqual(p.log.slice(2).map((l) => l[0]), ['address']);
+  p.on.DOMContentLoaded();
+  assert.deepEqual(p.log.at(-1), ['submit', '', 'second-token-0123456789', '']);
+  // No link: nothing happens. A link without a code: only the address is cleaned.
+  assert.deepEqual([previewPage(html, '').log, previewPage(html, '#x').log, previewPage(html, '#path=/about').log], [[], [['address', '/_preview']], [['address', '/_preview']]]);
 });
 
 test('the preview form refuses other sites, header injection and open redirects', async () => {

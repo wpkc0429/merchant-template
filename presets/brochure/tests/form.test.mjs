@@ -95,6 +95,21 @@ test('the trap goes to the platform as it is', async () => {
   assert.ok(!('website' in p.sent[0].body.fields));
 });
 
+test('the same content sent again has the same key, so that the platform can keep one; other content has another', async () => {
+  let n = 0;
+  const turnstile = fakeTurnstile();
+  const p = await page({ crypto: { randomUUID: () => `uuid-${++n}` }, platform: refuse(500), cfg: { turnstileSiteKey: KEY }, turnstile });
+  const keys = () => p.sent.map((s) => s.headers['Idempotency-Key']);
+  p.turnstileScript.load();
+  for (const t of ['t1', 't2']) { p.fill(GOOD); turnstile.token = t; await p.submit(); }
+  assert.deepEqual([keys(), p.sent.map((s) => s.body.turnstile_token)], [['uuid-1', 'uuid-1'], ['t1', 't2']]);
+  p.fill({ message: '別的內容' }); turnstile.token = 't3'; await p.submit();
+  assert.deepEqual(keys(), ['uuid-1', 'uuid-1', 'uuid-2']);
+  const old = await page({ crypto: {}, platform: refuse(500) }); // a browser without randomUUID, or a page that is not https
+  old.fill(GOOD); await old.submit();
+  assert.deepEqual([old.sent.length, Object.keys(old.sent[0].headers).sort()], [1, ['Content-Type', 'X-Publishable-Key']]);
+});
+
 test('a double click sends once; after an answer it can be sent again', async () => {
   let answer;
   const p = await page({ platform: () => new Promise((r) => { answer = r; }) });
@@ -152,6 +167,10 @@ test('what the platform refuses is said next to the field, in the visitor\'s lan
   await p.submit();
   assert.deepEqual(p.errors(), { times: '這一欄的內容不符合格式，請檢查後再送一次' });
   assert.equal(p.document.activeElement.name, 'times');
+  const coded = await page({ platform: refuse(422, 'validation_failed', [{ pointer: '/fields/email', message: 'x', code: 'invalid_email' }, { pointer: '/fields/name', message: 'x', code: 'too_long' }, { pointer: '/fields/day', message: 'required', code: 'required' }, { pointer: '/fields/topic', message: 'x', code: 'constructor' }]) });
+  coded.fill(GOOD);
+  await coded.submit();
+  assert.deepEqual(coded.errors(), { name: '內容太長了，請縮短', email: '信箱格式不對，例如 name@example.com', day: '這一欄要填', topic: '這一欄的內容不符合格式，請檢查後再送一次' });
   const gone = await page({ platform: refuse(422, 'validation_failed', [{ pointer: '/fields/other', message: 'this form has no such field' }]) });
   gone.fill(GOOD);
   await gone.submit();
@@ -167,6 +186,7 @@ const FAILS = {
   'a gateway answers for the platform': [async () => new Response('<html>', { status: 502 }), {}, UNSURE],
   'an error inside the platform': [refuse(500, 'internal'), {}, UNSURE],
   'the site is switched off': [refuse(503, 'site_disabled'), {}, '這個表單目前無法送出。'],
+  'the same content is still being handled': [refuse(409, 'idempotency_key_in_progress'), {}, '上一次送出還在處理，請過幾分鐘再送一次，不會重複。'],
   'too large': [refuse(413, 'payload_too_large'), {}, '內容太長了，請縮短後再送一次。'],
   'no check against bots': [refuse(503, 'verification_unavailable'), {}, '防機器人驗證暫時沒有回應，請稍後再送一次。'],
   'the platform asks for a check this site has not set up': [refuse(422, 'validation_failed', [{ pointer: '/turnstile_token', message: 'x' }]), {}, '這個表單目前無法送出。'],

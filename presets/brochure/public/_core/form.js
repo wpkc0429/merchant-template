@@ -29,13 +29,16 @@
     const v = c.value.trim();
     return c.type === 'tel' ? phone(v) : v;
   }
+  const REQUIRED = '這一欄要填', EMAIL = '信箱格式不對，例如 name@example.com', PHONE = '電話格式不對，只能有數字、空格、括號和 -，例如 0912-345-678';
+  // The platform's own codes (details[].code). An older platform sends none; a code that is not here gets the general text.
+  const CODES = { required: REQUIRED, invalid_email: EMAIL, invalid_phone: PHONE, invalid_date: '日期不對，請重新選擇', invalid_option: '請重新選擇', too_long: '內容太長了，請縮短', invalid_characters: '有不能使用的字元，請重新輸入' };
   function problem(group, v) {
     const [c] = group, length = [...String(v)].length;
     if (c.type === 'checkbox' && !isList(group)) return c.required && !v ? '要勾選這一項才能送出' : '';
     if (c.validity?.badInput) return '日期沒有填完整';
-    if (!v.length) return !group.some((b) => b.required) ? '' : c.tagName === 'SELECT' || c.type === 'radio' || isList(group) ? '請選擇一項' : '這一欄要填';
-    if (c.type === 'email' && (length > 254 || !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;.]+$/.test(v))) return '信箱格式不對，例如 name@example.com';
-    if (c.type === 'tel' && !/^\+?[0-9][0-9 ()-]{5,29}$/.test(v)) return '電話格式不對，只能有數字、空格、括號和 -，例如 0912-345-678';
+    if (!v.length) return !group.some((b) => b.required) ? '' : c.tagName === 'SELECT' || c.type === 'radio' || isList(group) ? '請選擇一項' : REQUIRED;
+    if (c.type === 'email' && (length > 254 || !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;.]+$/.test(v))) return EMAIL;
+    if (c.type === 'tel' && !/^\+?[0-9][0-9 ()-]{5,29}$/.test(v)) return PHONE;
     const most = c.tagName === 'TEXTAREA' ? 5000 : 200;
     return length > most && c.tagName !== 'SELECT' && !Array.isArray(v) ? `最多 ${most} 個字，現在有 ${length} 個字` : '';
   }
@@ -145,26 +148,32 @@
     if (r.status === 422 && Array.isArray(details)) {
       const at = details.map((d) => String(d?.pointer));
       if (at.includes('/turnstile_token')) return fail(turnstile ? '防機器人驗證沒有通過，請完成上方的驗證後再送一次。' : '這個表單目前無法送出。');
-      const problems = new Map(details.filter((d) => groups.has(String(d?.pointer).replace('/fields/', ''))).map((d) => [d.pointer.replace('/fields/', ''), d.message === 'required' ? '這一欄要填' : '這一欄的內容不符合格式，請檢查後再送一次']));
+      const problems = new Map(details.filter((d) => groups.has(String(d?.pointer).replace('/fields/', ''))).map((d) => [d.pointer.replace('/fields/', ''), Object.hasOwn(CODES, d.code ?? d.message) ? CODES[d.code ?? d.message] : '這一欄的內容不符合格式，請檢查後再送一次']));
       if (problems.size) return complainAll(problems, groups);
     }
     if (r.status === 429) return fail(`送出的次數太多了，請${minutes(Number(r.headers.get('Retry-After')))}再送一次。`);
     if (r.status === 413) return fail('內容太長了，請縮短後再送一次。');
     if (code === 'verification_unavailable') return fail('防機器人驗證暫時沒有回應，請稍後再送一次。');
+    if (code === 'idempotency_key_in_progress') return fail('上一次送出還在處理，請過幾分鐘再送一次，不會重複。');
     if (r.status < 500 || code === 'site_disabled') return fail('這個表單目前無法送出。');
     return fail(UNSURE); // perhaps from something between here and the platform, which may have it already
   }
 
   // Once the request has left, a broken connection does not say on which side of the platform it broke.
   const UNSURE = '沒有收到回應，不確定有沒有送到。再送一次可能會重複，填好的內容會留在這裡。';
+  // The same content sent again has the same key, so the platform keeps one of them. An older platform ignores the key, and nothing here
+  // can tell, so the text above stays careful.
+  let last = {};
+  const keyOf = (content) => (content === last.content ? last : (last = { content, key: crypto.randomUUID?.() })).key;
   async function send(fields, groups) {
     let r, body;
+    const content = { fields, source_url: location.origin + location.pathname, utm: utm(), website: trap.value }, once = keyOf(JSON.stringify(content));
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT);
     try {
       r = await fetch(`${api}/api/v1/site/forms/${formKey}/submissions`, {
         method: 'POST', credentials: 'omit', signal: stop.signal,
-        headers: { 'Content-Type': 'application/json', 'X-Publishable-Key': key },
-        body: JSON.stringify({ fields, source_url: location.origin + location.pathname, utm: utm(), website: trap.value, ...(turnstile ? { turnstile_token: token() } : {}) }),
+        headers: { 'Content-Type': 'application/json', 'X-Publishable-Key': key, ...(once ? { 'Idempotency-Key': once } : {}) },
+        body: JSON.stringify({ ...content, ...(turnstile ? { turnstile_token: token() } : {}) }),
       });
       body = await r.json().catch(() => null);
     } catch {

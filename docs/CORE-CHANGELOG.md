@@ -12,6 +12,7 @@ Format rules (the sync script parses them):
   removed admin `ctx` function, a new copy key, a renamed or removed name). `sync-core` then refuses to apply the sync
   until the human passes `--ack-design-actions`. Write `Design-layer action: none` (or omit the line) when no action
   is needed. Additions to the two `public-api.json` files are also detected automatically.
+* A line starting with `Brochure design-layer action:` does the same for brochure sites (`--preset brochure`) and for them only.
 
 ## v0.15.0 (UNRELEASED: platform API wire rename shop -> site, ADR 0005; DESIGN.md standard format)
 
@@ -25,6 +26,14 @@ Design-layer action: none
 * Deliberately unchanged: `window.ShopCommerce`, `SHOP_CONFIG`, `ctx` names, `public-api.json` files, storage keys (renamed later with the template repo rename).
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
+
+Brochure sites: release, rollback and core update (folded into this unreleased section; no version bump, tag or release by this entry). Shops get one change: `sync-core.mjs` knows `--site`, which only works in the template checkout; everything else about it is as before.
+
+* `scripts/release.mjs` (`npm run deploy`, `npm run rollback`) with `releases.json`; `sync-core.mjs --site` updates an existing brochure site.
+* A site whose views still have the mark of a theme or of the preset shows no page to requests that came through Cloudflare. Static files are `noindex` on every host but the site's own.
+* `/_preview` takes a link of the admin (`#token=...&path=...`). Forms send an `Idempotency-Key` and read the platform's field codes; paywalled documents use `version_tag`. All of it works with an older platform.
+
+Brochure design-layer action: none
 
 Size order (folded into this unreleased section; human-reviewed core change, owner's yes of 2026-12-23; no version bump, tag or release by this entry): `ShopCommerce.variants` sorts the values of the `size` axis from small to large for all letter sizes (3XS to 5XL). Before, only S, M and L were known, so XS and XL came after L. Sizes that are not letters (numbers, "Free") still follow in the order the merchant created them; the default is still M. No API, storage or name changes.
 

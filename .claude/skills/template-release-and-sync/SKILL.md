@@ -59,6 +59,17 @@ Its output lists the next steps, including the human-only content schema registr
 6. **Design-layer actions**: do them in a separate `design/storefront-*` or `design/admin-*` branch through the design skills (a design session may do that; it must not touch the locked files the sync just wrote). Typical v0.2.0 actions: rename the `confirm.<id>.message` copy keys to `.text`; replace the inline `<script>` in `public/index.html` with `<script src="commerce/local-config.js"></script>`; add `public/content.schema.json`. Until then guards print notes / warnings but pass.
 7. Commit on the `core/vX.Y.Z` branch (`git commit -am "Sync core to vX.Y.Z"`), open a PR, merge by a human (merging `main` deploys the storefront; branch protection is a GitHub setting, see `docs/TEMPLATE-NOTES.md`). Check the live `content-security-policy` response headers after the deploy.
 
+### Brochure sites (`--preset brochure`)
+
+Such a site has no copy of `sync-core.mjs`. Run the one of the template checkout, at the tag, for one site at a time; the site is clean and on a new branch:
+
+```bash
+node <template checkout>/scripts/sync-core.mjs --site <the site's repo> --dry-run
+node <template checkout>/scripts/sync-core.mjs --site <the site's repo> --yes      # add --ack-design-actions when it asks
+```
+
+It replaces the whole locked core with the template's (the hash manifests too, nothing is merged), and refuses, naming the files, when the site changed any of it, or has a file of its own where the new version brings one. It needs the template version the site has now: `git fetch --tags` in the template checkout. It writes the lists in `template.json` and `public/_headers` again and adds `content.schema.json` when there is none. For these sites the changelog line is `Brochure design-layer action: ...`; the `Design-layer action:` lines are for shops. Afterwards look at the pages with `npm run dev`, merge, and release with `npm run deploy`.
+
 ### If something fails
 
 - `sync-core` exit 1 = verification failed and **every file was restored** (`git status` is clean again). Read the printed guard output. Most often the merchant's design layer breaks a new rule: fix the design layer on a design branch first (or, if the new rule is wrong, fix the template in a new release), then sync again.
@@ -73,4 +84,4 @@ Only a human, only when no tag can be cut (for example a broken tag that must be
 
 - AI sessions: no `sync-core.mjs`, no `new-merchant.mjs`, no `--update`, no tagging, no pushing.
 - One merchant at a time; read every dry run; never use `--yes` blind.
-- Template-only paths (`tests/`, `docs/TEMPLATE-NOTES.md`, `README.md`, `new-merchant.mjs`, `gen-placeholders.mjs`) are never copied to merchants.
+- Template-only paths (`tests/`, `docs/TEMPLATE-NOTES.md`, `README.md`, `new-merchant.mjs`, `sync-brochure.mjs`, `gen-placeholders.mjs`) are never copied to merchants.
