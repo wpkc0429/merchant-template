@@ -178,10 +178,10 @@ test('the table of phone numbers is the one of the platform', { skip: !process.e
   assert.deepEqual([...[...no.split('} {')[0].matchAll(new RegExp(STRING, 'g'))].map((m) => of(m[0])).filter((s) => s !== '1'), '1'.repeat(31)], PHONES.refused);
 });
 
-test('no other field is stricter than the platform either', async () => {
+test('no other field is stricter than the platform either, but for an address nobody can be answered at', async () => {
   const p = await page();
-  for (const [name, typed, want = typed] of [['email', 'name@localhost'], ['email', '王小明@例子.tw'], ['email', `${'a'.repeat(242)}@example.com`], ['name', '𠮷'.repeat(200)], ['message', '😀'.repeat(5000)], ['name', ' 王 小明 ', '王 小明'], ['day', '2028-02-29']]) assert.equal(await sends(p, name, typed), want, `${name} ${typed.slice(0, 20)}`);
-  for (const [name, typed, says] of [['email', `${'a'.repeat(243)}@example.com`, /^最多 254 個字/], ['email', 'a@b@c.tw', /^信箱/], ['email', 'a b@c.tw', /^信箱/], ['name', '𠮷'.repeat(201), /^最多 200 個字，現在有 201 個字/]]) { assert.equal(await sends(p, name, typed), null); assert.match(p.errors()[name], says); }
+  for (const [name, typed, want = typed] of [['email', 'name@example.com'], ['email', 'first.last+tag@mail.example.com.tw'], ['email', '王小明@例子.tw'], ['email', `${'a'.repeat(242)}@example.com`], ['name', '𠮷'.repeat(200)], ['message', '😀'.repeat(5000)], ['name', ' 王 小明 ', '王 小明'], ['day', '2028-02-29']]) assert.equal(await sends(p, name, typed), want, `${name} ${typed.slice(0, 20)}`);
+  for (const [name, typed, says] of [['email', `${'a'.repeat(243)}@example.com`, /^最多 254 個字/], ['email', 'name@gmail', /^信箱/], ['email', 'name@gmail.', /^信箱/], ['email', 'a@b@c.tw', /^信箱/], ['email', 'a b@c.tw', /^信箱/], ['name', '𠮷'.repeat(201), /^最多 200 個字，現在有 201 個字/]]) { assert.equal(await sends(p, name, typed), null); assert.match(p.errors()[name], says); }
   assert.equal(await sends(p, 'topic', ' 1 到 2 位'), ' 1 到 2 位', 'an option is sent to the letter');
 });
 

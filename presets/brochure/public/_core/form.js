@@ -49,7 +49,8 @@
     if (c.tagName === 'SELECT' || c.type === 'radio' || Array.isArray(v)) return '';
     const most = c.tagName === 'TEXTAREA' ? 5000 : { email: 254, tel: 30 }[c.type] ?? 200;
     if (length > most) return `最多 ${most} 個字，現在有 ${length} 個字`;
-    if (c.type === 'email' && !/^[^\0-\x20\x7f@<>",;]+@[^\0-\x20\x7f@<>",;]+$/.test(v)) return EMAIL; // the platform takes an address without a dot
+    // Stricter than the platform on purpose: it takes name@gmail, but nobody can answer there, so the visitor hears it now.
+    if (c.type === 'email' && !/^[^\0-\x20\x7f@<>",;]+@[^\0-\x20\x7f@<>",;]+\.[^\0-\x20\x7f@<>",;.]+$/.test(v)) return EMAIL;
     return c.type === 'tel' && !phone(v) ? PHONE : '';
   }
 
