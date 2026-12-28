@@ -29,9 +29,11 @@ Design-layer action: none
 
 Publishing after a new content schema (folded into this unreleased section; human-reviewed core change; no version bump, tag or release by this entry): a document that was published before the schema changed could never be published again. `needsAttention` stays true until the corrected draft is published, and the admin refused to publish because of it. The platform decides now, and its refusal is said at the fields.
 
-* `ctx.actions.publishContentDocument` no longer throws `reason: "needsAttention"`. A draft that does not fit is `kind: "invalid"` with `fields`; a refusal without a field is `reason: "refused"`.
+* `ctx.actions.publishContentDocument` no longer throws `reason: "needsAttention"`. A draft that does not fit is `kind: "invalid"` with `fields`; a refusal without a field is `reason: "refused"`. A draft that only has fields the structure does not have any more is `reason: "resave"`: saving it is enough.
+* The reasons of the platform's validator are said in the words of the form (`cf.err.*`), no longer in English.
+* The document `global` is named 全站共用 while its title is the platform's own "Global". The editor has no buttons to take it down or delete it: the platform refuses both.
 
-Design-layer action: in `admin/design/views/content-document.js` remove `disabled: doc.needsAttention` from the publish button and show the message of a refused publish (see `publish()` in `admin/design-defaults/views/content-document.js`); copy the texts `content.banner.attention`, `cf.err.needsAttention` and `cf.report.needsAttention` from `admin/design-defaults/copy.js`.
+Design-layer action: in `admin/design/views/content-document.js` remove `disabled: doc.needsAttention` from the publish button, leave out the unpublish and delete buttons for the key `global`, and show the message of a refused publish (see `publish()` in `admin/design-defaults/views/content-document.js`); copy the texts `content.banner.attention`, `cf.err.needsAttention`, `cf.err.resave`, `cf.err.tooMuch`, `cf.err.tooLarge` and `cf.report.needsAttention` from `admin/design-defaults/copy.js`.
 
 Brochure sites: release, rollback and core update (folded into this unreleased section; no version bump, tag or release by this entry). Shops get one change: `sync-core.mjs` knows `--site`, which only works in the template checkout; everything else about it is as before.
 

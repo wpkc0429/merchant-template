@@ -209,12 +209,27 @@ export function validate(node, value, env = {}, ptr = "") {
 }
 
 // ── Server error mapping ───────────────────────────────────────────────
+/** A reason of the platform for one value (api/internal/cms: schemaval.go, linkcheck.go, imagedomain.go) in the words of the form. What it wrote itself is English for programmers and is never shown. */
+function inWords(msg, node) {
+  const limit = /^(minLength|maxLength|minItems|maxItems|minimum|maximum): got .*, want (.+)$/.exec(msg);
+  if (limit) return limit[1] === "minLength" && limit[2] === "1" ? t("cf.err.required") : t(`cf.err.${{ minimum: "min", maximum: "max" }[limit[1]] || limit[1]}`, { n: limit[2] });
+  if (/^missing propert/.test(msg)) return t("cf.err.required");
+  if (/^value must be one of /.test(msg)) return t("cf.err.enum");
+  if (/ does not match pattern /.test(msg)) return node?.["x-pattern-error"] || t("cf.err.pattern");
+  if (/ is not valid date/.test(msg)) return t("cf.err.date");
+  if (/^link must be /.test(msg)) return t("cf.err.link");
+  if (/^image URL must be /.test(msg)) return t("cf.err.image");
+  return t(/larger than 128 KiB/.test(msg) ? "cf.err.tooLarge" : "cf.err.invalid");
+}
+/** Reasons that go away when the draft is saved from the form: hydrate() drops what the structure does not have (any more), fills in what is missing and replaces what is of another kind. */
+const BY_SAVING = /^(?:(?:additional|missing) propert|got [\w, ]+, want )/;
+
 /**
  * Maps a 422's details [{pointer, message}] to {pointer: message} relative to the content. The API points INTO the
  * content; a leading "/content" is tolerated when the field of that name does not exist. Unmappable entries
- * (pointer "" or unknown) are kept under "" so the screen can show them as a form-level message.
+ * (pointer "" or unknown) are kept under "" so the screen can show them as a form-level message. saved: leave out the reasons that saving the draft takes away.
  */
-export function mapServerDetails(details, schemaRoot) {
+export function mapServerDetails(details, schemaRoot, saved = false) {
   const out = {};
   for (const d of Array.isArray(details) ? details : []) {
     let ptr = String(d?.pointer ?? "");
@@ -222,8 +237,9 @@ export function mapServerDetails(details, schemaRoot) {
       const stripped = ptr.slice("/content".length);
       if (stripped === "" || stripped.startsWith("/")) ptr = stripped;
     }
-    const msg = t("cf.err.server", { message: String(d?.message || "") });
-    out[ptr] = out[ptr] ? `${out[ptr]}；${msg}` : msg;
+    if (saved && BY_SAVING.test(String(d?.message || ""))) continue;
+    const msg = inWords(String(d?.message || ""), schemaRoot && nodeAt(schemaRoot, ptr));
+    if (!out[ptr]?.split("；").includes(msg)) out[ptr] = out[ptr] ? `${out[ptr]}；${msg}` : msg;
   }
   return out;
 }

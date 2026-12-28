@@ -64,6 +64,19 @@ function typeNode(schemaDoc, typeKey) {
   return (types && types[typeKey] && types[typeKey].schema) || null;
 }
 
+/** The one document all pages share is made by the platform with the title "Global" (api/internal/contentstore/store.go, EnsureGlobal), which nobody chose. Any other title is somebody's own. */
+const named = (doc) => (doc.key === "global" && ["", "Global"].includes(doc.title) ? { ...doc, title: "全站共用" } : doc);
+
+/** Why the platform refused to publish a draft: {kind, message, fields?}. What the person has to correct is what the form finds in the draft as it shows it; what a save alone puts right is not a field to correct. */
+const publishRefusal = (e, cur) => {
+  const node = cur.schemaNode;
+  if (!node) return blocked("refused", t("cf.err.noType"));
+  if (!(e.details || []).length) return blocked("refused", /exceed 2 MiB/.test(e.message) ? t("cf.err.tooMuch") : t("cf.err.server", { message: e.message })); // not about a field
+  const own = validate(node, hydrate(node, cur.draft), { root: node, imagePrefix: mediaConfig().public_base_url || "" });
+  const fields = Object.keys(own).length ? own : mapServerDetails(e.details, node, true);
+  return Object.keys(fields).length ? invalid(fields, t("cf.err.needsAttention")) : blocked("resave", t("cf.err.resave"));
+};
+
 // ── dry run (READ-ONLY) ────────────────────────────────────────────────
 /** Reads the storefront's schema file and asks the platform what registering it WOULD do. Writes nothing. */
 export async function dryRunContentSchema() {
@@ -81,8 +94,8 @@ const summarizeRegister = (r) => ({
 export const reads = {
   schema: () => guarded(() => content.getSchema(S())),
   schemaVersions: () => guarded(() => content.listSchemaVersions(S())),
-  documents: () => guarded(() => content.listDocuments(S())),
-  document: (key) => { requireKey(key); return guarded(async () => { const d = await content.getDocument(S(), key); return { ...d, draft: d.schemaNode ? hydrate(d.schemaNode, d.draft) : d.draft }; }); },
+  documents: async () => (await guarded(() => content.listDocuments(S()))).map(named),
+  document: (key) => { requireKey(key); return guarded(async () => { const d = named(await content.getDocument(S(), key)); return { ...d, draft: d.schemaNode ? hydrate(d.schemaNode, d.draft) : d.draft }; }); },
   revisions: (key) => { requireKey(key); return guarded(() => content.listRevisions(S(), key)); },
   revision: (key, rev) => { requireKey(key); return guarded(() => content.getRevision(S(), key, Number(rev))); },
 };
@@ -116,7 +129,7 @@ function createContentActions({ ask }) {
     if (Object.keys(errors).length) throw invalid(errors);
     const doc = await guarded(() => content.saveDocument(S(), key, { content: values, ...(opts.meta !== undefined ? { meta: opts.meta } : {}), ...(create && opts.typeKey ? { typeKey: String(opts.typeKey) } : {}) }, { rev, create }), node);
     // The save response has no schema_node (only GET does): carry the node we validated with, so the screen can rebuild the form.
-    return { ok: true, doc: { ...doc, schemaNode: doc.schemaNode || node, draft: hydrate(doc.schemaNode || node, doc.draft) } };
+    return { ok: true, doc: { ...named(doc), schemaNode: doc.schemaNode || node, draft: hydrate(doc.schemaNode || node, doc.draft) } };
   }
 
   /** opts.rev = the draft_rev the person reviewed (If-Match). Whether the draft fits the structure is for the platform to say (422): `needsAttention` is also true while only the PUBLISHED copy is out of date, and publishing is what ends that. */
@@ -127,12 +140,11 @@ function createContentActions({ ask }) {
     const rev = Number(opts.rev);
     if (!(Number.isInteger(rev) && rev > 0)) throw new ActionError("internal", t("cf.err.internal"), { reason: "no_rev" });
     const cur = await guarded(() => content.getDocument(S(), key));
-    if (!(await ask("confirm.publishContent", { key, title: cur.title || key }, { danger: false }))) return CANCELLED;
+    if (!(await ask("confirm.publishContent", { key, title: named(cur).title || key }, { danger: false }))) return CANCELLED;
     let doc;
     try { doc = await content.publishDocument(S(), key, rev); } catch (e) {
       if (!(e instanceof content.ContentError) || e.kind !== "invalid") throw toActionError(e);
-      if (!(e.details || []).length) throw blocked("refused", cur.schemaNode ? t("cf.err.server", { message: e.message }) : t("cf.err.noType")); // not about a field: the type is gone, or the site has too much published
-      throw invalid(toActionError(e, cur.schemaNode).fields, t("cf.err.needsAttention"));
+      throw publishRefusal(e, cur);
     }
     return { ok: true, doc };
   }
