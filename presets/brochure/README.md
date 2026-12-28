@@ -16,7 +16,9 @@ node scripts/check-layers.mjs --check   # 守門：樣板、公開檔案、設�
 node scripts/render-headers.mjs         # 改了 site.config.json 的來源後，重寫 public/_headers
 npm ci --ignore-scripts                 # 只有要跑 wrangler 時才需要（Node 22.19 以上）
 npm run dev                             # 本機模擬，不需要帳號
-npm run deploy                          # 先檢查再部署（正式環境動作，由人執行）
+npm run deploy                          # 先檢查再部署，並記錄這次上線（正式環境動作，由人執行）
+npm run rollback                        # 退回上一個版本，7 天內（正式環境動作，由人執行）
+node scripts/release.mjs status         # 現在線上是哪個版本，不改任何東西
 node scripts/check-live.mjs             # 現在能不能上線；不能時列出每一項原因
 node scripts/content-schema.mjs         # 可在後台改的文字：檔案和樣板是否一致；--write 把樣板現在的文字寫回檔案
 node scripts/form-definitions.mjs       # 印出 setup/forms.json 的表單，交給平台後台建立
@@ -40,16 +42,37 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 
 沒有套主題時，範本的「套用主題後，這裡會換成主題的內容」也要先換掉。
 
-**這兩種用法擋不住，不要用：**
+**下面三種用法，檢查擋不住，不要用：**
 
-- `wrangler dev --tunnel`，或在 `wrangler dev` 的終端畫面按 `t`：會開一個公開網址，外人看得到示範內容。
+- `wrangler dev --tunnel`，或在 `wrangler dev` 的終端畫面按 `t`：會開一個公開網址。
 - `wrangler dev --remote`：在 Cloudflare 上執行，不是本機。
+- `wrangler deploy --config 別的設定檔`：別的設定檔沒有檢查這一步。
 
-`wrangler` 對它們回報的都是 `dev`，檢查分不出來；按鍵更是在檢查之後才發生。`npm run dev` 已關掉那些按鍵，請用它預覽。
+`wrangler` 對前兩種回報的都是 `dev`，檢查分不出來；按鍵更是在檢查之後才發生。`npm run dev` 已關掉那些按鍵，請用它預覽。
+
+所以 Worker 自己再擋一次：只要有一個樣板還留著「本頁為設計示意」或範本的預設文字，經過 Cloudflare 進來的請求（帶有 `cf-ray` 標頭）
+一律回 403，本機預覽不受影響。**仍然擋不住的**：圖片與樣式檔（不經過 Worker）；字樣已刪、示範文字還在的網站；改過的核心。
 
 `wrangler.jsonc` 的 `build` 必須和範本完全相同，多一個 `cwd` 也不行。資料夾裡也不能有 `wrangler.json`、`wrangler.toml` 或
 `.wrangler/deploy/config.json`：`wrangler` 會改讀它們，直接執行 `wrangler deploy` 時就不會檢查。守門會指出這些情況；
 `npm run deploy` 先跑檢查，再指定 `wrangler.jsonc`，所以不受影響。
+
+## 上線與退回
+
+兩個指令都由人在終端機執行，在 `main` 分支、沒有未提交的變更時才能跑。沒有終端機或在 CI 裡會拒絕：`wrangler` 那時會自己回答「是」，
+可能蓋掉既有的 DNS 紀錄或拿走別的 Worker 的網域。Windows 請用 PowerShell，Git Bash 的視窗常常不算終端機。
+
+- **`npm run deploy`**：先跑 `check-live.mjs --api`，連同平台上的表單定義一起比對（平台沒有回答時只提醒）。上傳後向 Cloudflare 查線上版本，
+  把 commit、版本編號與時間寫進 `releases.json` 並提交。
+- **`npm run rollback`**：上一個版本立刻回到線上，再在 git 產生一筆相反的變更，之後的部署不會把退掉的設計帶回來；退回之後的其他提交會保留。
+  那些檔案第一次上線超過 7 天、沒有上一版，或線上版本不是這個指令上傳的，就拒絕。
+- 平台的內容不屬於任何一版，部署與退回都不會動到它。
+- 指令不推送，完成後自己 `git push`。
+- 中途斷掉時再執行一次同一個指令，它會依線上的實際狀態補完紀錄。網域有沒有設好要自己打開網站看，沒有就再部署一次。留下的鎖檔要人確認那個程序已經不在後刪除，訊息會寫出位置。
+- 退回時若後來的提交改了同一行，網站已經退回，但 git 要由人處理；處理完以前不能再部署。
+- 同一個 repo 一次只能跑一個。兩台電腦各有一份時互相看不到，請固定由一個人上線。
+- 名字底下已經有網站、這裡卻沒有紀錄時會拒絕，因為多半是名字和別的網站重複。確定要換掉才用訊息裡的 `--replace <版本編號>`。
+- 不要手改 `releases.json`，也不要另外執行 `wrangler deploy` 或 `wrangler rollback`。
 
 ## 頁面
 
@@ -145,7 +168,7 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 - 有 `setup/forms.json` 時，守門會比對欄位名稱、類型、選項與必填欄位。不同就失敗，因為平台每次都會拒絕那樣的表單。
 - `core-` 開頭的 `class` 與 `id` 留給核心，樣板不能用。
 - 表單旁邊（同一個父元素）可以放 `data-state="sent"` 與 `data-state="failed"` 兩個區塊，平常加上 `hidden`。送出後核心會打開其中一個，並換掉第一個 `<p>` 的文字。`sent` 裡的 `<dl>` 會換成客人填的值，沒有對應欄位的那一列會拿掉。
-- 送出後沒有收到平台的回應時，畫面會說「不確定有沒有送到」，網站不會自己重送：平台沒有辦法認出重複的一筆。只有送出前就沒有網路，才會說「還沒有送出」。
+- 送出後沒有收到平台的回應時，畫面會說「不確定有沒有送到」，網站不會自己重送。內容相同時，再按一次會帶同一個 `Idempotency-Key`，支援的平台只收一筆；網站無法得知平台是否支援，所以說法不變。只有送出前就沒有網路，才會說「還沒有送出」。
 - **防機器人驗證**：平台的表單預設要驗證。把 Cloudflare Turnstile 的**網站金鑰**（公開的那一把）填在 `site.config.json` 的 `turnstileSiteKey`，**密鑰**只放在平台。沒填時，平台會拒絕這個表單送出的資料，除非在平台上把那份表單的驗證關掉。Cloudflare 公開的測試金鑰只能在本機用，`check-live.mjs` 會擋下；有表單卻沒填金鑰時，它會提醒，但不擋。
 
 內容安全政策只在需要的頁面放寬：有表單的頁面可以連到平台；同時有網站金鑰時，才加上 `https://challenges.cloudflare.com`。其他頁面與 `public/_headers` 不變。
@@ -161,7 +184,7 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 
 - `/sitemap.xml`：所有頁面，不含設為 noindex 的，也不含設定還沒載入的。
 - `/robots.txt`：後台的 robots 內容，沒有時允許全部，最後都附上 sitemap 的網址。這兩個檔案都來自快照，平台離線時照常回應。快照讀不到、平台也沒有回應時回 503，因為不知道網站擁有者設了什麼規則。設為 noindex 的頁面不要在 robots 裡禁止，否則搜尋引擎看不到 noindex。
-- 不是 `siteUrl` 主機的網址（例如 `workers.dev`），所有頁面都回 `X-Robots-Tag: noindex`。靜態檔案由 Cloudflare 直接回應，不會有這個標頭。
+- 不是 `siteUrl` 主機的網址（例如 `workers.dev`），所有頁面都回 `X-Robots-Tag: noindex`。靜態檔案由 Cloudflare 直接回應，標頭來自 `public/_headers`：預設 noindex，只有 `siteUrl` 的主機拿掉。
 - **轉址**：找不到頁面時才向平台查，有轉址時在記憶體放 5 分鐘，沒有時放 60 秒，所以看過 404 之後才新增的轉址，約一分鐘內生效。網址結尾有 `/` 時，先看去掉 `/` 之後有沒有這一頁，沒有才查轉址：先查原本的寫法，再查去掉 `/` 的。目的地必須是這個網站現在有的頁面，否則當作沒有這筆轉址（記在日誌 `redirect_to_no_page`）；所以不會轉到別的網站，也不會繞圈。查詢字串會保留。
 - 改了 slug 時，平台**不會**自動建立舊網址的轉址，要在後台另外新增。
 - 平台沒有回應時，沿用記憶體裡先前的答案；沒有查過的網址回 503 而不是 404，因為它可能已經搬走。
@@ -177,10 +200,11 @@ node tests/cpu.mjs                      # 每頁 CPU 時間（範本 repo 才有
 - 平台沒有回應、回傳錯誤或格式不對時，畫面維持上一份好的內容。清單為空而回應正常，代表全部下架，網站會照做。
 - KV 不能讀寫時改放在記憶體，直接向平台拿，次數有上限。
 - KV 是空的、平台也沒有回應時，用 `setup/seed.json`。這時不知道有哪些內容，找不到的文章回 503 而不是 404，搜尋引擎才不會把它移除。
-- 付費內容沒有版本標記，只在重新發佈後更新；它的試閱設定改了而沒有重新發佈，網站不會知道。
-- 舊版內容（`v1:doc:*`）會留在 KV，由之後的清理工作處理。
+- 付費內容用清單上的 `version_tag` 判斷有沒有改。較舊的平台沒有這一欄，那時只在重新發佈後更新。
+- 舊版內容（`v1:doc:*`）會留在 KV，不影響畫面。清理由人執行，步驟在平台的操作手冊。
 
 ## 草稿預覽
 
-在 `/_preview` 貼上後台給的預覽碼。預覽碼放在只有伺服器讀得到的 cookie，約 10 分鐘失效；
+開後台給的預覽連結，或在 `/_preview` 貼上預覽碼。連結把預覽碼放在 `#` 後面，瀏覽器不會把那一段送給任何伺服器；頁面一開就先從網址列拿掉，再走和手動貼上相同的路。
+預覽碼放在只有伺服器讀得到的 cookie，約 10 分鐘失效；
 草稿只存在那一次請求，不寫入 KV，其他客人看不到。還沒發佈過的文件用**鍵**開啟（`/news/<鍵>` 或 `/<鍵>`），slug 要發佈後才有用。

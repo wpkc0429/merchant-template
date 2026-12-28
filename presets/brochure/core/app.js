@@ -4,7 +4,7 @@ import { readConfig } from './config.js';
 import { contactLinks } from './forms.js';
 import { securityHeaders } from './headers.js';
 import { escapeHtml } from './html.js';
-import { corePage, renderPage, route, summarise, validDoc, GLOBAL, KEY, VIEWS } from './pages.js';
+import { corePage, renderPage, route, summarise, validDoc, GLOBAL, KEY, PRESET_MARK, SAMPLE_MARK, VIEWS } from './pages.js';
 import { createRedirects } from './redirects.js';
 import { robots, sitemap } from './seo.js';
 import { createStore } from './store.js';
@@ -28,6 +28,7 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
   const api = createApi(cfg, fetchFn);
   const store = createStore({ api, seed, now, random, log });
   const views = Object.fromEntries(VIEWS.map((v) => [v, compile(sources[v], `views/${v}.html`)]));
+  const sample = VIEWS.some((v) => sources[v].includes(SAMPLE_MARK) || sources[v].includes(PRESET_MARK));
   const shared = VIEWS.some((v) => views[v].edits.some((e) => e.path.startsWith(`${GLOBAL}.`)));
   const redirects = createRedirects({ api, now });
   const siteHost = new URL(cfg.siteUrl).host;
@@ -144,7 +145,7 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
 <input id="path" name="path" type="text" autocomplete="off" placeholder="/">
 <button type="submit">開始預覽</button>
 </form>
-</main>`), { status: error ? 400 : 200, preview: true });
+</main>`, '\n<script src="/_core/preview.js"></script>'), { status: error ? 400 : 200, preview: true });
 
   async function preview(request, url) {
     if (request.method === 'GET' || request.method === 'HEAD') return previewForm();
@@ -161,6 +162,9 @@ export function createApp({ config, views: sources, seed, fetch: fetchFn = (...a
   }
 
   async function handle(request, env, ctx) {
+    // Sample texts are for this machine only. scripts/check-live.mjs stops an upload, but not "wrangler dev --tunnel" or "--remote", nor a
+    // deploy with other settings. What came through Cloudflare has this header, what "wrangler dev" gets on this machine has not.
+    if (sample && request.headers.has('cf-ray')) return respond(corePage(cfg, '還沒有上線', '<main class="core-card"><h1>這個網站還沒有上線</h1></main>'), { status: 403, preview: true });
     const url = new URL(request.url);
     const isPreview = url.pathname === '/_preview';
     const methods = isPreview ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD'];

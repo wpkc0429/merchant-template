@@ -54,10 +54,10 @@ export function fakeApi(docs = [], drafts = {}) {
     if (seo) { const r = api.redirects[u.searchParams.get('path')]; return r ? json({ from: u.searchParams.get('path'), to: r[0], status_code: r[1] ?? 301 }) : json({}, 404); }
     const path = u.pathname.replace('/api/v1/site/content', '');
     if (path === '') {
-      const etag = `L${createHash('sha256').update(JSON.stringify(api.docs.map((d) => [d.key, d.published_at, api.etag(d)]))).digest('hex').slice(0, 16)}`;
+      const etag = `L${createHash('sha256').update(JSON.stringify(api.docs.map((d) => [d.key, d.published_at, api.etag(d), d.version_tag]))).digest('hex').slice(0, 16)}`;
       if (headers.get('if-none-match') === `"${etag}"`) return new Response(null, { status: 304 });
       const quoted = (d) => (api.etag(d) ? `"${api.etag(d)}"` : ''); // '' = paywalled
-      return json({ schema_version: 1, documents: api.docs.map((d) => ({ key: d.key, type_key: d.type_key, title: d.title, published_at: d.published_at, etag: quoted(d), seo: d.seo })) }, 200, { etag: `"${etag}"` });
+      return json({ schema_version: 1, documents: api.docs.map((d) => ({ key: d.key, type_key: d.type_key, title: d.title, published_at: d.published_at, etag: quoted(d), ...(d.version_tag === undefined ? {} : { version_tag: d.version_tag }), seo: d.seo })) }, 200, { etag: `"${etag}"` });
     }
     const [, key, preview] = path.split('/');
     if (preview) {

@@ -145,6 +145,7 @@ history). Core syncs are run per merchant, **by a human, never an AI session** (
 git -C <template checkout> checkout v0.2.0
 node scripts/sync-core.mjs --from <template checkout> --dry-run     # shows added / changed / removed + design-layer actions
 node scripts/sync-core.mjs --from <template checkout> --yes         # (add --ack-design-actions when it asks)
+node <template checkout>/scripts/sync-core.mjs --site <site> --dry-run   # a brochure site: run from the template, see the skill
 git diff; git checkout -b core/v0.2.0; git commit -am "Sync core to v0.2.0"
 ```
 

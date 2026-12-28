@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { sampleProblems, writtenTexts } from '../scripts/check-live.mjs';
+import { platformFormProblems, sampleProblems, writtenTexts } from '../scripts/check-live.mjs';
 
 const PRESET = fileURLToPath(new URL('../', import.meta.url));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'brochure-live-'));
@@ -164,10 +164,26 @@ test('sample content: the local preview only, whatever else calls the build step
     assert.match(r.out, /sample text a2 \(price\)/);
   }
   assert.equal(live(dir, { WRANGLER_COMMAND: 'dev' }).code, 1, 'without --build the name is not looked at');
-  for (const args of [['--force'], ['--build', '--skip'], ['--confirm-all']]) assert.equal(live(dir, { WRANGLER_COMMAND: 'dev' }, ...args).code, 2, args.join(' '));
+  for (const args of [['--force'], ['--api', '--build'], ['--build', '--skip'], ['--confirm-all']]) assert.equal(live(dir, { WRANGLER_COMMAND: 'dev' }, ...args).code, 2, args.join(' '));
   // A folder in the place of the report is not "no report".
   rmSync(path.join(dir, 'setup/theme-report.json')); mkdirSync(path.join(dir, 'setup/theme-report.json'));
   assert.match(live(dir).out, /theme-report\.json cannot be read/);
+});
+
+test('the forms are compared with what the platform has; no answer is a warning', async () => {
+  const dir = site(), contact = path.join(dir, 'views/contact.html');
+  const ask = async (status, body, calls = []) => {
+    const warnings = [], out = await platformFormProblems(dir, (w) => warnings.push(w), async (url, init) => { calls.push([url, init.headers['X-Publishable-Key'], init.redirect]); if (!status) throw new TypeError('x'); return new Response(JSON.stringify(body), { status }); });
+    return [out, warnings.length, calls];
+  };
+  assert.deepEqual(await ask(500), [[], 0, []]); // no form, no question
+  writeFileSync(contact, readFileSync(contact, 'utf8').replace('</main>', '<form method="post" data-form="contact"><input name="name" required><button>送出</button></form></main>'));
+  const field = { key: 'name', label: '姓名', type: 'text', required: true };
+  assert.deepEqual(await ask(200, { key: 'contact', fields: [field], turnstile_required: false }), [[], 0, [['https://api.brochure-site.dev/api/v1/site/forms/contact/definition', 'pk_testkey123456', 'manual']]]);
+  const [bad] = await ask(200, { key: 'contact', fields: [field, { ...field, key: 'phone', type: 'phone' }], turnstile_required: true });
+  assert.equal(bad.length, 2, bad.join('\n'));
+  assert.match(bad.join('\n'), /on the platform: .*phone[^]*turnstileSiteKey in site\.config\.json is empty/);
+  for (const [status, body] of [[404, {}], [405, {}], [0], [302, {}], [200, {}], [200, null]]) assert.deepEqual((await ask(status, body)).slice(0, 2), [[], 1], String(status));
 });
 
 test('wrangler runs the check before every upload', () => {
@@ -176,5 +192,6 @@ test('wrangler runs the check before every upload', () => {
   // The keys of a preview in a terminal include one that opens a public tunnel.
   const { scripts } = JSON.parse(readFileSync(path.join(PRESET, 'package.json'), 'utf8'));
   assert.equal(scripts.dev, 'wrangler dev --show-interactive-dev-session=false');
-  assert.equal(scripts.deploy, 'node scripts/check-live.mjs && wrangler deploy --config wrangler.jsonc');
+  assert.equal(scripts.deploy, 'node scripts/release.mjs deploy');
+  assert.equal(scripts.rollback, 'node scripts/release.mjs rollback');
 });

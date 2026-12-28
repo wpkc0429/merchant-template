@@ -30,3 +30,4 @@
 
 `setup/theme-report.json` 的 `sample_content` 與 `confirmation` 只有人能改。`node scripts/check-live.mjs` 會列出還不能上線的原因；
 每次上傳到 Cloudflare 前都會自動執行，只有本機預覽（`npm run dev`）可以帶著示範內容，不要加 `--tunnel` 或 `--remote`，那會讓外人看得到。不要拿掉 `wrangler.jsonc` 的 `build`。
+`node scripts/release.mjs deploy` 與 `rollback` 會改變正式網站，只有人能執行。`releases.json` 由它自己寫，不要手改。

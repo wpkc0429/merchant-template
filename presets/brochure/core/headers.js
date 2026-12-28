@@ -30,7 +30,10 @@ export function securityHeaders(cfg, { api = false, turnstile = false } = {}) {
   };
 }
 
+/** Static files stay out of search engines on every host but the site's own, as the Worker's answers do: noindex for all, taken
+    off again for the one host. Cloudflare applies "/*" before a rule with a host, whatever the order in the file. */
 export const headersFile = (cfg) => [
   '# Derived file, do not edit: node scripts/render-headers.mjs writes it from core/headers.js and site.config.json.',
-  '/*', ...Object.entries(securityHeaders(cfg)).map(([k, v]) => `  ${k}: ${v}`), '',
+  '/*', ...Object.entries(securityHeaders(cfg)).map(([k, v]) => `  ${k}: ${v}`), '  X-Robots-Tag: noindex',
+  ...(cfg.siteUrl.startsWith('https:') ? ['', `https://${new URL(cfg.siteUrl).hostname}/*`, '  ! X-Robots-Tag'] : []), '',
 ].join('\n');

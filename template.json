@@ -81,6 +81,7 @@
   ],
   "templateOnlyPaths": [
     "scripts/new-merchant.mjs",
+    "scripts/sync-brochure.mjs",
     "scripts/gen-placeholders.mjs",
     "fonts/tools/",
     "presets/",

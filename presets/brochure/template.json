@@ -52,9 +52,11 @@
     "site.config.json",
     "site.theme.json",
     "setup/",
+    "releases.json",
     "wrangler.jsonc",
     "public/_headers"
   ],
+  "keepExtraPaths": [".claude/", ".github/"],
   "templateOnlyPaths": ["tests/", "README.md"],
   "manifests": {
     "storefront": "scripts/core.manifest.json",

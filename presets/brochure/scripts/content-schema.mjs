@@ -107,6 +107,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // Registered now, the made-up texts of the theme would become the first draft of every page on the platform.
   const report = path.join(root, 'setup', 'theme-report.json');
   if (schema && !problems.length && existsSync(report) && JSON.parse(readFileSync(report, 'utf8')).sample_content !== false) console.log(`NOTE  the views still hold the sample texts of the theme (setup/theme-report.json): do not register ${FILE} on the platform yet`);
-  if (!problems.length && !args[0]) console.log(schema ? `${FILE} fits the views` : 'nothing in the views is edited on the platform');
+  if (!problems.length && !args[0]) console.log(Object.keys(schema?.types ?? {}).length ? `${FILE} fits the views` : 'nothing in the views is edited on the platform');
   process.exit(problems.length ? 1 : 0);
 }

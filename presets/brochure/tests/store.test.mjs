@@ -173,6 +173,25 @@ test('more than 8 paywalled documents, which have no etag, are loaded once', asy
   assert.equal(docCalls(s), 46);
 });
 
+test('a paywalled document with a version_tag: any change of it counts, also without a new publish', async () => {
+  const s = site({ docs: [doc('a', { version_tag: '"0123456789abcdef"' })] });
+  s.api.paywalled.add('a');
+  await s.request('/news');
+  assert.equal(index(s.kv).docs[0].version, '~0123456789abcdef');
+  await s.later().request('/news');
+  assert.equal(docCalls(s), 1);
+  s.api.docs[0].version_tag = '"fedcba9876543210"';
+  s.api.docs[0].seo = { ...s.api.docs[0].seo, noindex: true };
+  assert.match((await s.later().request('/news/a')).html, /name="robots" content="noindex"/);
+  assert.deepEqual([docCalls(s), index(s.kv).docs[0].version], [2, '~fedcba9876543210']);
+  for (const odd of [null, {}, '', 'a b', 'x'.repeat(65)]) {
+    const t = site({ docs: [doc('a', { version_tag: odd })] });
+    t.api.paywalled.add('a');
+    await t.request('/news');
+    assert.equal(index(t.kv).docs[0].version, `~${Date.parse('2026-12-01T02:00:00Z')}`, String(odd));
+  }
+});
+
 test('a document that goes behind a paywall loses its full text at once, even when it cannot be loaded', async () => {
   const s = site({ docs: [doc('a', { content: { body: '<p>全文</p>' } })] });
   assert.match((await s.request('/news/a')).html, /全文/);
