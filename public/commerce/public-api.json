@@ -19,11 +19,14 @@
     "register", "login", "logout",
     "requestPasswordReset", "completePasswordReset",
     "loadProfile", "loadPointHistory",
-    "listOrders", "loadOrder", "loadOrderShipments", "startPayment", "cancelOrder"
+    "listOrders", "loadOrder", "loadOrderShipments", "startPayment", "cancelOrder",
+    "listAddresses", "saveAddress", "deleteAddress",
+    "confirmEmail", "resendVerification"
   ],
   "ShopCommerce.checkout": [
     "newKey", "getOrderToken", "placeOrder",
-    "startPayment", "redirectToPayment", "loadOrderStatus", "cancelOrder"
+    "startPayment", "redirectToPayment", "loadOrderStatus", "cancelOrder",
+    "promoEnabled", "confirmCancel"
   ],
   "ShopCommerce.booking": [
     "rules", "services", "staff", "availability",
