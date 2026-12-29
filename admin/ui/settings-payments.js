@@ -38,7 +38,7 @@ export function paymentsPage(ctl) {
       blockers);
   }
 
-  function formCard(st, message, redraw) {
+  function formCard(st, message, redraw, problem) {
     const first = !(st.hashKeySet && st.hashIvSet);
     const panel = secretPanel();
     if (!panel.closed) return { card: h("section", { class: "card" }, h("p", { class: "notice", "data-testid": "pay-unsupported" }, coreText("st.unsupported"))), mount() {} };
@@ -49,7 +49,7 @@ export function paymentsPage(ctl) {
       h("option", { value: "" }, coreText("st.pay.choose.default")), ...[...new Set([...ctl.choosePayment, ...(st.choosePayment ? [st.choosePayment] : [])])].map((c) => h("option", { value: c }, c)));
     choose.value = st.choosePayment || "";
     const chooseError = h("p", { class: "field__error", id: "pay-choose-e", role: "alert", "data-testid": "pay-choose-error" });
-    const general = h("p", { class: "field__error", role: "alert", "data-testid": "pay-error" });
+    const general = h("p", { class: "field__error", role: "alert", "data-testid": "pay-error" }, problem || "");
     const status = h("p", { class: "sf__status", role: "status", "data-testid": "pay-status" }, message || "");
     const save = button(coreText("st.pay.save"), { kind: "primary", type: "submit", "data-testid": "pay-save" });
     const byPointer = { "/merchant_id": merchant, "/hash_key": key, "/hash_iv": iv };
@@ -62,7 +62,7 @@ export function paymentsPage(ctl) {
         try {
           const r = await ctl.save({ merchantId: merchant.input.value, hashKey: key.input.value, hashIv: iv.input.value, choosePayment: choose.value }, st);
           if (!ctl.alive()) { clearSecrets(); return; }
-          if (r === null) return; // declined: nothing was sent, what was typed stays
+          if (r === null) return; // declined (before anything was sent, or after the platform refused and stored nothing): what was typed stays
           clearSecrets();
           toast(coreText("st.pay.saved"), "ok");
           redraw(r, coreText("st.pay.saved"));
@@ -70,6 +70,12 @@ export function paymentsPage(ctl) {
           if (e && e.reason !== "invalid_input") clearSecrets(); // it reached (or may have reached) the platform: nothing typed stays in the page
           if (!ctl.alive()) return;
           const p = errorParts(e);
+          if (e && e.reason === "changed") { // somebody else saved meanwhile: show what is stored now
+            let now = null;
+            try { now = await ctl.load(); } catch { /* the sentence is said on the form as it is */ }
+            if (!ctl.alive()) return;
+            if (now) { draw(now, "", p.message); return; }
+          }
           let placed = false;
           for (const [ptr, f] of Object.entries(byPointer)) if (p.fields[ptr]) { f.set(p.fields[ptr]); placed = true; }
           if (p.fields["/choose_payment"]) { chooseError.textContent = p.fields["/choose_payment"]; placed = true; }
@@ -88,8 +94,8 @@ export function paymentsPage(ctl) {
     return { card, mount: () => panel.attach(card) }; // mounted once the card is in the page: the panel reads the design's tokens from its computed style
   }
 
-  function draw(st, message = "") {
-    const f = formCard(st, message, draw);
+  function draw(st, message = "", problem = "") {
+    const f = formCard(st, message, draw, problem);
     body.replaceChildren(statusCard(st), envCard(st), f.card);
     f.mount();
   }

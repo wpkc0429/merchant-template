@@ -49,9 +49,20 @@ export function cancelOrder(shopID, id, { reasonCode, reason } = {}) {
   if (reason) body.reason = reason;
   return api("POST", `${base(shopID)}/orders/${id}/cancel`, Object.keys(body).length ? body : undefined);
 }
-/** Declares that the manual refund of a cancelled order was done outside the system (needs order.refund). note is optional. */
-export const markRefundHandled = (shopID, id, note) =>
-  api("POST", `${base(shopID)}/orders/${id}/refund-handled`, note ? { note } : undefined);
+/**
+ * Declares that the manual refund of an order (cancelled, returned, or paid more than once) was done outside the system (needs order.refund). note is optional.
+ * payments: how many successful payments the screen showed; the platform refuses when there is another one by now. An older platform does not tell the count: then it is not sent.
+ */
+export function markRefundHandled(shopID, id, note, payments) {
+  const body = {};
+  if (note) body.note = note;
+  if (Number.isInteger(payments)) body.expected_succeeded_payments = payments;
+  return api("POST", `${base(shopID)}/orders/${id}/refund-handled`, Object.keys(body).length ? body : undefined);
+}
+/** What a refund is about: "" (paid once), "extra" (paid more than once, the order goes on: only the extra money) or "all" (paid more than once, and cancelled or returned). */
+export const repeatedPayment = (o) => (o.duplicate_payment !== true ? "" : o.status === ORDER_STATUS.CANCELLED || o.fulfillment_status === FULFILLMENT.RETURNED ? "all" : "extra");
+/** What decides how much is owed is the same in both readings of an order. */
+export const sameOwed = (a, b) => ["status", "fulfillment_status", "succeeded_payments"].every((k) => a[k] === b[k]);
 
 // Free text from a screen: control and bidi-control characters become spaces, then trimmed.
 const cleanText = (v) => [...String(v ?? "")].map((c) => { const n = c.codePointAt(0); return n < 32 || (n >= 127 && n <= 159) || n === 0x2028 || n === 0x2029 || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069) ? " " : c; }).join("").trim();

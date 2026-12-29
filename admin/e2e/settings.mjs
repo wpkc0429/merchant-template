@@ -141,6 +141,7 @@ const server = createServer(async (req, res) => {
         if (S.ecpayPut === "500") return out(500, { error: { code: "boom", message: `RAW ${body && body.hash_key}` } });
         if (S.ecpayPut === "422echo") return out(422, { error: { code: "validation_failed", message: `hash_key ${body && body.hash_key} is not valid, hash_iv ${body && body.hash_iv}`, details: [{ pointer: "/hash_key", message: String(body && body.hash_key) }, { pointer: "/hash_iv", message: String(body && body.hash_iv) }] } });
         if (S.ecpayPut === "stage") return out(422, { error: { code: "validation_failed", message: "stage id", details: [{ pointer: "/merchant_id", code: "stage_merchant_id", message: "x" }] } });
+        if (S.ecpayPut === "pending" && body.confirm_pending_payments !== true) return out(409, { error: { code: "production_payments_pending", message: "RAW pending", details: { count: 2, confirm: "confirm_pending_payments" } } });
         const first = !S.ecpay.configured;
         if (first && (!body.hash_key || !body.hash_iv)) return out(422, { error: { code: "validation_failed", message: "required", details: [{ pointer: !body.hash_key ? "/hash_key" : "/hash_iv", message: "required" }] } });
         S.ecpay = { ...S.ecpay, configured: true, merchant_id: body.merchant_id, hash_key_configured: true, hash_iv_configured: true, choose_payment: "choose_payment" in body ? body.choose_payment : S.ecpay.choose_payment, updated_at: "2026-11-29T01:00:00Z", production_blockers: ["deployment_disabled"] };
@@ -234,7 +235,7 @@ const shot = (pg, name) => pg.screenshot({ path: join(SHOTS, name + ".png"), ful
 const dlg = (pg) => pg.locator("dialog[open]");
 const yes = (pg) => pg.locator('dialog[open] [data-testid="confirm-yes"]');
 const dlgText = (pg) => dlg(pg).first().innerText();
-const answer = async (pg, ok) => { await pg.waitForSelector("dialog[open]"); if (ok) await yes(pg).click(); else await dlg(pg).locator("button").first().click(); await pg.waitForFunction(() => !document.querySelector("[data-core=\"dialog\"]")); };
+const answer = async (pg, ok) => { await pg.waitForSelector("dialog[open]"); const asked = await pg.waitForSelector("[data-core=\"dialog\"]", { state: "attached" }); if (ok) await yes(pg).click(); else await dlg(pg).locator("button").first().click(); await pg.waitForFunction((el) => !el.isConnected, asked); }; // THIS dialog is gone: the next one may open at once, and "no dialog at all" would then never be seen
 const waitText = async (pg, sel, re) => { try { await pg.waitForFunction(([s, r]) => { const e = document.querySelector(s) || (window.__dq && window.__dq(s)); return e && new RegExp(r).test(e.innerText || e.textContent || ""); }, [sel, re.source], { timeout: 10000 }); } catch (e) { console.error('  waitText timeout for ' + sel + ' ' + re + ' -> page text: ' + (await pg.evaluate(() => document.body.innerText + ' || ' + (window.__dqa('[role=alert],[role=status],dialog').map((x) => x.innerText).join(' / ')) + ' secure=' + window.isSecureContext + ' clip=' + typeof navigator.clipboard)).slice(0, 600)); throw e; } };
 const apiWrites = () => reqLog.filter((r) => r.method !== "GET");
 
@@ -413,6 +414,27 @@ try {
     check(`platform ${mode}: a fixed text on the page (${expectText}), never the platform's words`, errs.includes(expectText) && !/RAW|PLATFORM|is not valid/.test(errs), errs);
     check(`platform ${mode}: the secret inputs are emptied (it reached the platform)`, (await o.pg.inputValue(T("pay-hash-key"))) === "" && (await o.pg.inputValue(T("pay-hash-iv"))) === "");
     await leakScan(o.pg, `platform ${mode}`, { allowedReq: [PAY_PUT], which: [KEY2, IV2], ctx: o.ctx, platformEchoes: true });
+    await o.ctx.close();
+  }
+  for (const width of [390, 1280]) { // customers are paying with the stored keys
+    const stored = { ...baseEcpay(), configured: true, merchant_id: "3002607", hash_key_configured: true, hash_iv_configured: true, environment: "production", updated_at: "2026-11-01T01:00:00Z" };
+    const o = await open("/settings/payments", { width, ecpayPut: "pending", ecpay: stored, expect: [{ path: "/api/v1/admin/sites/1/ecpay-credentials", status: 409 }] });
+    const pg = o.pg, second = () => pg.waitForFunction(() => /還有客人正在付款/.test(window.__dq("dialog[open]")?.innerText || ""));
+    await pg.waitForSelector(T("pay-form")); await pg.fill(T("pay-hash-key"), KEY2); await pg.fill(T("pay-hash-iv"), IV2);
+    await pg.locator(T("pay-save")).click(); await yes(pg).click(); await second();
+    const words = await dlgText(pg);
+    check(`payments pending ${width}: the second question: how many, what it means, and no raw text`, words.includes("還有 2 筆付款正在進行") && words.includes("認不出來") && !/RAW/.test(words) && (await overflow(pg)) <= 0, words);
+    await pg.screenshot({ path: join(SHOTS, `owner-payments-pending-${width}.png`) });
+    await dlg(pg).locator("button").first().click(); await pg.waitForFunction(() => !document.querySelector("[data-core=\"dialog\"]"));
+    check(`payments pending ${width}: no: one PUT in all, what was typed stays, nothing claimed`, S.ecpayPuts.length === 1 && (await pg.inputValue(T("pay-hash-key"))) === KEY2 && (await pg.inputValue(T("pay-hash-iv"))) === IV2 && (await pg.locator(T("pay-status")).innerText()) === "");
+    await pg.locator(T("pay-save")).click(); await yes(pg).click(); await second(); S.ecpay = { ...S.ecpay, merchant_id: "3009999", updated_at: "2026-11-02T01:00:00Z" }; await yes(pg).click();
+    await pg.waitForFunction(() => /在你打開之後有變動/.test(window.__dq('[data-testid="pay-error"]')?.innerText || ""));
+    check(`payments pending ${width}: somebody else saved meanwhile: not sent, the form shows what is stored now, the keys are gone`, S.ecpayPuts.length === 2 && (await pg.inputValue(T("pay-merchant-id"))) === "3009999" && (await pg.inputValue(T("pay-hash-key"))) === "");
+    await shot(pg, `owner-payments-pending-changed-${width}`);
+    await pg.fill(T("pay-hash-key"), KEY2); await pg.fill(T("pay-hash-iv"), IV2); await pg.locator(T("pay-save")).click(); await yes(pg).click(); await second(); await yes(pg).click();
+    await pg.waitForFunction(() => /./.test(window.__dq('[data-testid="pay-status"]')?.innerText || ""));
+    check(`payments pending ${width}: yes: sent once more with the confirmation, the inputs emptied`, S.ecpayPuts.length === 4 && JSON.parse(S.ecpayPuts[3]).confirm_pending_payments === true && JSON.parse(S.ecpayPuts[3]).hash_key === KEY2 && (await pg.inputValue(T("pay-hash-key"))) === "");
+    await leakScan(pg, `payments pending ${width}`, { allowedReq: [PAY_PUT], which: [KEY2, IV2], ctx: o.ctx });
     await o.ctx.close();
   }
   {

@@ -31,7 +31,7 @@ test('the changelog has a v0.10.0 section above v0.9.0 with an accurate Design-l
 test('the default views use the new copy keys, every key is defined in both copy files, and design/ matches design-defaults/ for the changed views', () => {
   const keys = (s) => new Set([...s.matchAll(/^ {2}"([^"]+)":/gm)].map((m) => m[1]));
   const d = keys(f('admin/design-defaults/copy.js')), m = keys(f('admin/design/copy.js'));
-  for (const k of ['refund.badge.needed', 'refund.mark.button', 'refund.err.alreadyHandled', 'refund.err.notNeeded', 'orders.refund.1', 'reports.refund.label', 'order.cancel.paidWarn', 'cancelReason.other', 'cancelBlocked.shipped']) assert.ok(d.has(k) && m.has(k), k);
+  for (const k of ['refund.badge.needed', 'refund.mark.button', 'refund.err.alreadyHandled', 'refund.err.notNeeded', 'refund.err.countChanged', 'refund.err.changed', 'refund.titleOnly', 'refund.pending.extra', 'refund.pending.extraCancelled', 'refund.pending.extraReturned', 'orders.refund.1', 'reports.refund.label', 'order.cancel.paidWarn', 'cancelReason.other', 'cancelBlocked.shipped']) assert.ok(d.has(k) && m.has(k), k);
   assert.ok(![...d].some((k) => /^confirm\.markRefundHandled\./.test(k)), 'the core-owned confirmation has no copy key');
   for (const p of ['views/order-detail.js', 'views/orders.js', 'views/reports.js', 'parts/order-parts.js']) assert.equal(f(`admin/design/${p}`), f(`admin/design-defaults/${p}`), p);
   const detail = f('admin/design-defaults/views/order-detail.js');

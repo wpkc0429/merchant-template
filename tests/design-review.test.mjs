@@ -57,7 +57,7 @@ test('the five fixed warnings carry the approved texts, are in WARNED_CONFIRM_ID
     for (const part of ['title', 'text', 'yes']) { const k = `confirm.${id}.${part}`; assert.ok(!f('admin/design-defaults/copy.js').includes(`"${k}"`) && !f('admin/design/copy.js').includes(`"${k}"`), `${k} must NOT be a copy key (core text)`); }
     assert.ok(!new RegExp(`confirm\\.${id}\\.(warn|message)`).test(f('admin/design-defaults/copy.js') + f('admin/design/copy.js')), `${id} has no warning or message copy key`);
   }
-  assert.equal(WARNED_CONFIRM_IDS.length, 14 + 5 + 7 + 1, 'the 19 of v0.5.0 plus the seven of D31 plus markRefundHandled (v0.10.0)');
+  assert.equal(WARNED_CONFIRM_IDS.length, 14 + 5 + 7 + 1 + 1, 'the 19 of v0.5.0 plus the seven of D31 plus markRefundHandled (v0.10.0) plus replaceEcpayKeys (v0.15.0)');
 });
 
 test('review code: no console output, no HTML injection, nothing that can put a signed URL into storage, an address or a log', () => {

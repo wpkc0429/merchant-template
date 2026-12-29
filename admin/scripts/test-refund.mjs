@@ -25,7 +25,7 @@ const PREVIEW = MODE === "preview";
 // ── a tiny DOM: enough for h(), buttons and the core dialog (the shadow-less path of ui/kit.js) ──
 class FNode {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.dataset = {}; this.style = { setProperty() {} }; this.classList = { add() {}, remove() {}, toggle() {} }; this.className = ""; this.disabled = false; this.parent = null; }
-  append(...k) { for (const c of k) { c.parent = this; this.children.push(c); } }
+  append(...k) { for (const x of k) { const c = typeof x === "string" ? textNode(x) : x; c.parent = this; this.children.push(c); } }
   replaceChildren(...k) { this.children = []; this.append(...k); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
@@ -42,7 +42,7 @@ const textNode = (s) => { const n = new FNode("#text"); n.text = String(s); retu
 const all = (n, out = []) => { out.push(n); for (const c of n.children) all(c, out); return out; };
 const dialogs = [];
 let auto = "yes"; // how the fake person answers: "yes" | "no"
-const seenDialogs = [];
+const seenDialogs = [], toasts = new FNode("div"); // where the page says things
 function answerDialog(d) {
   const nodes = all(d);
   const buttons = nodes.filter((n) => n.tag === "button");
@@ -51,7 +51,7 @@ function answerDialog(d) {
   if (btn) for (const f of btn.listeners.click || []) f({ isTrusted: true });
 }
 g.Node = FNode;
-g.document = { createElement: (t) => new FNode(t), createTextNode: textNode, createComment: () => new FNode("#comment"), body: new FNode("body"), head: new FNode("head"), documentElement: new FNode("html"), getElementById: () => null };
+g.document = { createElement: (t) => new FNode(t), createTextNode: textNode, createComment: () => new FNode("#comment"), body: new FNode("body"), head: new FNode("head"), documentElement: new FNode("html"), getElementById: () => null, querySelector: () => toasts };
 g.window = { ADMIN_CONFIG: PREVIEW ? { preview: { kind: "version", tag: "design-2026-11-01", expiresAt: "2999-01-01T00:00:00Z" } } : {}, scrollTo() {}, addEventListener() {}, open: () => null };
 g.location = { hostname: "localhost", origin: "http://localhost:3001", hash: "", href: "http://localhost:3001/", reload() {} };
 g.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -113,6 +113,7 @@ const conflict = (code) => ({ status: 409, body: { error: { code: "conflict", me
 const { REFUND, CANCEL_REASON, canCancelOrder, listOrders, validateCancelInput, validateRefundNote, cancelBlockedReason, refundState } = await imp("lib/orders.js");
 const api = JSON.parse((await import("node:fs")).readFileSync(path.join(ROOT, "lib/public-api.json"), "utf8"));
 const { fixedWarning } = await imp("core/warnings.js");
+const { makeContext } = await imp("core/context.js");
 const urlOf = (c) => c.url.replace(/\?.*$/, "");
 
 // 1. what the design layer may use
@@ -241,6 +242,69 @@ if (!PREVIEW) {
   asR("viewer"); reset();
   e = await rejects(() => actions.markRefundHandled(41, {}));
   ok("refund: order.view alone is not enough", e && e.kind === "permission" && calls.length === 0);
+}
+
+// 6b. paid more than once (platform change payment-safety): what is owed, what the declaration is about, and an order that is not what the screen showed
+if (!PREVIEW) {
+  const RH = OID + "/refund-handled", COUNT = "成功付款的筆數剛剛變了", MOVED = "在你打開之後有變動";
+  const owes = (o = {}) => order({ payment_status: 1, refund_state: 1, succeeded_payments: 1, duplicate_payment: false, ...o }), twice = (o = {}) => owes({ succeeded_payments: 2, duplicate_payment: true, ...o });
+  const reads = (...list) => on("GET", OID, ({ n }) => ({ body: list[Math.min(n, list.length) - 1] })), sent = () => posts().map((c) => c.body);
+  const mark = (shown, note = "") => actions.markRefundHandled(41, { note, shown });
+  asR("owner");
+
+  reset(); reads(twice()); on("POST", RH, { body: twice({ refund_state: 2 }) });
+  let r = await mark(twice());
+  ok("repeat: the count that was seen goes along, no other field", r.ok === true && JSON.stringify(sent()) === '[{"expected_succeeded_payments":2}]', JSON.stringify(sent()));
+  ok("repeat: the question is about the extra money, and that the order goes on", seenDialogs[0].detail === coreText("refund.detail.extra", { id: 41 }) && /照常進行/.test(seenDialogs[0].detail), seenDialogs[0].detail);
+  for (const [name, o] of [["cancelled", { status: 1 }], ["returned", { fulfillment_status: 3 }]]) {
+    reset(); reads(twice(o)); on("POST", RH, { body: twice({ refund_state: 2 }) }); await mark(twice(o), "轉帳");
+    ok(`repeat and ${name}: the question is about all of it, with the note below`, seenDialogs[0].detail === `${coreText("refund.detail.all", { id: 41 })}\n${coreText("refund.detail.note", { note: "轉帳" })}` && JSON.stringify(sent()) === '[{"note":"轉帳","expected_succeeded_payments":2}]', seenDialogs[0].detail);
+  }
+  reset(); reads(owes({ status: 1 })); on("POST", RH, { body: owes({ refund_state: 2 }) }); await mark(owes({ status: 1 }));
+  ok("paid once: no word about a second payment; the count goes along all the same", seenDialogs[0].detail === "" && JSON.stringify(sent()) === '[{"expected_succeeded_payments":1}]');
+
+  for (const [name, now] of [["a cancellation", { status: 1 }], ["a return", { fulfillment_status: 3 }], ["another payment", { succeeded_payments: 3 }]]) {
+    reset(); reads(twice(now)); on("POST", RH, { body: {} });
+    let e = await rejects(() => mark(twice()));
+    ok(`${name} since the screen was read: refused before the question, nothing sent`, e && e.kind === "state" && e.message.includes(MOVED) && posts().length === 0 && seenDialogs.length === 0, e && e.message);
+    reset(); reads(twice(), twice(now)); on("POST", RH, { body: {} });
+    e = await rejects(() => mark(twice()));
+    ok(`${name} while the question is open: nothing sent`, e && e.kind === "state" && e.message.includes(MOVED) && posts().length === 0 && seenDialogs.length === 1, e && e.message);
+  }
+  reset(); reads(twice(), twice({ refund_state: 2 })); let e = await rejects(() => mark(twice()));
+  ok("marked by somebody else while the question is open: said, nothing sent", e && e.message === t("refund.err.alreadyHandled") && posts().length === 0);
+  reset(); reads(twice()); on("POST", RH, conflict("succeeded_payments_changed")); e = await rejects(() => mark(twice()));
+  ok("another payment in the last moment: its own words, kind state (the screen reads the order again)", e && e.kind === "state" && e.message.includes(COUNT) && posts().length === 1, e && e.message);
+  reset(); reads(twice()); on("POST", RH, conflict("something_new")); e = await rejects(() => mark(twice()));
+  ok("a 409 with a code nobody knows: 'it changed', never 'no refund is needed'", e && e.kind === "state" && e.message.includes(MOVED));
+  reset(); reads(twice()); on("POST", RH, { status: 409, body: { error: { code: "conflict", message: "x" } } }); e = await rejects(() => mark(twice()));
+  ok("a 409 without a code: the same", e && e.kind === "state" && e.message.includes(MOVED));
+  reset(); reads(order({ status: 1, payment_status: 1, refund_state: 1 })); on("POST", RH, { body: {} }); await mark(order({ status: 1, payment_status: 1, refund_state: 1 }), "x");
+  ok("a platform without the new fields: the body is what it always was", JSON.stringify(sent()) === '[{"note":"x"}]' && seenDialogs[0].detail === coreText("refund.detail.note", { note: "x" }));
+
+  // the screen, both design layers
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((f) => setImmediate(f)); };
+  for (const layer of ["design", "design-defaults"]) {
+    const L = (s) => `${layer}: ${s}`, view = (await imp(`${layer}/views/order-detail.js`)).default;
+    const open = async () => {
+      on("GET", OID + "/payments", { body: { payments: [] } }); on("GET", OID + "/shipments", { body: { shipments: [] } });
+      const root = new FNode("div"); await view(root, makeContext({ routeId: "orderDetail", params: { id: "41" } })); await settle();
+      const at = (id) => all(root).find((n) => (n.attrs["data-testid"] || n.dataset.testid) === id);
+      return { root, at, hint: () => at("refund-pending-text")?.textContent || "", go: async () => { for (const f of at("refund-form").listeners.submit) f({ preventDefault() {} }); await settle(); } };
+    };
+    const old = order({ status: 1, payment_status: 1, refund_state: 1 });
+    reset(); reads(old); let v = await open();
+    ok(L("paid once, or a platform that does not tell: no word about a cancellation, a return or a second payment"), v.hint() === t("refund.pending.text") && !/取消|退貨|重複|undefined|NaN/.test(v.hint()), v.hint());
+    for (const [name, o, yes, no] of [["the order goes on", {}, "只退多收的那 1 筆，訂單照常進行，不影響出貨", /取消|退貨/], ["cancelled", { status: 1 }, "2 筆都要退給客人，已經退過的不用再退", /只退|照常/], ["returned", { fulfillment_status: 3 }, "除了退貨的款項，多收的 1 筆也要退給客人", /只退|照常/]]) {
+      reset(); reads(twice(o)); v = await open(); ok(L(`paid twice, ${name}`), v.hint().includes(yes) && v.hint().includes("2 筆付款") && !no.test(v.hint()), v.hint());
+    }
+    reset(); reads(twice({ succeeded_payments: 3 })); v = await open(); ok(L("paid three times: two of them go back"), v.hint().includes("只退多收的那 2 筆"), v.hint());
+    reset(); reads(twice()); v = await open(); ok(L("an order that goes on is not headed 取消"), v.root.textContent.includes(t("refund.titleOnly")) && !v.root.textContent.includes(t("refund.title")));
+    // the screen hands the order it shows to the core, and reads it again after a refusal; the note stays
+    let first = true; reset(); on("GET", OID, () => ({ body: first ? twice() : twice({ succeeded_payments: 3 }) })); on("POST", RH, { body: {} }); v = await open(); first = false;
+    const note = v.at("refund-note-input"); note.value = "寫好的"; for (const f of note.listeners.input || []) f({}); await v.go();
+    ok(L("another payment since the page was read: nothing sent, the page shows it, the note stays"), posts().length === 0 && seenDialogs.length === 0 && v.hint().includes("3 筆付款") && v.at("refund-note-input").value === "寫好的", `${v.hint()} ${v.at("refund-note-input").value}`);
+  }
 }
 
 // 7. preview / read-only host

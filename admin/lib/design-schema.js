@@ -47,6 +47,8 @@ export const WARNED_CONFIRM_IDS = ["cancelOrder", "shipDelivered", "shipReturned
   "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign",
   // settings and manual points (D31): a point adjustment is permanent (the ledger has no delete); the other six sit on core-owned screens (no copy key at all, lib/fixed-text.js CORE_CONFIRM_IDS)
   "adjustPoints", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret",
+  // replacing the ECPay keys while customers are paying: those payments can not be recognised afterwards (core-owned title and buttons)
+  "replaceEcpayKeys",
   // manual refund tracking (admin-refund-support): declaring a refund done cannot be undone; core-owned title and buttons
   "markRefundHandled"];
 

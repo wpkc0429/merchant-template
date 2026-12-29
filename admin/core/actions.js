@@ -301,7 +301,8 @@ async function adjustMemberPoints(memberId, input) {
 const conflictCode = (e) => (e instanceof ApiError && e.status === 409 && e.body?.error?.details && typeof e.body.error.details.code === "string" ? e.body.error.details.code : "");
 const CANCEL_BLOCKED = ["shipped", "refunding", "already_cancelled"]; // the 409 / cancel_blocked_reason codes that have their own calm text; anything else gets the generic one
 const cancelBlockedError = (why) => blocked("notCancellable", CANCEL_BLOCKED.includes(why) ? t(`cancelBlocked.${why}`) : t("err.cancelBlocked"));
-const refundConflict = (code) => blocked(code === "refund_already_handled" ? "refundAlreadyHandled" : "refundNotNeeded", t(code === "refund_already_handled" ? "refund.err.alreadyHandled" : "refund.err.notNeeded"));
+const REFUND_CONFLICT = { refund_already_handled: ["refundAlreadyHandled", "refund.err.alreadyHandled"], refund_not_needed: ["refundNotNeeded", "refund.err.notNeeded"], succeeded_payments_changed: ["refundCountChanged", "refund.err.countChanged"] };
+const refundConflict = (code) => { const [reason, key] = REFUND_CONFLICT[code] || ["refundChanged", "refund.err.changed"]; return blocked(reason, t(key)); };
 
 /**
  * input (optional) = {reasonCode: one of ctx.enums.CANCEL_REASON values | "", reason: free text up to ctx.enums.CANCEL_REASON_MAX characters}.
@@ -325,21 +326,30 @@ async function cancelOrder(id, input = {}) {
 }
 
 /**
- * Declares that the manual refund of a cancelled order was made outside the system (owner only: order.refund). input = {note: optional text, up to
- * ctx.enums.REFUND_NOTE_MAX characters}. The declaration is not verified by the platform and cannot be undone, so the core always asks first.
- * Resolves {ok: true} or {cancelled: true}; a 409 (nothing to mark, or already marked) throws an ActionError of kind "state" with a calm text.
+ * Declares that the manual refund of an order was made outside the system (owner only: order.refund). input = {note: optional text, up to
+ * ctx.enums.REFUND_NOTE_MAX characters; shown: the order as the screen has it}. The declaration is not verified by the platform and cannot be undone, so the core always asks first.
+ * What was paid back is what the screen said, so a cancellation, a return or another payment since then is a refusal (also while the question is open), and the number of
+ * payments goes along when the platform tells it.
+ * Resolves {ok: true} or {cancelled: true}; a 409 (nothing to mark, already marked, changed) throws an ActionError of kind "state" with a calm text.
  */
 async function markRefundHandled(id, input = {}) {
   need("order.refund", "order.view");
   const n = orders.validateRefundNote(input?.note);
   if (!n.ok) throw invalid({ "/note": t("refund.err.noteLong", { max: orders.REFUND_NOTE_MAX }) });
-  const o = await orders.getOrder(S(), id);
-  const st = orders.refundState(o);
-  if (st !== orders.REFUND.NEEDED) throw refundConflict(st === orders.REFUND.HANDLED ? "refund_already_handled" : "refund_not_needed");
-  if (!(await ask("confirm.markRefundHandled", { id: o.id }, { danger: false, detail: n.note ? coreText("refund.detail.note", { note: n.note }) : "" }))) return CANCELLED;
-  try { await orders.markRefundHandled(S(), o.id, n.note); } catch (e) {
-    const code = conflictCode(e);
-    if (code === "refund_not_needed" || code === "refund_already_handled") throw refundConflict(code);
+  const shop = S();
+  const fresh = async (was) => {
+    const now = await orders.getOrder(shop, id), st = orders.refundState(now);
+    if (st !== orders.REFUND.NEEDED) throw refundConflict(st === orders.REFUND.HANDLED ? "refund_already_handled" : "refund_not_needed");
+    if (S() !== shop || (was && !orders.sameOwed(now, was))) throw refundConflict("changed");
+    return now;
+  };
+  const o = await fresh(input?.shown);
+  const about = orders.repeatedPayment(o);
+  const detail = [about && coreText(`refund.detail.${about}`, { id: o.id }), n.note && coreText("refund.detail.note", { note: n.note })].filter(Boolean).join("\n");
+  if (!(await ask("confirm.markRefundHandled", { id: o.id }, { danger: false, detail }))) return CANCELLED;
+  await fresh(o);
+  try { await orders.markRefundHandled(shop, o.id, n.note, o.succeeded_payments); } catch (e) {
+    if (e?.status === 409) throw refundConflict(conflictCode(e));
     throw e;
   }
   return { ok: true };
