@@ -1020,3 +1020,6 @@ select.field-input { appearance: auto; text-overflow: ellipsis; }
 /* ---------- E-mail verification notice on the account page ---------- */
 .verify-ask { margin-top: 18px; }
 .verify-ask .auth-form { margin-top: 0; }
+
+/* ---------- Guest order page: the cancel button on its own line ---------- */
+.order-cancel { margin: 12px 0 20px; }

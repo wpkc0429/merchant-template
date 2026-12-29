@@ -58,6 +58,16 @@ New default look (folded into this unreleased section; human-reviewed core chang
 
 Design-layer action: none
 
+Shopper features the platform already supports (folded into this unreleased section; human-reviewed core change, no version bump, tag or release by this entry). All additions: every existing `ShopCommerce` call and result keeps its shape, so a design that does not use them keeps working unchanged. New functions, to be listed in `public/commerce/public-api.json` with the re-lock: `checkout.promoEnabled`, `checkout.confirmCancel`, `member.listAddresses`, `member.saveAddress`, `member.deleteAddress`, `member.confirmEmail`, `member.resendVerification`.
+
+- Discount code: `checkout.placeOrder` takes an optional `promoCode`, sent only when the new optional `SHOP_CONFIG.promoCodes` is `true` (absent = off; the platform has no public answer to "are codes on" and silently ignores a code when they are not). The amounts are the platform's and are known only once the order exists, so the created order then carries `discount` and `promo: { applied, code, discount }`, and the design shows them before the payment page.
+- Address book: 404 = off, asked once per page load. A write without a readable answer is `maybeSent` (the platform has no idempotency key here): read the list again.
+- Cancelling an order: `checkout.confirmCancel(orderId?)` owns the whole step (reads the order again, asks in a native dialog whose warning text is fixed in the core, sends once, reads the order back when the outcome is unknown). The dialog is built in `<body>`; a design styles `.cancel-dialog*`.
+- E-mail verification: `member.js` takes the token of `#/verify-email/<token>` out of the address bar while it loads, before any design code, and keeps it in a closure; `loadProfile` adds `emailVerified` only when the platform sends it.
+- `tests/e2e/serve-storefront.mjs` accepts `E2E_EXTRA_CONFIG` (JSON) for more config keys in one run.
+
+Design-layer action: optional. Copy the screens from the template's `public/app.js` and the matching blocks of `public/styles.css` (address book, order amounts, `.cancel-dialog`, `.order-cancel`, `.verify-ask`). A site that wants discount codes also needs a human to add `promoCodes: true` to `public/config.js`, after the platform side is on.
+
 Font packs (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): two more subset heading packs, both SIL OFL 1.1, installed but not selected (every DESIGN.md keeps `fonts.heading: "system"` until a human chooses).
 
 - `sans-tc-900`, family alias `Heading Sans Black`: Noto Sans TC (google/fonts commit 3be1884c48c3e45b52ecc725676a08f87776373e, `NotoSansTC[wght].ttf` version 2.004) instanced at wght 900, the same h2 character set as the serif packs; 376,776 bytes per copy (71.9% of the 524,288-byte guard). Renamed because the OFL header reserves the name "Source".

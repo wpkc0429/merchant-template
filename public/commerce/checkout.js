@@ -87,7 +87,7 @@
   // The answer of the write, turned into what is known about the order. An unknown outcome is read back, never sent again.
   function settleCancel(id, r) {
     if (r.kind === 'cancelled') return { kind: 'cancelled', order: r.order };
-    if (r.status === 0 || r.status >= 500) {
+    if (r.status === 0 || r.status >= 500 || r.status < 300) {   // < 300: a success whose body was cut off on the way
       return readOrder(id).then(function (x) {
         if (!x.order) return { kind: 'unknown' };
         return { kind: x.order.status === 1 ? 'cancelled' : 'not_cancelled', order: x.order };

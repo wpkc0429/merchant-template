@@ -479,7 +479,7 @@
   function addrFail(x, write) {
     if (x.reason) return { ok: false, reason: x.reason };   // stopped before the request was sent
     var s = x.r.status, out = { ok: false, reason: 'api' };
-    if (s === 0 || s >= 500) { out.reason = s ? 'server' : 'offline'; if (write) out.maybeSent = true; }
+    if (s === 0 || s >= 500 || (write && s < 300)) { out.reason = s >= 500 ? 'server' : 'offline'; if (write) out.maybeSent = true; }   // < 300: the answer was cut off on the way
     else if (s === 404) out.reason = 'not_found';
     else if (s === 409) out.reason = 'limit';
     else if (s === 429) out.reason = 'rate_limited';

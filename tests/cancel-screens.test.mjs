@@ -116,7 +116,7 @@ both('409: the platform reason, and the order as it is now', async (who) => {
 });
 
 both('lost connection: the order is read back, never cancelled a second time', async (who) => {
-  for (const lost of [() => Promise.reject(new Error('offline')), () => errBody(503, 'x')]) {
+  for (const lost of [() => Promise.reject(new Error('offline')), () => errBody(503, 'x'), () => json(200, null)]) {
     let o = { order: order() }; o.cancel = () => { o.order = order(CANCELLED); return lost(); };   // it did arrive
     let t = await open(who, o); await t.ask(); await t.yes();
     assert.match(t.ui.text(), /訂單已取消。/); assert.equal(t.cancels().length, 1);

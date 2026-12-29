@@ -24,6 +24,7 @@ export const SUITES = [
   ['tests/e2e/variants-storefront.mjs', 31],     // v0.6.0 (D29): generic variants against a fake API, 39 checks when written
   ['tests/e2e/member-storefront.mjs', 60],       // v0.6.0 (D30): customer accounts against a fake API, 77 checks when written
   ['tests/e2e/search-storefront.mjs', 70],       // v0.7.0 (D32): storefront search against a fake API, 88 checks when written
+  ['tests/e2e/order-features-storefront.mjs', 60],   // discount code, address book, order cancel, e-mail verification against a fake API
   ['tests/e2e/html-scan-differential.mjs', 1],   // D24: the index.html tokenizer against the real browser (prints one ok line; a mismatch exits non-zero)
 ];
 

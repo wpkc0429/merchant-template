@@ -42,6 +42,9 @@ test('feature off (404): no link, no page, checkout as before, and asked only on
   await t.go('#/account/addresses');
   assert.equal(t.location.hash, '#/account', 'the unknown address goes to the account page, as before');
   assert.equal(t.calls('GET', RE).length, 1);
+  const u = await shop({ hash: '#/login' });   // signing in on the page runs the account screen twice
+  u.ui.input('input:auth:email', 'amy@example.com'); u.ui.input('input:auth:password', 'password1'); u.ui.submit('doLogin'); await u.ui.flush(16);
+  assert.equal(u.location.hash, '#/account'); assert.equal(u.calls('GET', RE).length, 1);
 });
 
 test('a guest never asks for addresses', async () => {
@@ -106,9 +109,9 @@ test('refusals: limit, a field, rate limit, signed out; what was typed stays', a
   }
 });
 
-test('lost connection while adding: the list is read again and nothing is sent twice', async () => {
+for (const [how, answer] of [['no answer', () => Promise.reject(new Error('offline'))], ['answer cut off', () => json(201, null)]]) test('lost connection while adding (' + how + '): the list is read again and nothing is sent twice', async () => {
   const b = book([HOME]), t = await open(b);
-  b.fail = (m) => (m === 'POST' ? Promise.reject(new Error('offline')) : null);
+  b.fail = (m) => (m === 'POST' ? answer() : null);
   t.ui.click('addrNew'); set(t, 'name', '陳大文'); set(t, 'phone', '0922333444'); set(t, 'line1', '高雄市測試街 9 號');
   const lists = t.calls('GET', RE).length;
   t.ui.submit('addrSave'); await t.ui.flush();

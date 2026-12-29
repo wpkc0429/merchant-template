@@ -667,6 +667,8 @@
       else if (r.reason === 'off') { d.on = false; d.status = 'off'; d.list = []; }
       else { d.status = 'error'; d.error = memberErr(r); }
       if (then) then();
+      var at = document.activeElement;
+      if (d.notice && at && at.hasAttribute && at.hasAttribute('data-addr-notice')) state.bk.focus = '[data-addr-notice]';   // the redraw must not lose it
       render();
     });
   }
@@ -831,7 +833,7 @@
     }
     if (r === 'login' || r === 'register' || r === 'forgot') { location.replace('#/account'); return; }
     state.form.email = state.acct.email;
-    if (r === 'account') { loadAcctHome(); if (!state.addr.on) loadAddresses(); }
+    if (r === 'account') { loadAcctHome(); if (!state.addr.on && state.addr.status !== 'loading') loadAddresses(); }   // signing in runs this twice
     else if (r === 'account-orders') loadOrdersList(1);
     else if (r === 'account-order') loadOrderDetail(state.orderId);
     else if (r === 'account-points') loadPoints(1);
@@ -1513,7 +1515,7 @@
         '</div>' +
         orderItemsHtml(o) +
         (o.payment_status === 0 && o.status !== 1 ? payAgain() : '') +
-        cancelBlock(s) +
+        (cancelBlock(s) ? '<div class="order-cancel">' + cancelBlock(s) + '</div>' : '') +
         '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
