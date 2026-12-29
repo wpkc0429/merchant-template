@@ -7,6 +7,7 @@ export default async function contentDocument(root, ctx) {
   const key = ctx.route.params.key;
 
   const editable = can("content.edit");
+  const shared = key === "global"; // the platform neither takes it down nor deletes it (409 global_document)
   const area = h("div", { "data-testid": "content-editor" });
   root.append(area);
   let doc = null;
@@ -26,9 +27,9 @@ export default async function contentDocument(root, ctx) {
     if (!doc.schemaNode) { area.append(card(h("p", { class: "notice" }, t("cf.err.noType")))); return; }
     form = ctx.ui.contentForm(doc.schemaNode, doc.draft, { readOnly: !editable });
     const saveBtn = editable ? button(t("content.save"), { kind: "primary", "data-testid": "content-save", onClick: (e) => busy(e.currentTarget, save) }) : "";
-    const pubBtn = can("content.publish") ? button(t("content.publish"), { kind: "ghost", "data-testid": "content-publish", disabled: doc.needsAttention, onClick: (e) => busy(e.currentTarget, publish) }) : "";
-    const unpubBtn = can("content.publish") && doc.isPublished ? button(t("content.unpublish"), { kind: "ghost", "data-testid": "content-unpublish", onClick: (e) => busy(e.currentTarget, unpublish) }) : "";
-    const delBtn = can("content.publish") ? button(t("content.delete"), { kind: "danger-ghost", "data-testid": "content-delete", onClick: (e) => busy(e.currentTarget, remove) }) : "";
+    const pubBtn = can("content.publish") ? button(t("content.publish"), { kind: "ghost", "data-testid": "content-publish", onClick: (e) => busy(e.currentTarget, publish) }) : "";
+    const unpubBtn = !shared && can("content.publish") && doc.isPublished ? button(t("content.unpublish"), { kind: "ghost", "data-testid": "content-unpublish", onClick: (e) => busy(e.currentTarget, unpublish) }) : "";
+    const delBtn = !shared && can("content.publish") ? button(t("content.delete"), { kind: "danger-ghost", "data-testid": "content-delete", onClick: (e) => busy(e.currentTarget, remove) }) : "";
     const previewBtn = button(t("content.preview"), { kind: "ghost", "data-testid": "content-preview", onClick: (e) => busy(e.currentTarget, preview) });
     const revBtn = button(t("content.revisions"), { kind: "ghost", "data-testid": "content-revisions-link", onClick: () => ctx.navigate(`/content/${key}/revisions`) });
     area.append(
@@ -80,7 +81,7 @@ export default async function contentDocument(root, ctx) {
       await load();
     } catch (e) {
       if (e.kind === "stale") { stale(); return; }
-      if (e.fields) { form.setErrors(e.fields); return; }
+      if (e.fields) { toast([e.message, ...form.setErrors(e.fields)].join(" "), "error"); return; }
       toast(errorMessage(e), "error");
     }
   }

@@ -19,28 +19,39 @@
   };
   // Boxes in one <fieldset> are one question with several answers; "consent" is a yes. core/template.js refuses the rest.
   const isList = ([c]) => c.type === 'checkbox' && c.name !== 'consent' && Boolean(c.closest('fieldset'));
-  // Digits and signs of a Chinese keyboard, a hyphen copied from a page, and "(02) 1234-5678", which the platform does not take.
-  const phone = (v) => v.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/^\(([0-9]+)\)\s*/, '$1-');
+  /** The number to send, or '' when it is none. The rule of the platform (phonenum.Clean), step by step, never a stricter one:
+      tests/fixtures/phone-numbers.json holds the examples of both. Full-width characters and dashes of all kinds become ordinary ones. */
+  function phone(v) {
+    const s = v.replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ').replace(/[\u2010-\u2015\u2212\u30fc]/g, '-').trim();
+    if (/^\+?[0-9][0-9 ()-]{5,29}$/.test(s)) return s;
+    // An area code in brackets, dots, an extension.
+    const number = /^(\(?\+?[0-9][0-9 ().-]{5,29}?)(?: ?(?:#|ext\.?|分機|轉) ?[0-9]{1,6})?$/i.exec(s)?.[1] ?? '', digits = number.replace(/[^0-9]/g, '').length;
+    if (digits < 7 || digits > 15 || !/^[^()]*(?:\([^()]*\)[^()]*)*$/.test(number)) return '';
+    return s.replace(/^\(([0-9]+)\) */, '$1-'); // an older platform does not take "(02) 1234-5678"
+  }
   function value(group) {
     const [c] = group;
     if (isList(group)) return group.filter((b) => b.checked).map((b) => b.value);
     if (c.type === 'checkbox') return c.checked;
     if (c.type === 'radio') return group.find((b) => b.checked)?.value ?? '';
+    if (c.tagName === 'SELECT') return c.value; // the platform compares an option to the letter
     const v = c.value.trim();
-    return c.type === 'tel' ? phone(v) : v;
+    return c.type === 'tel' ? phone(v) || v : v;
   }
-  const REQUIRED = '這一欄要填', EMAIL = '信箱格式不對，例如 name@example.com', PHONE = '電話格式不對，只能有數字、空格、括號和 -，例如 0912-345-678';
+  const REQUIRED = '這一欄要填', EMAIL = '信箱格式不對，例如 name@example.com', PHONE = '電話格式不對，例如 0912-345-678，有分機就寫 02-1234-5678 #12';
   // The platform's own codes (details[].code). An older platform sends none; a code that is not here gets the general text.
   const CODES = { required: REQUIRED, invalid_email: EMAIL, invalid_phone: PHONE, invalid_date: '日期不對，請重新選擇', invalid_option: '請重新選擇', too_long: '內容太長了，請縮短', invalid_characters: '有不能使用的字元，請重新輸入' };
   function problem(group, v) {
     const [c] = group, length = [...String(v)].length;
     if (c.type === 'checkbox' && !isList(group)) return c.required && !v ? '要勾選這一項才能送出' : '';
-    if (c.validity?.badInput) return '日期沒有填完整';
+    if (c.validity?.badInput) return c.type === 'email' ? EMAIL : '日期沒有填完整';
     if (!v.length) return !group.some((b) => b.required) ? '' : c.tagName === 'SELECT' || c.type === 'radio' || isList(group) ? '請選擇一項' : REQUIRED;
-    if (c.type === 'email' && (length > 254 || !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;.]+$/.test(v))) return EMAIL;
-    if (c.type === 'tel' && !/^\+?[0-9][0-9 ()-]{5,29}$/.test(v)) return PHONE;
-    const most = c.tagName === 'TEXTAREA' ? 5000 : 200;
-    return length > most && c.tagName !== 'SELECT' && !Array.isArray(v) ? `最多 ${most} 個字，現在有 ${length} 個字` : '';
+    if (c.tagName === 'SELECT' || c.type === 'radio' || Array.isArray(v)) return '';
+    const most = c.tagName === 'TEXTAREA' ? 5000 : { email: 254, tel: 30 }[c.type] ?? 200;
+    if (length > most) return `最多 ${most} 個字，現在有 ${length} 個字`;
+    // Stricter than the platform on purpose: it takes name@gmail, but nobody can answer there, so the visitor hears it now.
+    if (c.type === 'email' && !/^[^\0-\x20\x7f@<>",;]+@[^\0-\x20\x7f@<>",;]+\.[^\0-\x20\x7f@<>",;.]+$/.test(v)) return EMAIL;
+    return c.type === 'tel' && !phone(v) ? PHONE : '';
   }
 
   /* ---- messages ---- */

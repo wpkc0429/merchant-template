@@ -201,9 +201,37 @@ ok("routes: view for list/document/revisions, manage for the schema screen; /con
 // ── 6. publish / unpublish / delete / restore ──
 as("owner");
 reset();
-on("GET", "/content/documents/home", { body: docBody({ needs_attention: true }) });
-e = await rejects(() => actions.publishContentDocument("home", { rev: 4 }));
-ok("a document that needs attention cannot be published (no dialog, no request but the read)", e && e.kind === "state" && calls.every((c) => c.method === "GET"));
+// needs_attention, as the platform has it: true while the draft OR the published copy does not fit the active schema. A good draft over an old published copy keeps it until it is published.
+for (const key of ["home", "global"]) {
+  let flag = true;
+  reset(); asked.length = 0;
+  on("GET", `/content/documents/${key}`, () => ({ body: docBody({ key, type_key: key, status: 1, needs_attention: flag, published: { heading: "old" } }) }));
+  on("POST", `/content/documents/${key}/publish`, () => { flag = false; return { body: docBody({ key, type_key: key, status: 1, needs_attention: flag, published: goodContent }) }; });
+  e = await rejects(async () => { res = await actions.publishContentDocument(key, { rev: 4 }); });
+  ok(`${key}: a good draft over a published copy of an older schema is published, and that ends "needs attention"`, !e && res.ok && res.doc.needsAttention === false && asked.length === 1 && calls.filter((c) => c.method === "POST").length === 1, e && e.message);
+}
+{
+  const refuse = async (message, details, doc = {}) => { reset(); asked.length = 0; on("GET", "/content/documents/home", { body: docBody({ needs_attention: true, draft: { ...goodContent, title: "" }, ...doc }) }); on("POST", "/content/documents/home/publish", { status: 422, body: { error: { code: "validation_failed", message, details } } }); return rejects(() => actions.publishContentDocument("home", { rev: 4 })); };
+  e = await refuse("payload does not conform to the schema", [{ pointer: "/title", message: "minLength: got 0, want 1" }]);
+  ok("a draft that does not fit: the platform refuses it, and the field says why", e && e.kind === "invalid" && e.message === defaults["cf.err.needsAttention"] && Object.keys(e.fields).join() === "/title" && e.fields["/title"] === defaults["cf.err.required"], e && JSON.stringify(e.fields));
+  e = await refuse("the site's published content would exceed 2 MiB", null);
+  ok("a refusal that is not about a field does not send the person to marked fields", e && e.reason === "refused" && e.message === defaults["cf.err.tooMuch"] && !e.fields, e && e.message);
+  const OLD = { ...goodContent, stats: [1], timeline: "x" }, extra = { pointer: "", message: "additional properties 'stats', 'timeline' not allowed" };
+  e = await refuse("payload does not conform to the schema", [extra], { draft: OLD });
+  ok("only fields that the structure does not have any more: the next step is to save, and no field is marked", e && e.reason === "resave" && e.message === defaults["cf.err.resave"] && e.message.includes("請先按「儲存草稿」") && !e.fields, e && JSON.stringify([e.message, e.fields]));
+  e = await refuse("payload does not conform to the schema", [extra, { pointer: "/title", message: "minLength: got 0, want 1" }], { draft: { ...OLD, title: "" } });
+  ok("a field to correct next to them: that one is marked, and only that", e && e.message === defaults["cf.err.needsAttention"] && Object.keys(e.fields).join() === "/title", e && JSON.stringify([e.message, e.fields]));
+  e = await refuse("payload does not conform to the schema", [extra, { pointer: "/title", message: "'Hi' does not match pattern '^x'" }], { draft: OLD });
+  ok("what only the platform finds is at its field, without the ones that a save removes", e && JSON.stringify(e.fields) === JSON.stringify({ "/title": defaults["cf.err.pattern"] }), e && JSON.stringify([e.message, e.fields]));
+  const words = ["minLength: got 1, want 2", "maxLength: got 9, want 8", "minItems: got 0, want 1", "maxItems: got 9, want 8", "minimum: got 0, want 1", "maximum: got 9, want 8", "missing property 'x'", "value must be one of 'a', 'b'", "value must be 'a'", "'x' does not match pattern '^y'", "'x' is not valid date: bad", "link must be https://, http://", "image URL must be empty", "got number, want string", "additional properties 'x' not allowed", "document is larger than 128 KiB", "words of tomorrow"].map((message) => S.mapServerDetails([{ pointer: "/title", message }], { type: "object", properties: { title: { type: "string" } } })["/title"]);
+  ok("no reason of the validator is shown in its own words", words.every((w) => !/伺服器|cf\.|got|must|property|valid|larger|tomorrow/.test(w)), words.join(" | "));
+  // "Global" is what the platform writes when it makes the document; nobody chose it
+  const titles = [];
+  for (const title of ["Global", "", "全站設定"]) { reset(); const d = docBody({ key: "global", type_key: "global", title }); on("GET", "/content/documents", { body: { documents: [d, docBody({ title: "Global" })] } }); on("GET", "/content/documents/global", { body: d }); const list = await CA.reads.documents(); titles.push([list[0].title, (await CA.reads.document("global")).title, list[1].title].join()); }
+  ok("the shared document has a name in words; a title of somebody's own and other documents keep theirs", titles.join("|") === "全站共用,全站共用,Global|全站共用,全站共用,Global|全站設定,全站設定,Global", titles.join("|"));
+  e = await refuse("the document's type is not in the site's content schema", null, { schema_node: null });
+  ok("a type that is gone is said", e && e.reason === "refused" && e.message === defaults["cf.err.noType"], e && e.message);
+}
 reset(); asked.length = 0;
 on("GET", "/content/documents/home", { body: docBody() });
 on("POST", "/content/documents/home/publish", (r) => ({ body: docBody({ status: 1 }) }));
