@@ -102,6 +102,9 @@
     acct: { ready: false, signedIn: false, email: '', profile: null, recent: null, list: null, order: null, points: null },
     auth: { email: '', password: '', password2: '', remember: false, status: 'idle', error: '', errors: {}, notice: '' },
     reset: { email: '', token: '', password: '', password2: '', status: 'idle', error: '', sent: false, unavailable: false },
+    addr: null,       // address book, see resetAddr()
+    addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
+    addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
     returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
     leaving: false,   // a sign-out is in progress (do not remember the page as a return target)
     orderId: ''
@@ -236,6 +239,7 @@
         state.catalog.error = '';
         if (state.ship == null && state.catalog.shippingMethods.length) {
           state.ship = state.catalog.shippingMethods[0].id;
+          syncPicked();
         }
         // Drop cart lines that don't belong to this catalogue (stale / other shop / sold out).
         if (state.route === 'search' && state.search.waitCatalog) runSearch();
@@ -546,7 +550,7 @@
       }
     } else if (seg === 'account') {
       var sub = parts[1];
-      state.route = sub === 'orders' ? (parts[2] ? 'account-order' : 'account-orders') : (sub === 'points' ? 'account-points' : (sub === 'bookings' ? 'account-bookings' : 'account'));
+      state.route = sub === 'orders' ? (parts[2] ? 'account-order' : 'account-orders') : (sub === 'points' ? 'account-points' : (sub === 'bookings' ? 'account-bookings' : (sub === 'addresses' ? 'account-addresses' : 'account')));
       state.orderId = sub === 'orders' && parts[2] ? parts[2] : '';
     } else {
       state.route = 'home';
@@ -575,6 +579,8 @@
     if (prevRoute === 'booking-manage' && state.route !== 'booking-manage') bkClearToken();
     if (state.route === 'booking-manage') { var ft = bkFrag; bkFrag = ''; if (prevRoute !== 'booking-manage' || ft) bkManageEnter(ft); }
     if (prevRoute === 'account-bookings' && state.route !== 'account-bookings') { state.bk.act = null; state.bk.outcome = null; }
+
+    if (prevRoute === 'account-addresses' && state.route !== 'account-addresses') { state.addr.edit = null; state.addr.del = 0; state.addr.notice = ''; }
 
     // Typed secrets never outlive their screen.
     if (prevRoute !== state.route) {
@@ -612,7 +618,7 @@
      ============================================================ */
 
   var EMAIL_RE = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
-  var seq = { acct: 0, list: 0, order: 0, points: 0 };   // a response older than the latest request is dropped
+  var seq = { acct: 0, list: 0, order: 0, points: 0, addr: 0 };   // a response older than the latest request is dropped
 
   var KIND_LABELS = ['訂單回饋', '訂單退回扣點', '人工調整'];
   var SHIP_LABELS = ['', '已出貨', '已送達', '已退回'];
@@ -634,6 +640,115 @@
     state.acct.list = { status: 'idle', orders: [], page: 1, pageSize: 10, total: 0, error: '' };
     state.acct.order = { status: 'idle', id: '', order: null, ships: [], error: '', notice: '', busy: false };
     state.acct.points = { status: 'idle', tx: [], page: 1, pageSize: 10, total: 0, error: '' };
+    resetAddr();
+  }
+
+  /* ---- address book (member-address-book). `on` turns true with the first list the platform gives; until then nothing on any screen
+     mentions addresses, and a platform without the feature is asked once per page load. ---- */
+
+  function resetAddr() {
+    seq.addr++;
+    if (state.addrFilled) { state.form.name = ''; state.form.phone = ''; state.form.addr = ''; }   // came from this member's book
+    state.addrPick = ''; state.addrFilled = false;
+    state.addr = { on: false, status: 'idle', list: [], error: '', edit: null, del: 0, busy: false, notice: '' };
+  }
+
+  function loadAddresses(then) {
+    var n = ++seq.addr, d = state.addr;
+    d.status = 'loading'; d.error = '';
+    Commerce.member.listAddresses().then(function (r) {
+      if (n !== seq.addr) return;
+      if (r.ok) { d.on = true; d.status = 'ready'; d.list = r.addresses; }
+      else if (r.reason === 'off') { d.on = false; d.status = 'off'; d.list = []; }
+      else { d.status = 'error'; d.error = memberErr(r); }
+      if (then) then();
+      render();
+    });
+  }
+
+  // One line for the checkout's single address field, in the order a Taiwanese address is written.
+  function addrLine(a) {
+    return [a.postalCode, a.country + a.city + a.line1, a.line2].filter(Boolean).join(' ');
+  }
+  function pickedAddr() { return state.addrPick ? find(state.addr.list, function (a) { return String(a.id) === state.addrPick; }) : null; }
+
+  // The saved address is copied into the ordinary fields: what the shopper sees there is what the order gets, whatever happens to the book.
+  function pickAddr(id) {
+    state.addrPick = id;
+    var a = pickedAddr();
+    if (!a) state.addrPick = '';
+    state.addrFilled = !!a || state.addrFilled;
+    state.form.name = a ? a.name : ''; state.form.phone = a ? a.phone : '';
+    state.form.addr = '';
+    ['name', 'phone', 'addr'].forEach(function (k) { delete state.errors[k]; });
+    syncPicked();
+  }
+  // A pick-up shop is not a street address: the field holds the saved address only while the parcel goes to a street.
+  function syncPicked() { var a = pickedAddr(); if (a) state.form.addr = toStore() ? '' : addrLine(a); }
+
+  function prefillDefault() {
+    if (state.route !== 'checkout' || submitLocked()) return;
+    if (state.addrPick) { pickAddr(state.addrPick); if (state.addrPick) return; }   // changed since: show it as it is now; deleted since: gone from the form too
+    var f = state.form;
+    if (f.name.trim() || f.phone.trim() || f.addr.trim()) return;   // never over what somebody typed
+    var a = find(state.addr.list, function (x) { return x.isDefault; });
+    if (a) pickAddr(String(a.id));
+  }
+
+  // The phone and address rules are the checkout's own, so a saved address can always be used there.
+  function checkPhone(v) { return /^09\d{8}$/.test(v.replace(/[\s-]/g, '')); }
+
+  function openAddr(id) {
+    var a = find(state.addr.list, function (x) { return x.id === id; });
+    var form = a ? Object.assign({}, a) : { id: 0, label: '', name: '', phone: '', line1: '', line2: '', city: '', postalCode: '', country: '', isDefault: false };
+    state.addr.edit = { form: form, wasDefault: !!(a && a.isDefault), extra: !!(a && (a.line2 || a.city || a.postalCode || a.country)), errors: {}, error: '', busy: false };
+    state.addr.notice = ''; state.addr.del = 0;
+    state.bk.focus = '#ad-name';
+  }
+
+  function addrDone(text) { var d = state.addr; d.edit = null; d.del = 0; d.busy = false; d.notice = text; state.bk.focus = '[data-addr-notice]'; }
+
+  function saveAddr() {
+    var d = state.addr, e = d.edit;
+    if (!e || e.busy) return;
+    var f = e.form, er = {};
+    if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
+    if (!checkPhone(f.phone)) er.phone = FIELD_MESSAGES.phone;
+    if (f.line1.trim().length < (e.extra ? 1 : 6)) er.line1 = FIELD_MESSAGES.addr;
+    e.errors = er; e.error = '';
+    if (Object.keys(er).length) { render(); focusError(); return; }
+    e.busy = true;
+    render();
+    var n = seq.addr;
+    Commerce.member.saveAddress(f).then(function (r) {
+      if (n !== seq.addr || d.edit !== e) return;   // signed out, or the form was left
+      e.busy = false;
+      if (r.ok) { addrDone('地址已儲存。'); loadAddresses(); render(); return; }
+      if (r.maybeSent) { addrDone('連線中斷，不確定有沒有存好。請看下面的清單，沒有的話再存一次。'); loadAddresses(); render(); return; }
+      if (r.reason === 'not_found') { f.id = 0; e.wasDefault = false; e.error = '這個地址已經被刪除了。要保留的話，再按一次儲存，會存成新的地址。'; }
+      else if (r.reason === 'limit') e.error = '地址已經存到上限，請先刪除用不到的地址。';
+      else if (r.reason === 'invalid') {
+        Object.keys(r.fields).forEach(function (k) { e.errors[k] = '這個欄位有不能使用的內容，請修改。'; });
+        if (!Object.keys(r.fields).length) e.error = '請確認輸入內容';
+      } else e.error = memberErr(r);
+      render(); focusError();
+    });
+  }
+
+  function deleteAddr() {
+    var d = state.addr, id = d.del;
+    if (!id || d.busy) return;
+    d.busy = true;
+    render();
+    var n = seq.addr;
+    Commerce.member.deleteAddress(id).then(function (r) {
+      if (n !== seq.addr) return;
+      d.busy = false;
+      if (r.ok || r.reason === 'not_found') { addrDone('地址已刪除。'); loadAddresses(); }
+      else if (r.maybeSent) { addrDone('連線中斷，不確定有沒有刪除。請看下面的清單。'); loadAddresses(); }
+      else addrDone(memberErr(r));
+      render();
+    });
   }
 
   function loadProfile() {
@@ -711,12 +826,13 @@
     }
     if (r === 'login' || r === 'register' || r === 'forgot') { location.replace('#/account'); return; }
     state.form.email = state.acct.email;
-    if (r === 'account') loadAcctHome();
+    if (r === 'account') { loadAcctHome(); if (!state.addr.on) loadAddresses(); }
     else if (r === 'account-orders') loadOrdersList(1);
     else if (r === 'account-order') loadOrderDetail(state.orderId);
     else if (r === 'account-points') loadPoints(1);
     else if (r === 'account-bookings') bkLoadMine();
-    else if (r === 'checkout' && state.acct.profile.status !== 'ready') loadProfile();
+    else if (r === 'account-addresses') loadAddresses(function () { if (state.addr.status === 'off' && state.route === 'account-addresses') location.replace('#/account'); });
+    else if (r === 'checkout') { if (state.acct.profile.status !== 'ready') loadProfile(); loadAddresses(prefillDefault); }
   }
 
   function onMemberChange(s) {
@@ -1186,6 +1302,19 @@
       (state.paying === 'failed' ? '<p class="field-error" role="alert">目前打不開付款頁，請稍後再試，或與我們聯絡。訂單已經保留。</p>' : '') + '</div>';
   }
 
+  // Checkout: which saved address to use. Only for a member with saved addresses.
+  function addrChoice() {
+    var d = state.addr;
+    if (!state.acct.signedIn || !d.on || !d.list.length) return '';
+    return '<div class="addr-choice"><label class="field-label" for="f-saved">已存的地址</label>' +
+      '<select class="field-input" id="f-saved" data-k="saved" data-act="input:saved"' + (submitLocked() ? ' disabled' : '') + '>' +
+        '<option value=""' + (state.addrPick ? '' : ' selected') + '>自己填寫</option>' +
+        d.list.map(function (a) {
+          return '<option value="' + a.id + '"' + (state.addrPick === String(a.id) ? ' selected' : '') + '>' + esc((a.label ? a.label + '：' : '') + a.name + '，' + addrLine(a)) + '</option>';
+        }).join('') +
+      '</select></div>';
+  }
+
   // One page: who, how it is sent, what it costs. Nothing is asked twice and the total stands on the button.
   function checkoutView() {
     var st = state.submit, o = st.order;
@@ -1214,6 +1343,7 @@
             (state.acct.signedIn && state.acct.email
               ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
               : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
+            addrChoice() +
             '<div class="fields fields--2">' +
               field('收件人', 'name', { auto: 'name' }) +
               field('手機', 'phone', { placeholder: '0912345678', inputmode: 'tel', auto: 'tel' }) +
@@ -1809,6 +1939,7 @@
       '<div class="auth-links">' +
         '<a class="rule-link" href="#/account/orders">全部訂單</a>' +
         '<a class="rule-link" href="#/account/points">點數明細</a>' +
+        (state.addr.on ? '<a class="rule-link" href="#/account/addresses">收件地址</a>' : '') +
         (bkModuleOn() ? '<a class="rule-link" href="#/account/bookings">我的預約</a>' : '') +
       '</div>' +
     '</div>' +
@@ -1876,6 +2007,58 @@
     return acctShell('ORDER', '訂單 #' + o.id,
       '<div class="account-card">' + rows + orderItemsHtml(o) + shipmentsHtml(d.ships) + '</div>' + notice + buttons,
       '#/account/orders');
+  }
+
+  function addrField(label, key, opts) {
+    var e = state.addr.edit, err = e.errors[key];
+    opts = opts || {};
+    return '<div><label class="field-label" for="ad-' + key + '">' + esc(label) + '</label>' +
+      '<input class="field-input" id="ad-' + key + '" data-k="ad_' + key + '" data-act="input:addr:' + key + '" value="' + esc(e.form[key]) + '" maxlength="' + opts.max + '" ' +
+        (opts.auto ? 'autocomplete="' + opts.auto + '" ' : '') + (opts.inputmode ? 'inputmode="' + opts.inputmode + '" ' : '') + (opts.placeholder ? 'placeholder="' + esc(opts.placeholder) + '" ' : '') +
+        (e.busy ? 'disabled ' : '') + (err ? 'aria-invalid="true" aria-describedby="ae-' + key + '"' : '') + '>' +
+      (err ? '<div class="field-error" id="ae-' + key + '">' + esc(err) + '</div>' : '') + '</div>';
+  }
+
+  function addrFormView() {
+    var e = state.addr.edit;
+    return acctShell('ADDRESS', e.form.id ? '修改地址' : '新增地址',
+      '<form class="auth-form addr-form" data-submit="addrSave" novalidate><div class="fields">' +
+        addrField('收件人', 'name', { auto: 'name', max: 100 }) +
+        addrField('手機', 'phone', { auto: 'tel', inputmode: 'tel', placeholder: '0912345678', max: 30 }) +
+        // fields this form does not ask for, shown only on an address that already has them: saving replaces the whole address
+        (e.extra ? addrField('郵遞區號', 'postalCode', { max: 20 }) + addrField('縣市與區', 'city', { max: 100 }) : '') +
+        addrField('地址', 'line1', { auto: 'street-address', max: 200 }) +
+        (e.extra ? addrField('地址補充', 'line2', { max: 200 }) + addrField('國家或地區', 'country', { max: 60 }) : '') +
+        addrField('名稱（可以不填）', 'label', { placeholder: '例如：家裡、公司', max: 30 }) +
+      '</div>' +
+      (e.wasDefault || !state.addr.list.length ? '' : '<label class="auth-check"><input type="checkbox" data-k="ad_isDefault" data-act="input:addr:isDefault"' + (e.form.isDefault ? ' checked' : '') + (e.busy ? ' disabled' : '') + '> 設為預設地址</label>') +
+      (e.error ? '<div class="submit-status is-error" role="alert">' + esc(e.error) + '</div>' : '') +
+      '<div class="auth-actions"><button class="btn-primary auth-btn" type="submit"' + (e.busy ? ' disabled' : '') + '>' + (e.busy ? '儲存中…' : '儲存') + '</button>' +
+        '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="addrClose"' + (e.busy ? ' disabled' : '') + '>返回</button></div></form>');
+  }
+
+  function addressesView() {
+    var d = state.addr;
+    if (d.edit) return addrFormView();
+    var body = (d.notice ? '<div class="auth-notice" role="status" tabindex="-1" data-addr-notice>' + esc(d.notice) + '</div>' : '');
+    if (d.status === 'error') body += '<div class="empty-state">' + esc(d.error) + '<br><button class="rule-link" type="button" data-act="addrRetry">重新載入</button></div>';
+    else if (d.status !== 'ready') body += '<div class="empty-state">載入中…</div>';
+    else {
+      body += (d.list.length ? '<ul class="addr-list">' + d.list.map(function (a) {
+        var ask = d.del === a.id;
+        return '<li class="account-card"><h2 class="addr-list__name">' + esc(a.label || a.name) + (a.isDefault ? '<span class="addr-list__tag">預設</span>' : '') + '</h2>' +
+          '<p>' + (a.label ? esc(a.name) + '<br>' : '') + esc(a.phone) + '<br>' + esc(addrLine(a)) + '</p>' +
+          (ask
+            ? '<p class="addr-list__ask" tabindex="-1" data-addr-ask>確定要刪除這個地址？刪除後無法復原，已成立的訂單不受影響。</p><div class="auth-actions">' +
+                '<button class="btn-primary auth-btn bk-danger" type="button" data-act="addrDelete"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '刪除中…' : '確定刪除') + '</button>' +
+                '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="addrKeep"' + (d.busy ? ' disabled' : '') + '>先不要刪除</button></div>'
+            : '<div class="addr-list__acts"><button class="rule-link" type="button" data-act="addrEdit" data-a="' + a.id + '" aria-label="修改 ' + esc(a.label || a.name) + '">修改</button>' +
+                '<button class="rule-link" type="button" data-act="addrAsk" data-a="' + a.id + '" aria-label="刪除 ' + esc(a.label || a.name) + '">刪除</button></div>') +
+        '</li>';
+      }).join('') + '</ul>' : '<div class="empty-state">還沒有存地址。存好之後，結帳時可以直接選。</div>') +
+      '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="addrNew">新增地址</button></div>';
+    }
+    return acctShell('ADDRESS', '收件地址', body, '#/account');
   }
 
   function pointsView() {
@@ -2914,6 +3097,7 @@
       case 'account-orders': main = ordersView(); break;
       case 'account-order': main = orderDetailView(); break;
       case 'account-points': main = pointsView(); break;
+      case 'account-addresses': main = addressesView(); break;
       case 'order-status': main = orderStatusView(); break;
       case 'booking': main = bkFlowView(); break;
       case 'booking-manage': main = bkManageView(); break;
@@ -3011,7 +3195,7 @@
     activeTab = { shop: 'shop', product: 'shop', search: 'shop', favourites: 'fav', home: 'home', booking: 'booking', 'booking-manage': 'booking' }[route] ||
       (/^(account|login|register|forgot|reset|order-status)/.test(route) ? 'me' : '');
     var back = { product: '#/shop', shop: '#/', cart: '#/shop', story: '#/', store: '#/', search: '#/shop', checkout: '#/cart', login: '#/account', register: '#/account', forgot: '#/login', 'order-status': '#/',
-      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
+      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-addresses': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
 
     return '<div class="phone">' +
       '<div class="app-header">' +
@@ -3141,7 +3325,7 @@
     if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top
     state.toTop = false;
     markTop();
-    if (state.bk && state.bk.focus) {
+    if (state.bk && state.bk.focus) {   // any screen: the element that gets the focus after this redraw
       var bf = app.querySelector(state.bk.focus);
       state.bk.focus = '';
       if (bf) { try { bf.focus({ preventScroll: false }); } catch (e) { bf.focus(); } }
@@ -3432,7 +3616,7 @@
       render();
     },
     setPImg: function (i) { state.pImg = parseInt(i, 10) || 0; render(); },
-    setShip: function (id) { if (submitLocked()) return; state.ship = parseInt(id, 10); delete state.errors.ship; delete state.errors.addr; render(); },
+    setShip: function (id) { if (submitLocked()) return; state.ship = parseInt(id, 10); syncPicked(); delete state.errors.ship; delete state.errors.addr; render(); },
 
     incQty: function () { state.qty += 1; render(); },
     decQty: function () { state.qty = Math.max(1, state.qty - 1); render(); },
@@ -3473,7 +3657,7 @@
       if (submitLocked()) return;
       var f = state.form, er = {};
       if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
-      if (!/^09\d{8}$/.test(f.phone.replace(/[\s-]/g, ''))) er.phone = FIELD_MESSAGES.phone;
+      if (!checkPhone(f.phone)) er.phone = FIELD_MESSAGES.phone;
       if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email)) er.email = FIELD_MESSAGES.email;
       if (state.catalog.status === 'ready' && state.catalog.shippingMethods.length && state.ship == null) er.ship = '請選擇配送方式';
       if (f.addr.trim().length < (toStore() ? 2 : 6)) er.addr = toStore() ? '請填寫取貨門市名稱' : FIELD_MESSAGES.addr;
@@ -3614,6 +3798,16 @@
       });
     },
 
+    // Address book
+    addrNew: function () { openAddr(0); render(); },
+    addrEdit: function (id) { openAddr(parseInt(id, 10)); render(); },
+    addrClose: function () { if (state.addr.edit && !state.addr.edit.busy) { state.addr.edit = null; render(); } },
+    addrSave: function () { saveAddr(); },
+    addrAsk: function (id) { if (state.addr.busy) return; state.addr.del = parseInt(id, 10); state.addr.notice = ''; state.bk.focus = '[data-addr-ask]'; render(); },
+    addrKeep: function () { if (state.addr.busy) return; state.addr.del = 0; render(); },
+    addrDelete: function () { deleteAddr(); },
+    addrRetry: function () { loadAddresses(); render(); },
+
     // Booking (v0.15.0)
     bkNext: function () { bkNext(); },
     bkBack: function () { bkBack(); },
@@ -3735,6 +3929,7 @@
 
     if (parts[1] === 'form') {
       state.form[parts[2]] = val;
+      if (state.addrPick && /^(name|phone|addr)$/.test(parts[2])) { state.addrPick = ''; render(); }   // edited by hand: no longer the saved one
       if (state.errors[parts[2]]) { delete state.errors[parts[2]]; render(); }
       return; // no re-render needed while typing
     }
@@ -3755,6 +3950,15 @@
     }
     if (parts[1] === 'smin' || parts[1] === 'smax') {
       state.search[parts[1] === 'smin' ? 'minDraft' : 'maxDraft'] = String(val);
+      return;
+    }
+
+    if (parts[1] === 'saved') { if (!submitLocked()) { pickAddr(String(val)); render(); } return; }
+    if (parts[1] === 'addr') {
+      var ed = state.addr.edit;
+      if (!ed || ed.busy) return;
+      ed.form[parts[2]] = val;
+      if (ed.errors[parts[2]]) { delete ed.errors[parts[2]]; render(); }
       return;
     }
 
