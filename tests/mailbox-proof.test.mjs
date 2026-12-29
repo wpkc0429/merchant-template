@@ -25,9 +25,9 @@ function proof(o = {}) {
     fx.handle(/^\/me\/addresses/, closed(() => json(200, { addresses: [{ id: 1, label: '家裡', recipient_name: '王小明', phone: '0912345678', line1: '台北市測試路 1 號', is_default: true }] })));
     fx.handle(/^\/auth\/email-verification\/resend$/, () => json(202, { status: 'received' }));
     fx.handle(/^\/auth\/email-verification\/confirm$/, ({ body, auth }) => {
-      if (body.token !== TOK || p.used) return errBody(401, 'invalid_token');
+      if (body.token !== TOK || (p.used && !p.stranger)) return errBody(401, 'invalid_token');
       if (!(fresh(auth) && !p.stranger) && (body.password !== PW || p.locked)) return errBody(403, 'password_confirmation_required');
-      p.used = true; p.proved++; return json(204, null);
+      p.used = true; if (!p.stranger) p.proved++; return json(204, null);
     });
     if (o.more) o.more(fx, closed);
   };
@@ -127,7 +127,8 @@ test('nobody signed in: the password is asked for; wrong, missing and refused lo
 test('signed in to another account: the password of the linked one is asked for; 忘記密碼 opens although somebody is signed in', async () => {
   const p = proof({ stranger: true, proved: 1 }), t = await open(p, { signedIn: true, cart: false });
   await t.go(LINK); await press(t);
-  assert.match(t.ui.text(), /請輸入這個 email 的帳號密碼/); assert.equal(confirms(t).length, 2);
+  assert.match(t.ui.text(), /你目前登入的是 amy@example\.com。請輸入收到這封驗證信的 email 的帳號密碼。/); assert.equal(confirms(t).length, 2);
+  assert.match(t.ui.html(), /type="password"[^>]*autocomplete="off"/, 'not filled with, or saved over, the password of the account that is signed in');
   await t.go('#/forgot-password'); assert.equal(t.location.hash, '#/forgot-password'); assert.match(t.ui.text(), /寄送重設連結/);
   await t.go('#/'); await t.go('#/forgot-password'); assert.equal(t.location.hash, '#/account', 'as before from anywhere else');
 });
@@ -213,4 +214,109 @@ test('verification without the rule (the setting is off): email_verified false a
   await t.go('#/account');
   assert.match(t.ui.text(), /你的 email 還沒有驗證/); assert.match(t.ui.text(), /0 點/); assert.doesNotMatch(t.ui.text(), /請先驗證/);
   assert.equal('needsVerification' in t.C.member.status(), false);
+});
+
+const later = (t, min = 16) => { const now = t.sb.Date.now; t.sb.Date.now = () => now() + min * 60 * 1000; };   // the access token has expired
+
+test('signed in as A, not verified: the link of B with the password of B opens nothing for A, says so, and leaves the session alone', async () => {
+  const p = proof({ stranger: true }), t = await open(p, { signedIn: true, cart: false });
+  await t.go('#/account/orders'); await t.go(LINK); await press(t);
+  const seen = []; t.C.member.onChange((s) => seen.push(!!s.needsVerification)); const n = t.closed().length;
+  await password(t, PW);
+  assert.match(t.ui.text(), /這個連結的 email 已經驗證完成。 你目前登入的是 amy@example\.com。/); assert.doesNotMatch(t.ui.text(), /你的 email 已經驗證完成/);
+  assert.equal(confirms(t).at(-1).auth, undefined, 'the password is the proof, not the session');
+  assert.ok(!seen.includes(false), 'never open for a moment'); assert.equal(t.C.member.status().needsVerification, true); assert.equal(t.closed().length, n);
+  assert.doesNotMatch(t.ui.html(), /">繼續/); await t.go('#/account'); assert.match(t.ui.text(), /請先驗證 email/);
+});
+
+test('the own link confirmed with the password (the session was refused): /me says it is open', async () => {
+  const p = proof(), t = await open(p, { signedIn: true, cart: false, early: LINK }), M = t.C.member; await M.listOrders();
+  assert.deepEqual(plain(await M.confirmEmail({ password: PW })), { ok: true });
+  assert.equal('needsVerification' in M.status(), false); assert.equal((await M.listOrders()).ok, true);
+});
+
+test('two tabs with one session: a session renewed by the other tab does not open anything, /me decides', async () => {
+  const p = proof(), t = await open(p, { signedIn: true });
+  await t.go('#/checkout'); t.ui.click('mailboxLeave', '#/checkout'); await t.go('#/account');
+  const other = () => { for (const m of [t.session, t.store]) for (const k of [...m.keys()]) if (/member/.test(k)) m.set(k, 'ref_other'); p.live.clear(); p.live.add('ref_other'); };
+  other(); later(t); t.visible(); await t.ui.flush();
+  assert.equal(t.C.member.status().needsVerification, true); assert.equal(t.location.hash, '#/account'); assert.match(t.ui.text(), /請先驗證 email/);
+  other(); later(t); p.proved = 1; t.visible(); await t.ui.flush();
+  assert.equal('needsVerification' in t.C.member.status(), false); assert.equal(t.location.hash, '#/checkout');
+});
+
+test('verified elsewhere and the session is renewed for another reason: the /me that belongs to it is enough', async () => {
+  const p = proof(), t = await open(p, { signedIn: true, cart: false, early: LINK }), M = t.C.member; await M.listOrders();
+  p.proved = 1; p.used = true; later(t);
+  assert.equal((await M.confirmEmail()).reason, 'invalid_token'); assert.equal('needsVerification' in M.status(), false);
+});
+
+test('the platform does not want it any more while the tab is open: 我已經驗證了 opens the page although /me says "not verified"', async () => {
+  const p = proof(), t = await open(p, { signedIn: true, cart: false }); await t.go('#/account');
+  let n = t.closed().length; await press(t, 'mailboxCheck'); assert.equal(t.closed().length, n + 1, 'one refused request for one press'); assert.match(t.ui.text(), /目前還沒有完成驗證/);
+  n = t.closed().length; t.visible(); await t.ui.flush(); await t.go('#/account/orders'); await t.go('#/account'); assert.equal(t.closed().length, n, 'none unless the customer asks');
+  t.fx.handle(/^\/me$/, () => json(200, { id: 7, email: 'amy@example.com', email_verified: false }));
+  t.fx.handle(/^\/points$/, () => json(200, { points: 12, level: null })); t.fx.handle(/^\/orders\?/, () => json(200, { orders: [], page: 1, page_size: 10, total: 0 })); t.fx.handle(/^\/me\/addresses/, () => json(200, { addresses: [] }));
+  await press(t, 'mailboxCheck'); await t.ui.flush(); await t.go('#/account');
+  assert.equal('needsVerification' in t.C.member.status(), false); assert.match(t.ui.text(), /12 點/);
+});
+
+test('the session cannot be renewed for the moment: "try again", not the question for a password', async () => {
+  for (const [bad, expired] of [[() => errBody(503, 'x'), true], [() => errBody(429, 'x'), true], [() => Promise.reject(new Error('x')), true], [() => errBody(503, 'x'), false]]) {
+    const p = proof({ proved: 1 }), t = await open(p, { signedIn: true, cart: false });
+    if (expired) later(t); else p.proved = 2;   // expired, or refused as too old
+    t.fx.handle(/^\/auth\/refresh$/, bad); await t.go(LINK); await press(t);
+    assert.match(t.ui.text(), /網路連線失敗，請稍後再試 再試一次/); assert.doesNotMatch(t.ui.html(), /type="password"/); assert.equal(t.C.member.status().signedIn, true);
+    t.fx.handle(/^\/auth\/refresh$/, () => { p.live.add('r'); return json(200, { access_token: `acc_${p.proved}_9`, refresh_token: 'r', token_type: 'Bearer', expires_in: 900 }); });
+    await press(t); assert.match(t.ui.text(), /驗證完成/);
+  }
+});
+
+test('refusals that were on their way before a sign-in or a verification lock nothing afterwards', async () => {
+  for (const act of [(M) => M.login({ email: 'amy@example.com', password: PW }), (M) => M.confirmEmail()]) {
+    const p = proof(), t = await open(p, { signedIn: true, cart: false, early: LINK }), M = t.C.member;
+    let late; t.fx.handle(/^\/orders\?/, () => new Promise((r) => { late = () => r(errBody(403, 'email_not_verified')); }));
+    const list = M.listOrders(); await t.ui.flush(); assert.equal((await act(M)).ok, true);
+    late(); await list; assert.equal('needsVerification' in M.status(), false);
+  }
+});
+
+test('a password sent while the first request is still open is a request of its own', async () => {
+  const p = proof(), t = await open(p, { early: LINK, cart: false }), M = t.C.member; await t.ui.flush();
+  const [a, b, c] = await Promise.all([M.confirmEmail(), M.confirmEmail(), M.confirmEmail({ password: PW })]);
+  assert.deepEqual(plain([a.reason, b.reason, c.ok]), ['password_needed', 'password_needed', true]); assert.equal(confirms(t).length, 2);
+});
+
+test('忘記密碼 opens for a signed-in member only from the password step, not from the verification page as such', async () => {
+  const p = proof(), t = await open(p, { signedIn: true, cart: false });
+  await t.go(LINK); assert.match(t.ui.text(), /確認驗證/); await t.go('#/forgot-password'); assert.equal(t.location.hash, '#/account');
+});
+
+test('the link opened in the tab of a started booking: back at the same step', async () => {
+  const p = proof({ more: (fx) => healthy(fx) }), t = await open(p, { signedIn: true, cart: false }), u = t.ui; await t.C.member.listOrders();
+  await t.go('#/booking'); u.input('input:bk:svc', '1', { type: 'radio' }); u.submit('bkNext'); await u.flush(); assert.match(u.text(), /選擇人員 已選：深層保濕護理/);
+  u.click('mailboxLeave', '#/booking'); await t.go('#/account'); await t.go(LINK); await press(t);
+  assert.match(u.html(), /href="#\/booking">繼續/); await t.go('#/booking'); assert.match(u.text(), /選擇人員 已選：深層保濕護理/);
+});
+
+test('the page to go back to is forgotten after going somewhere else, and after signing out', async () => {
+  for (const away of [async (t) => { await t.go('#/shop'); }, async (t) => { await t.C.member.logout(); await t.ui.flush(); await t.C.member.login({ email: 'amy@example.com', password: PW }); await t.C.member.listOrders(); await t.ui.flush(); }]) {
+    const p = proof(), t = await open(p, { signedIn: true }); await t.go('#/checkout'); t.ui.click('mailboxLeave', '#/checkout'); await t.go('#/account');
+    await away(t); await t.go('#/account'); assert.match(t.ui.text(), /請先驗證 email/);
+    p.proved = 1; await press(t, 'mailboxCheck'); assert.equal(t.location.hash, '#/account');
+  }
+});
+
+test('coming back to the tab asks nothing when there is nothing to verify', async () => {
+  const p = proof({ proved: 1 }), t = await open(p, { signedIn: true }); await t.go('#/account');
+  const n = t.fx.log.length; t.visible(); await t.ui.flush(); assert.equal(t.fx.log.length, n);
+});
+
+test('member centre: the mail can be asked for again below the notice; the bag is mentioned only when something is in it', async () => {
+  const t = await open(proof(), { signedIn: true, cart: false }); await t.go('#/account');
+  assert.doesNotMatch(t.ui.text(), /購物袋裡的商品都還在/);
+  t.ui.submit('resendVerify'); await t.ui.flush();
+  assert.match(t.ui.text(), /短時間內重複申請不會再寄；沒有收到新的信時，請用已經收到的最後一封。 重寄驗證信/);
+  t.ui.submit('resendVerify'); await t.ui.flush(); assert.equal(t.calls('POST', /resend$/).length, 2);
+  const u = await open(proof(), { signedIn: true }); await u.go('#/account'); assert.match(u.ui.text(), /購物袋裡的商品都還在，也可以先結帳。/);
 });

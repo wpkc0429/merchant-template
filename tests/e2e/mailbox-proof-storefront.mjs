@@ -49,15 +49,15 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/products') return send(200, { products: [PRODUCT], total: 1 });
   if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }, { id: 2, name: '超商取貨', carrier: '', flat_rate: 60, is_active: true }] });
   if (p === '/categories') return send(200, { categories: [] });
-  const issue = () => { const r = 'ref_' + ++S.next; S.refresh.add(r); return send(200, { access_token: acc(), refresh_token: r, token_type: 'Bearer', expires_in: 900 }); };
+  const issue = () => { const r = 'ref_' + ++S.next; S.refresh.add(r); return send(200, { access_token: acc(), refresh_token: r, token_type: 'Bearer', expires_in: S.life || 900 }); };
   if (p === '/auth/login') return body.password === PW ? issue() : err(401, 'unauthorized');
   if (p === '/auth/refresh') return S.refresh.delete(body.refresh_token) ? issue() : err(401, 'unauthorized');
   if (p === '/auth/logout') return send(204);
   if (p === '/auth/password-reset/request') return send(202, { status: 'received' });
   if (p === '/auth/email-verification/confirm') {
     if (body.token !== TOKEN || S.verified) return err(401, 'invalid_token');
-    if (bearer !== acc() && body.password !== PW) return err(403, 'password_confirmation_required');
-    S.verified = true; return send(204);
+    if (S.other ? body.password !== PW + '-ben' : bearer !== acc() && body.password !== PW) return err(403, 'password_confirmation_required');
+    if (!S.other) S.verified = true; return send(204);
   }
   if (p === '/booking/settings') return send(200, { accepting: true, auto_confirm: true, min_notice_minutes: 60, max_advance_days: 60, slot_step_minutes: 60, cancel_cutoff_hours: 24, reschedule_cutoff_hours: 24, max_reschedules: 2, deposit_refundable: false, policy_text: '', timezone: 'Asia/Taipei' });
   if (p === '/booking/services') return send(200, { services: [{ id: 1, name: '深層保濕護理', description: '約 60 分鐘', duration_minutes: 60, buffer_minutes: 0, price_minor: 1800, deposit_minor: 500, currency: 'TWD', active: true, sort_order: 1 }] });
@@ -156,7 +156,7 @@ try {
     check('no closed route asked again', sent(CLOSED).length === asked, `${sent(CLOSED).length} instead of ${asked}`);
     await page.locator('[data-act="mailboxCheck"]').focus(); await page.keyboard.press('Enter'); await settle(page);
     check('not yet: said, and focused', /目前還沒有完成驗證/.test(await txt(page)) && await page.evaluate(() => document.activeElement.hasAttribute('data-mailbox-note')));
-    await page.locator('form[data-submit="resendVerify"] button').click(); await settle(page); check('resend: which mail to use', /請用已經收到的最後一封/.test(await txt(page)));
+    await page.locator('form[data-submit="resendVerify"] button').click(); await settle(page); check('resend: which mail to use, and the button is still there', /請用已經收到的最後一封/.test(await txt(page)) && await page.locator('form[data-submit="resendVerify"] button').isVisible());
     await shot(page, 'mailbox-account-resent');
     section(`Checkout and back @${size[0]}`);
     await hash(page, '#/checkout'); check('hint, and the form is there', /可以先完成結帳/.test(await txt(page)) && await page.locator('#f-name').isVisible()); await shot(page, 'mailbox-checkout');
@@ -179,6 +179,27 @@ try {
     check('refused: true for wrong, missing and locked', /還沒有完成驗證。密碼可能不正確，或需要過一段時間再試。這個連結還可以繼續使用。/.test(await txt(page)) && await val2(page) === ''); await shot(page, 'mailbox-password-refused');
     await page.keyboard.type(PW); await page.keyboard.press('Enter'); await settle(page); check('the same link still works', /驗證完成/.test(await txt(page)));
     await finish(page, 'mailbox link password');
+
+    section(`Signed in as Ann, the link of somebody else @${size[0]}`);
+    S = fresh(); S.other = true; page = await open(size); await login(page); await hash(page, '#/verify-email/' + TOKEN); await page.click('[data-act="verifyNow"]'); await settle(page);
+    check('says who is signed in and which password is meant', /你目前登入的是 ann@example\.test。請輸入收到這封驗證信的 email 的帳號密碼。/.test(await txt(page)) && await page.getAttribute('[data-k="auth_password"]', 'autocomplete') === 'off'); await shot(page, 'mailbox-other-password');
+    await page.fill('[data-k="auth_password"]', PW + '-ben'); await page.keyboard.press('Enter'); await settle(page);
+    check('done for the link, nothing claimed for Ann', /這個連結的 email 已經驗證完成。/.test(await txt(page)) && !/你的 email 已經驗證完成/.test(await txt(page))); await shot(page, 'mailbox-other-done');
+    await page.getByRole('link', { name: '我的帳號' }).click(); await settle(page); check('Ann still has to verify', /請先驗證 email/.test(await txt(page)) && !/34 點/.test(await txt(page)));
+    await finish(page, 'mailbox other');
+
+    section(`Two tabs, "stay signed in" @${size[0]}`);
+    S = fresh(); S.life = 30; page = await open(size);   // 30 s: every request renews the session, so each tab finds the token of the other one
+    await page.goto(SITE + '/#/login'); await page.waitForSelector('[data-k="auth_email"]'); await page.fill('[data-k="auth_email"]', 'ann@example.test'); await page.fill('[data-k="auth_password"]', PW); await page.locator('input[type=checkbox]').first().check(); await page.press('[data-k="auth_password"]', 'Enter');
+    await page.waitForFunction(() => location.hash === '#/account'); await settle(page, 700); await addRose(page); await hash(page, '#/account');
+    const two = await page.context().newPage(); two.width = size[0]; await two.goto(SITE + '/#/account'); await settle(two, 900); check('the second tab has the session, and the same screen', /ann@example\.test/.test(await txt(two)) && /請先驗證 email/.test(await txt(two)));
+    await page.bringToFront(); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await settle(page, 700);
+    check('a session renewed by the other tab opens nothing', /請先驗證 email/.test(await txt(page)) && !/讀取失敗/.test(await txt(page)));
+    await hash(two, '#/verify-email/' + TOKEN); await two.click('[data-act="verifyNow"]'); await settle(two, 700); check('verified in the second tab, without a password', /你的 email 已經驗證完成。/.test(await txt(two)));
+    await page.bringToFront(); await page.click('[data-act="mailboxCheck"]'); await settle(page, 900);
+    check('the first tab goes on, the bag is kept', /34 點/.test(await txt(page)) && await page.evaluate(() => window.ShopCommerce.cart.count()) === 1);
+    check('the focus is on the heading of the new page, and it is announced', await page.evaluate(() => document.activeElement.tagName === 'H1' && /可以繼續了/.test(document.getElementById('live').textContent)), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80) + document.getElementById('live').textContent));
+    await finish(page, 'mailbox two tabs');
 
     section(`Forgot password @${size[0]}`);
     S = fresh(); page = await open(size); await page.goto(SITE + '/#/forgot-password'); await settle(page, 700); await page.fill('[data-k="reset_email"]', 'ann@example.test'); await page.keyboard.press('Enter'); await settle(page);

@@ -50,7 +50,7 @@
   // email_not_verified. The first such answer sets `unproved`; from then on those routes are answered here, without a request, until a
   // sign-in, a finished verification or /me says otherwise. `proofs` counts those moments: an answer from before one changes nothing.
   var unproved = false, proofs = 0;
-  var ME = '/api/v1/site/me';
+  var ME = '/api/v1/site/me', POINTS = '/api/v1/site/points';
 
   function status() {
     var s = { signedIn: signedIn, email: email };
@@ -142,7 +142,7 @@
           if (ep !== epoch) return 'auth';
           // if /me fails the same lineage keeps the email it had (the checkout lock must not vanish on a hiccup)
           setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : (switched ? '' : email), true,
-            switched || (m.status === 200 && !!m.data && m.data.email_verified !== false));   // another member, or verified by now
+            m.status === 200 && m.data ? m.data.email_verified !== false : switched);   // what /me says decides; without an answer another member starts afresh
           return 'ok';
         });
       }
@@ -177,9 +177,10 @@
   }
 
   // Authenticated request: refreshes first when needed, retries once on 401. -> { r } | { reason:'auth'|'offline' }
+  // opts.look: ask although the route is known to be closed (loadProfile({ again: true }) only).
   function authed(path, opts) {
     opts = opts || {};
-    if (unproved && path !== ME) return Promise.resolve({ r: { status: 403, data: { error: { code: 'email_not_verified' } } } });
+    if (unproved && path !== ME && !opts.look) return Promise.resolve({ r: { status: 403, data: { error: { code: 'email_not_verified' } } } });
     function call() {
       var o = { method: opts.method, body: opts.body, auth: access }, at = proofs;
       return apiFetch(path, o).then(function (r) {
@@ -332,7 +333,8 @@
   // confirmEmail({ peek: true }) sends nothing: 'waiting' = a link's token is here, or 'no_token'.
   // The session of the signed-in member goes along. A platform that wants more than the mailed link answers 'password_needed' when there is
   // none (or it belongs to another account): ask for the password of the account and call confirmEmail({ password }). A missing password, a
-  // wrong one and an account that takes none for a while are the same answer, and the link stays usable after each of them.
+  // wrong one and an account that takes none for a while are the same answer, and the link stays usable after each of them. With a password
+  // the session stays out of it: the link may belong to another account than the one that is signed in, and only /me says what holds for that one.
   function confirmEmail(o) {
     var sent = verifyLink.token();
     if (o && o.peek === true) return Promise.resolve({ ok: false, reason: sent ? 'waiting' : 'no_token' });
@@ -340,15 +342,19 @@
     var pw = str(o && o.password), body = pw ? { token: sent, password: pw } : { token: sent };
     if (confirming && confirming.sent === sent && confirming.pw === !!pw) return confirming.promise;
     var run = confirming = { sent: sent, pw: !!pw, promise: null };
-    function send() {
-      var used = signedIn ? access : '';
-      return apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: body, auth: used || undefined }).then(function (r) { return { r: r, used: used }; });
+    // have: 'ok' = with the session, anything else = without. -> { r, used, have }
+    function send(have) {
+      var used = have === 'ok' && signedIn ? access : '';
+      return apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: body, auth: used || undefined }).then(function (r) { return { r: r, used: used, have: have }; });
     }
-    run.promise = readyPromise.then(function () { return signedIn ? ensureAccess() : false; }).then(send).then(function (x) {
-      if (x.r.status !== 403 || !x.used || pw) return x;
+    function session() { return !signedIn || pw ? Promise.resolve('none') : accessValid() ? Promise.resolve('ok') : refresh(); }
+    // Somebody is signed in, but the session cannot be renewed at the moment: "try again", not the question for the password.
+    function later(x) { return x.r.status === 403 && x.have === 'offline' ? { r: { status: 0 }, used: '' } : x; }
+    run.promise = readyPromise.then(session).then(send).then(function (x) {
+      if (x.r.status !== 403 || !x.used) return later(x);
       // The access token may be older than the platform's rule (or than the last verification): one fresh one before the password is asked for.
       if (access === x.used) { access = ''; accessExp = 0; }
-      return ensureAccess().then(function (ok) { return ok && signedIn ? send() : x; });
+      return session().then(function (have) { return have === 'ok' ? send(have) : later({ r: x.r, used: '', have: have }); });
     }).then(function (x) {
       var r = x.r;
       if (confirming === run) confirming = null;
@@ -357,8 +363,10 @@
       if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
       if (verifyLink.token() === sent) verifyLink.drop();
       if (r.status === 204 || r.status === 200) {
-        // Access tokens from before the verification stop working: the next member request fetches a new one first.
-        if (signedIn && unproved) { access = ''; accessExp = 0; unproved = false; proofs++; notify(); }
+        if (signedIn) proofs++;   // refusals still on their way are older than this
+        // The session was the proof. Access tokens from before the verification stop working: the next member request fetches a new one first.
+        if (signedIn && unproved && x.used) { access = ''; accessExp = 0; unproved = false; notify(); }
+        else if (signedIn && unproved) return loadProfile().then(function () { return { ok: true }; });
         return { ok: true };
       }
       return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
@@ -391,18 +399,20 @@
   }
 
   // While the member still has to verify the mailbox this asks /me only: { ok:false, reason:'email_not_verified' }, or, once it is verified
-  // (also on another device), the member's data as usual. So it is the way to look again.
-  function loadProfile() {
+  // (also on another device), the member's data as usual. { again: true } = the customer asks to look again: then one of the closed routes
+  // itself decides, which also notices a platform that does not want the verification any more (/me goes on saying "not verified" there).
+  function loadProfile(o) {
     if (!unproved) return profileNow();
-    return authed(ME).then(function (x) {
+    var again = !!o && o.again === true;
+    return authed(again ? POINTS : ME, { look: again }).then(function (x) {
       if (x.reason || x.r.status !== 200 || !x.r.data) return fail(x);
-      if (x.r.data.email_verified === false) return { ok: false, reason: 'email_not_verified', error: '' };
+      if (!again && x.r.data.email_verified === false) return { ok: false, reason: 'email_not_verified', error: '' };
       if (unproved) { unproved = false; proofs++; notify(); }
       return profileNow();
     });
   }
   function profileNow() {
-    return Promise.all([authed(ME), authed('/api/v1/site/points')]).then(function (res) {
+    return Promise.all([authed(ME), authed(POINTS)]).then(function (res) {
       for (var i = 0; i < 2; i++) {
         if (res[i].reason || res[i].r.status !== 200 || !res[i].r.data) return fail(res[i]);
       }

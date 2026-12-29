@@ -912,21 +912,29 @@
     if (m.busy) return;
     m.busy = true; m.note = '';
     render();
-    Commerce.member.loadProfile().then(function (r) {
+    Commerce.member.loadProfile({ again: true }).then(function (r) {
       m.busy = false;
       if (m.on) {
         m.note = r.reason === 'email_not_verified' ? '目前還沒有完成驗證。請打開驗證信裡的連結；沒有收到信的話，可以重寄一次。' : memberErr(r);
         state.bk.focus = '[data-mailbox-note]';
       }
       render();
+      if (!m.on && state.acct.signedIn) mailboxArrived();
     });
+  }
+
+  // The button that was pressed is gone with its page: the heading of the new one gets the focus (render() keeps it there), and the news is read out.
+  function mailboxArrived() {
+    var h = app.querySelector('h1');
+    if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+    bkAnnounce('可以繼續了。' + (h ? h.textContent : ''));
   }
 
   function mailboxView() {
     var m = state.mailbox;
     return '<div class="account-card"><h4>請先驗證 email</h4>' +
       '<div class="account-rows"><div class="account-row"><span>Email</span><span>' + esc(state.acct.email) + '</span></div></div>' +
-      '<p class="lede auth-hint">請打開寄到這個信箱的驗證信，點信裡的連結。驗證之後，就能查看訂單、點數與會員資料。購物袋裡的商品都還在，也可以先結帳。</p>' +
+      '<p class="lede auth-hint">請打開寄到這個信箱的驗證信，點信裡的連結。驗證之後，就能查看訂單、點數與會員資料。' + (cartCount() ? '購物袋裡的商品都還在，也可以先結帳。' : '') + '</p>' +
       (m.note ? '<div class="auth-notice" role="status" tabindex="-1" data-mailbox-note>' + esc(m.note) + '</div>' : '') +
       '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="mailboxCheck"' + (m.busy ? ' disabled' : '') + '>' + (m.busy ? '確認中…' : '我已經驗證了') + '</button></div>' +
       '<div class="verify-ask">' + resendBlock() + '</div></div>' +
@@ -965,7 +973,7 @@
         render();
         return;
       }
-      if (r.ok) v.status = 'ok';
+      if (r.ok) { v.status = 'ok'; v.other = !!withPassword && state.acct.signedIn; }   // other: maybe not the account that is signed in here
       else if (r.reason === 'unavailable') { location.replace('#/'); return; }
       else v.status = r.reason === 'invalid_token' || r.reason === 'no_token' ? 'invalid' : 'retry';
       v.error = v.status === 'retry' ? AUTH_ERRORS[r.reason] : ''; v.note = '';
@@ -983,7 +991,7 @@
     Commerce.member.resendVerification(v.email).then(function (r) {
       if (v !== state.verify) return;
       v.sending = false;
-      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內申請太多次不會再寄；沒有收到新的信時，請用已經收到的最後一封。';
+      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內重複申請不會再寄；沒有收到新的信時，請用已經收到的最後一封。';
       else v.error = { invalid: '請輸入正確的 email', rate_limited: '操作太頻繁，請稍後再試。', unavailable: '目前無法寄送驗證信，請稍後再試，或聯絡我們協助。' }[r.reason] || AUTH_ERRORS.offline;
       if (r.ok) state.bk.focus = '[data-resend-note]';
       render();
@@ -2038,8 +2046,9 @@
   // 重寄驗證信: a button for the signed-in member, an address field for anybody else.
   function resendBlock() {
     var v = state.verify;
-    if (v.note) return '<div class="auth-notice" role="status" tabindex="-1" data-resend-note>' + esc(v.note) + '</div>';
-    return '<form class="auth-form" data-submit="resendVerify" novalidate>' +
+    var sent = v.note ? '<div class="auth-notice" role="status" tabindex="-1" data-resend-note>' + esc(v.note) + '</div>' : '';
+    if (sent && !state.mailbox.on) return sent;
+    return sent + '<form class="auth-form" data-submit="resendVerify" novalidate>' +
       (state.acct.signedIn ? '' : '<div class="fields"><div><label class="field-label" for="verify-email">Email</label>' +
         '<input class="field-input" id="verify-email" data-k="verify_email" type="email" autocomplete="username" inputmode="email" data-act="input:verify:email" value="' + esc(v.email) + '"' + (v.sending ? ' disabled' : '') + '></div></div>') +
       (v.error ? '<div class="submit-status is-error" role="alert">' + esc(v.error) + '</div>' : '') +
@@ -2050,9 +2059,9 @@
     var v = state.verify, p = state.acct.profile, st = v.status;
     if (st === 'invalid' && state.acct.signedIn && p.status === 'ready' && p.data.emailVerified === true) st = 'ok';   // the link was used before
     function note(t, extra) { return '<div class="auth-notice" role="status" tabindex="-1" data-verify-note>' + t + '</div>' + (extra || ''); }
-    if (st === 'ok') return authShell('驗證 email', note('你的 email 已經驗證完成。', '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? (state.mailbox.from ? esc(state.mailbox.from) + '">繼續' : '#/account">我的帳號') : '#/login">登入') + '</a></div>'));
-    if (st === 'password') return authShell('驗證 email', '<p class="lede">請輸入這個 email 的帳號密碼，完成驗證。</p>' +
-      '<form class="auth-form" data-submit="verifyPassword" novalidate><div class="fields">' + authField('auth', '密碼', 'password', { type: 'password', autocomplete: 'current-password' }) + '</div>' +
+    if (st === 'ok') return authShell('驗證 email', note(v.other ? '這個連結的 email 已經驗證完成。' : '你的 email 已經驗證完成。', (v.other && state.acct.email ? '<p class="lede auth-hint">你目前登入的是 ' + esc(state.acct.email) + '。</p>' : '') + '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? (state.mailbox.from && !state.mailbox.on ? esc(state.mailbox.from) + '">繼續' : '#/account">我的帳號') : '#/login">登入') + '</a></div>'));
+    if (st === 'password') return authShell('驗證 email', '<p class="lede">' + (state.acct.signedIn && state.acct.email ? '你目前登入的是 ' + esc(state.acct.email) + '。請輸入收到這封驗證信的 email 的帳號密碼。' : '請輸入這個 email 的帳號密碼，完成驗證。') + '</p>' +
+      '<form class="auth-form" data-submit="verifyPassword" novalidate><div class="fields">' + authField('auth', '密碼', 'password', { type: 'password', autocomplete: state.acct.signedIn ? 'off' : 'current-password' }) + '</div>' +   // signed in: not the password kept for this account
         (v.error ? '<div class="submit-status is-error" role="alert">' + esc(v.error) + '</div>' : '') +
         '<button class="btn-primary auth-submit" type="submit">完成驗證</button></form>' +
       (state.reset.unavailable ? '' : '<p class="lede auth-hint">不知道密碼，或帳號不是你建立的，請用「忘記密碼」設定新的密碼。設定完成後，email 也會一起完成驗證。</p>' +
@@ -3556,7 +3565,7 @@
     if (!booted) return;
     // Preserve caret + scroll across the re-render.
     var active = document.activeElement;
-    var focusKey = active && active.dataset ? active.dataset.k : null;
+    var focusKey = active && active.dataset ? active.dataset.k : null, onTitle = !!active && active.tagName === 'H1';
     var selStart = null, selEnd = null;
     if (focusKey && 'selectionStart' in active) {
       try { selStart = active.selectionStart; selEnd = active.selectionEnd; } catch (e) { /* unsupported type */ }
@@ -3573,6 +3582,7 @@
         if (selStart != null) { try { el.setSelectionRange(selStart, selEnd); } catch (e) { /* noop */ } }
       }
     }
+    if (onTitle) { var title = app.querySelector('h1'); if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); } }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top
     state.toTop = false;
