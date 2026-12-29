@@ -30,6 +30,7 @@ export async function shop(o = {}) {
   s.go = async (h) => { s.ui.hash(h); await s.ui.flush(); };
   s.type = (k, v) => s.ui.input('input:form:' + k, v);
   s.fill = () => { s.type('name', '王小明'); s.type('phone', '0912345678'); s.type('addr', '台北市中正區測試路 1 號'); if (!o.signedIn) s.type('email', 'g@example.com'); };
+  s.visible = () => s.docFire('visibilitychange');   // the tab comes to the front
   s.calls = (method, re) => fx.log.filter((r) => r.method === method && re.test(r.path));
   return s;
 }
