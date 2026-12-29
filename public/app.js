@@ -109,6 +109,10 @@
     addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
     addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
     returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
+    // The platform shows this member nothing before the mailbox is verified (status().needsVerification). Off on every other platform.
+    // from: the page to go back to afterwards, when the customer left it to verify.
+    mailbox: { on: false, from: '', busy: false, note: '' },
+    forgotOk: false,   // 忘記密碼 opened from the verification page, also while somebody is signed in
     leaving: false,   // a sign-out is in progress (do not remember the page as a return target)
     orderId: ''
   };
@@ -520,7 +524,7 @@
       try { return decodeURIComponent(s); } catch (e) { return s; }
     });
     var seg = parts[0] || 'home';
-    var prevRoute = state.route, prevSlug = state.pslug;
+    var prevRoute = state.route, prevSlug = state.pslug, asked = state.verify.status === 'password';
 
     if (seg === 'shop') {
       state.route = 'shop';
@@ -595,6 +599,11 @@
       if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
       state.verify = newVerify('idle');
     }
+    if (prevRoute !== state.route) {
+      state.forgotOk = state.route === 'forgot' && prevRoute === 'verify' && asked;
+      state.mailbox.note = '';
+      if (state.route !== 'verify' && (state.route !== 'account' || prevRoute.indexOf('account-') === 0)) state.mailbox.from = '';   // went somewhere else
+    }
     if (state.route === 'verify') openVerify(prevRoute === 'verify');
     acctRouteEffects();
 
@@ -637,6 +646,7 @@
   function memberErr(r) {
     if (r.reason === 'auth') return '登入已逾時，請重新登入';
     if (r.reason === 'offline') return '網路連線失敗，請稍後再試';
+    if (r.reason === 'email_not_verified') return '請先驗證你的 email。';
     return r.error || '讀取失敗，請稍後再試';
   }
 
@@ -841,8 +851,13 @@
       }
       return;
     }
-    if (r === 'login' || r === 'register' || r === 'forgot') { location.replace('#/account'); return; }
+    if (r === 'login' || r === 'register' || (r === 'forgot' && !state.forgotOk)) { location.replace('#/account'); return; }
     state.form.email = state.acct.email;
+    if (state.mailbox.on) {   // the other member routes are closed: only look whether it was verified meanwhile
+      if (isAcctRoute()) state.mailbox.from = location.hash;
+      if (r === 'account' || r === 'checkout' || isAcctRoute()) Commerce.member.loadProfile();
+      return;
+    }
     if (r === 'account') { loadAcctHome(); if (!state.addr.on && state.addr.status !== 'loading') loadAddresses(); }   // signing in runs this twice
     else if (r === 'account-orders') loadOrdersList(1);
     else if (r === 'account-order') loadOrderDetail(state.orderId);
@@ -861,10 +876,14 @@
 
   function onMemberChange(s) {
     var was = state.acct.signedIn, prevEmail = state.acct.email;
+    var had = state.mailbox.on;
     state.acct.signedIn = s.signedIn;
     state.acct.email = s.email;
+    state.mailbox.on = s.needsVerification === true;
+    if (state.mailbox.on && !had && isAcctRoute()) state.mailbox.from = location.hash;
     if (s.signedIn) state.form.email = s.email;
     if (!s.signedIn) {
+      state.mailbox.from = ''; state.mailbox.note = '';
       resetAcctData();
       // nothing of the previous customer stays prefilled for the next person at this device
       if (was) { state.form.promo = ''; forgetOrder(); state.form.email = ''; state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
@@ -873,7 +892,45 @@
     var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
     if (switched) { state.form.promo = ''; if (prevEmail) forgetOrder(); resetAcctData(); bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }   // a guest signing in (was false) keeps the flow; a different member never inherits it
     if (was !== s.signedIn || switched) acctRouteEffects();
+    else if (had && !state.mailbox.on) mailboxDone();
     render();
+  }
+
+  /* ---- the mailbox has to be verified first (status().needsVerification). The account pages show one screen for it; the bag, checkout and
+     the order link of a guest work as always. ---- */
+
+  // Verified, here or somewhere else: on with what the customer was doing.
+  function mailboxDone() {
+    var to = state.mailbox.from;
+    state.mailbox.note = '';
+    if (state.route === 'account' && to) { go(to); return; }
+    if (state.route !== 'verify') acctRouteEffects();
+  }
+
+  function mailboxCheck() {
+    var m = state.mailbox;
+    if (m.busy) return;
+    m.busy = true; m.note = '';
+    render();
+    Commerce.member.loadProfile().then(function (r) {
+      m.busy = false;
+      if (m.on) {
+        m.note = r.reason === 'email_not_verified' ? '目前還沒有完成驗證。請打開驗證信裡的連結；沒有收到信的話，可以重寄一次。' : memberErr(r);
+        state.bk.focus = '[data-mailbox-note]';
+      }
+      render();
+    });
+  }
+
+  function mailboxView() {
+    var m = state.mailbox;
+    return '<div class="account-card"><h4>請先驗證 email</h4>' +
+      '<div class="account-rows"><div class="account-row"><span>Email</span><span>' + esc(state.acct.email) + '</span></div></div>' +
+      '<p class="lede auth-hint">請打開寄到這個信箱的驗證信，點信裡的連結。驗證之後，就能查看訂單、點數與會員資料。購物袋裡的商品都還在，也可以先結帳。</p>' +
+      (m.note ? '<div class="auth-notice" role="status" tabindex="-1" data-mailbox-note>' + esc(m.note) + '</div>' : '') +
+      '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="mailboxCheck"' + (m.busy ? ' disabled' : '') + '>' + (m.busy ? '確認中…' : '我已經驗證了') + '</button></div>' +
+      '<div class="verify-ask">' + resendBlock() + '</div></div>' +
+      '<div><button class="btn-primary auth-btn auth-btn--ghost" data-act="doLogout">登出</button></div>';
   }
 
   /* ---- e-mail verification (m4). Dark platform: the confirm answers 404 and the visitor lands on the home page, as for any unknown address. ---- */
@@ -890,13 +947,24 @@
     });
   }
 
-  function verifyEmail() {
-    var v = state.verify;
-    if (v.status !== 'ask' && v.status !== 'retry') return;
+  // withPassword: the platform wants the account's password too (nobody is signed in here, or somebody else is).
+  function verifyEmail(withPassword) {
+    var v = state.verify, a = state.auth, pw = a.password;
+    if (withPassword ? v.status !== 'password' : v.status !== 'ask' && v.status !== 'retry') return;
+    a.errors = {};
+    if (withPassword && !pw) { a.errors = { password: '請輸入密碼' }; v.error = ''; render(); focusError(); return; }
     v.status = 'pending';
+    a.password = '';   // the core has the value now; nothing here keeps it
     render();
-    Commerce.member.confirmEmail().then(function (r) {
+    Commerce.member.confirmEmail(withPassword ? { password: pw } : undefined).then(function (r) {
       if (v !== state.verify || state.route !== 'verify') return;
+      if (r.reason === 'password_needed' || (withPassword && (r.reason === 'offline' || r.reason === 'rate_limited'))) {
+        v.status = 'password';
+        v.error = r.reason !== 'password_needed' ? AUTH_ERRORS[r.reason] : (withPassword ? '還沒有完成驗證。密碼可能不正確，或需要過一段時間再試。這個連結還可以繼續使用。' : '');
+        state.bk.focus = '[data-k="auth_password"]';
+        render();
+        return;
+      }
       if (r.ok) v.status = 'ok';
       else if (r.reason === 'unavailable') { location.replace('#/'); return; }
       else v.status = r.reason === 'invalid_token' || r.reason === 'no_token' ? 'invalid' : 'retry';
@@ -915,7 +983,7 @@
     Commerce.member.resendVerification(v.email).then(function (r) {
       if (v !== state.verify) return;
       v.sending = false;
-      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內重複申請不會再寄一封。';
+      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內申請太多次不會再寄；沒有收到新的信時，請用已經收到的最後一封。';
       else v.error = { invalid: '請輸入正確的 email', rate_limited: '操作太頻繁，請稍後再試。', unavailable: '目前無法寄送驗證信，請稍後再試，或聯絡我們協助。' }[r.reason] || AUTH_ERRORS.offline;
       if (r.ok) state.bk.focus = '[data-resend-note]';
       render();
@@ -1425,6 +1493,7 @@
             (state.acct.signedIn && state.acct.email
               ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
               : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
+            (state.mailbox.on ? '<p class="lede auth-hint">你的 email 還沒有驗證。可以先完成結帳；驗證之後，才能使用已存的地址，也才能在會員中心看到訂單。<a href="#/account" data-act="mailboxLeave" data-a="#/checkout">去驗證 email</a></p>' : '') +
             addrChoice() +
             '<div class="fields fields--2">' +
               field('收件人', 'name', { auto: 'name' }) +
@@ -1935,7 +2004,7 @@
     }
     if (r.sent) {
       return authShell('忘記密碼',
-        '<div class="auth-notice" role="status">如果這個 email 已有帳號，我們已寄出重設密碼的連結，請到信箱查看（連結一小時內有效）。</div>' +
+        '<div class="auth-notice" role="status">如果這個 email 已有帳號，重設密碼的連結會寄到信箱，請到信箱查看（連結一小時內有效）。短時間內申請太多次不會再寄；沒有收到新的信時，請用已經收到的最後一封。</div>' +
         '<div class="auth-links"><a class="rule-link" href="#/login">回到登入</a></div>');
     }
     return authShell('忘記密碼',
@@ -1981,7 +2050,13 @@
     var v = state.verify, p = state.acct.profile, st = v.status;
     if (st === 'invalid' && state.acct.signedIn && p.status === 'ready' && p.data.emailVerified === true) st = 'ok';   // the link was used before
     function note(t, extra) { return '<div class="auth-notice" role="status" tabindex="-1" data-verify-note>' + t + '</div>' + (extra || ''); }
-    if (st === 'ok') return authShell('驗證 email', note('你的 email 已經驗證完成。', '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? '#/account">我的帳號' : '#/login">登入') + '</a></div>'));
+    if (st === 'ok') return authShell('驗證 email', note('你的 email 已經驗證完成。', '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? (state.mailbox.from ? esc(state.mailbox.from) + '">繼續' : '#/account">我的帳號') : '#/login">登入') + '</a></div>'));
+    if (st === 'password') return authShell('驗證 email', '<p class="lede">請輸入這個 email 的帳號密碼，完成驗證。</p>' +
+      '<form class="auth-form" data-submit="verifyPassword" novalidate><div class="fields">' + authField('auth', '密碼', 'password', { type: 'password', autocomplete: 'current-password' }) + '</div>' +
+        (v.error ? '<div class="submit-status is-error" role="alert">' + esc(v.error) + '</div>' : '') +
+        '<button class="btn-primary auth-submit" type="submit">完成驗證</button></form>' +
+      (state.reset.unavailable ? '' : '<p class="lede auth-hint">不知道密碼，或帳號不是你建立的，請用「忘記密碼」設定新的密碼。設定完成後，email 也會一起完成驗證。</p>' +
+        '<div class="auth-links"><a class="rule-link" href="#/forgot-password">忘記密碼</a></div>'));
     if (st === 'invalid') return authShell('驗證 email', note('這個驗證連結已失效或已使用。如果剛才已經驗證過，可以直接登入；還沒驗證的話，請重新寄一封驗證信。', resendBlock()));
     if (st === 'retry') return authShell('驗證 email', note(esc(v.error), '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="verifyNow">再試一次</button></div>'));
     if (st === 'ask') return authShell('驗證 email', '<p class="lede">按下面的按鈕，完成 email 驗證。</p><div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="verifyNow">確認驗證</button></div>');
@@ -2025,6 +2100,7 @@
         '<div class="auth-actions"><a class="btn-primary auth-btn" href="#/login">登入</a><a class="rule-link" href="#/register">註冊</a></div>' +
       '</div>';
     }
+    if (state.mailbox.on) return mailboxView();
     var p = a.profile, recent = a.recent, prof = '';
     if (p.status === 'ready') {
       var lv = p.data.level;
@@ -2294,6 +2370,7 @@
     rate_limited: '操作太頻繁，請稍後再試。',
     limit_reached: '目前的預約已達上限，請稍後再試，或聯絡網站擁有者。',
     forbidden: '這個操作目前不被允許，請聯絡網站擁有者。',
+    email_not_verified: '請先驗證 email，再試一次。',
     unavailable: '目前無法使用線上預約。',
     not_found: '找不到這筆預約。憑證可能有誤，或網站目前沒有開放預約管理，請聯絡網站擁有者。',
     auth: '登入已逾時，請重新登入。',
@@ -2441,7 +2518,7 @@
 
   // `keepFlow` is set when the visitor leaves the flow on purpose to sign in or register (bkLogin, or a sign-in that timed out on
   // sending) and consumed here: coming back keeps what was chosen and typed. Any other way in starts a fresh flow.
-  var BK_AUTH_ROUTES = ['login', 'register', 'forgot', 'reset', 'account', 'booking'];
+  var BK_AUTH_ROUTES = ['login', 'register', 'forgot', 'reset', 'account', 'verify', 'booking'];
   function bkEnter(prevRoute) {
     var b = state.bk, keep = b.keepFlow;
     b.keepFlow = false;
@@ -2774,6 +2851,7 @@
     }
     var back = b.step === 'service' ? '' : '<button class="rule-link bk-back" type="button" data-act="bkBack"' + (b.submit.status === 'pending' ? ' disabled' : '') + '>上一步</button>';
     return bkShell(
+      (state.mailbox.on ? '<div class="auth-notice" role="status" tabindex="-1" data-mailbox-ask>用會員身分預約，要先驗證 email。已經選好和填好的內容會留著。<a class="rule-link" href="#/account" data-act="mailboxLeave" data-a="#/booking">去驗證 email</a></div>' : '') +
       bkSteps(b.step) +
       '<h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>' + esc(bkStepTitle(b.step)) + '</h2>' + summary +
       '<form class="bk-form" data-submit="bkNext" novalidate>' + body + '</form>' + back +
@@ -3083,6 +3161,10 @@
       } else if (r.reason === 'auth') {
         b.submit.error = '登入已逾時。你填的資料都還在，請重新登入後再送出。';
         state.returnTo = '#/booking'; b.keepFlow = true;
+      } else if (r.reason === 'email_not_verified') {   // nothing was booked; the notice at the top says what to do
+        b.submit = { status: 'idle', error: '', unknown: false };
+        b.focus = '[data-mailbox-ask]';
+        bkAnnounce(bkErrText(r));
       }
       render();
       if (b.submit.error) bkAnnounce(b.submit.error);
@@ -3248,6 +3330,7 @@
 
   function pageMain() {
     var main;
+    if (state.mailbox.on && state.acct.signedIn && isAcctRoute()) return '<div class="simple-page"><h1>我的</h1>' + mailboxView() + '</div>';
     switch (state.route) {
       case 'shop': main = shopView(); break;
       case 'product': main = productView(); break;
@@ -3984,6 +4067,9 @@
     closeNote: function () { state.pageNote = ''; render(); },
     resendVerify: function () { resendVerify(); },
     verifyNow: function () { verifyEmail(); },
+    verifyPassword: function () { verifyEmail(true); },
+    mailboxCheck: function () { mailboxCheck(); },
+    mailboxLeave: function (from) { state.mailbox.from = from; if (from === '#/booking') state.bk.keepFlow = true; },
 
     // Address book
     addrNew: function () { openAddr(0); render(); },
@@ -4166,6 +4252,11 @@
     render();
   });
 
+  // Back from the mail program or another tab: the mailbox may be verified by now.
+  document.addEventListener('visibilitychange', function () {
+    if (state.mailbox.on && document.visibilityState === 'visible') Commerce.member.loadProfile();
+  });
+
   window.addEventListener('resize', function () {
     // The layout follows the viewport, and nothing else can pin it.
     var next = window.innerWidth < MOBILE_BP ? 'mobile' : 'desktop';
@@ -4184,7 +4275,7 @@
   // Customer session: member.js restores it (one refresh) at load; the screens follow status changes.
   Commerce.member.onChange(onMemberChange);
   Commerce.member.ready().then(function (st) {
-    state.acct.ready = true; state.acct.signedIn = st.signedIn; state.acct.email = st.email;
+    state.acct.ready = true; state.acct.signedIn = st.signedIn; state.acct.email = st.email; state.mailbox.on = st.needsVerification === true;
     if (st.signedIn) state.form.email = st.email;
     acctRouteEffects();
     render();
