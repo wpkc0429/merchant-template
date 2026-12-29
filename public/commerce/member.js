@@ -302,33 +302,22 @@
   }
 
   /* ---------- e-mail verification (404 = the platform does not have it switched on) ----------
-     The one-time token of the mailed link (#/verify-email/<token>) is taken here, before any design code runs, and is removed from the
-     address bar and the history entry in the same step. It stays in this closure: it is never returned, stored or logged. */
+     The one-time token of the mailed link is taken out of the address bar by api.js; it is read here and never returned, stored or logged. */
 
-  var verifyToken = '', confirming = null;
-
-  function takeVerifyToken() {
-    var loc = root.location, h = String((loc && loc.hash) || ''), m = /^#\/?verify-email\/([^\/?#]+)/.exec(h);
-    if (m) {
-      try { verifyToken = decodeURIComponent(m[1]); } catch (e) { verifyToken = m[1]; }
-      try { root.history.replaceState(null, '', loc.pathname + loc.search + '#/verify-email'); } catch (e) { /* it still never leaves this closure */ }
-    } else if (!/^#\/?verify-email\/?$/.test(h)) verifyToken = '';   // left the page: the token goes too
-  }
-  takeVerifyToken();
-  if (typeof root.addEventListener === 'function') root.addEventListener('hashchange', takeVerifyToken);   // before the design layer's own listener
+  var verifyLink = C._internal.verifyLink, confirming = null;
 
   // Confirms the address with the token of the opened link. Two calls at once are one request.
   // -> { ok:true } | { ok:false, reason: 'no_token' | 'invalid_token' (expired, used or wrong: ask for a new mail) | 'unavailable' |
   //    'rate_limited' | 'offline' }. After the last two the token is kept, so calling again is a retry.
   function confirmEmail() {
     if (confirming) return confirming;
-    if (!verifyToken) return Promise.resolve({ ok: false, reason: 'no_token' });
-    var sent = verifyToken;
+    var sent = verifyLink.token();
+    if (!sent) return Promise.resolve({ ok: false, reason: 'no_token' });
     confirming = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
       confirming = null;
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
-      if (verifyToken === sent) verifyToken = '';
+      if (verifyLink.token() === sent) verifyLink.drop();
       if (r.status === 204 || r.status === 200) return { ok: true };
       return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
     });
