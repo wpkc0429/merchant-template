@@ -42,8 +42,9 @@ test('feature off (404): no link, no page, checkout as before, and asked only on
   await t.go('#/account/addresses');
   assert.equal(t.location.hash, '#/account', 'the unknown address goes to the account page, as before');
   assert.equal(t.calls('GET', RE).length, 1);
-  const u = await shop({ hash: '#/login' });   // signing in on the page runs the account screen twice
-  u.ui.input('input:auth:email', 'amy@example.com'); u.ui.input('input:auth:password', 'password1'); u.ui.submit('doLogin'); await u.ui.flush(16);
+  const slow = (fx) => fx.handle(/^\/me\/addresses$/, () => new Promise((r) => setTimeout(() => r(errBody(404, 'not_found')), 40)));
+  const u = await shop({ hash: '#/login', setup: slow });   // signing in on the page runs the account screen twice
+  u.ui.input('input:auth:email', 'amy@example.com'); u.ui.input('input:auth:password', 'password1'); u.ui.submit('doLogin'); await u.ui.sleep(120);
   assert.equal(u.location.hash, '#/account'); assert.equal(u.calls('GET', RE).length, 1);
 });
 
