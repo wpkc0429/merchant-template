@@ -143,7 +143,7 @@ describe('D36 and the surface', () => {
     assert.ok(!ROUTE_IDS.includes('designNew'));
     for (const file of ['admin/design/copy.js', 'admin/design-defaults/copy.js']) { assert.ok(!/"dc\.|"ec\./.test(f(file)), `${file} has no dc.* / ec.* key (core text)`); assert.ok(!/designNew/.test(f(file.replace('copy.js', 'routes.js')))); }
     assert.ok(/CORE_SCREENS = Object\.freeze\(\{[^}]*designNew: mountDesignCompose/.test(f('admin/app.js')));
-    assert.equal(WARNED_CONFIRM_IDS.length, 27, 'confirming an escalation publishes nothing: NO fixed warning was added');
+    assert.equal(WARNED_CONFIRM_IDS.length, 28, 'confirming an escalation publishes nothing: NO fixed warning was added');
     assert.ok(!WARNED_CONFIRM_IDS.some((n) => /escalat/i.test(n)));
     const w = f('admin/core/warnings.js'); assert.ok(!/escalat/i.test(w));
   });

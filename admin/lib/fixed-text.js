@@ -158,6 +158,10 @@ export const CORE_TEXT = Object.freeze({
   "cf.adjustPoints.title": "調整點數？", "cf.adjustPoints.yes": "確認調整",
   "cf.changeTimezone.title": "變更時區？", "cf.changeTimezone.yes": "變更時區",
   "cf.saveEcpayCredentials.title": "更新綠界憑證？", "cf.saveEcpayCredentials.yes": "儲存憑證",
+  "cf.replaceEcpayKeys.title": "還有客人正在付款", "cf.replaceEcpayKeys.yes": "仍要更換",
+  "cf.pay.detail.pending": "還有 {n} 筆付款正在進行。確定現在就更換綠界的密鑰？",
+  "st.err.changed": "這筆資料在你打開之後有變動，這次沒有送出。頁面會重新讀取，請看過現在的內容再做一次。",
+  "st.err.unread": "讀不到最新的資料，沒辦法確認有沒有人改過，所以沒有送出。請稍後再試。",
   "cf.setPublishHook.title": "設定發佈 hook？", "cf.setPublishHook.yes": "設定這個網址",
   "cf.fireHook.title": "立即觸發重新部署？", "cf.fireHook.yes": "立即觸發",
   "cf.deletePublishHook.title": "刪除發佈 hook？", "cf.deletePublishHook.yes": "刪除",
@@ -237,6 +241,9 @@ export const CORE_TEXT = Object.freeze({
   "cf.markRefundHandled.title": "標記訂單 #{id} 的退款已處理？", "cf.markRefundHandled.yes": "標記為已退款",
   "cancel.detail.refund": "這筆訂單已付款。取消後系統不會自動退款：訂單會列入「待退款」，請自行到綠界後台或用銀行轉帳退款給顧客，再回到訂單按「標記退款已處理」。",
   "refund.detail.note": "備註：{note}",
+  // an order that was paid more than once: what the declaration is about
+  "refund.detail.extra": "訂單 #{id} 重複付款，訂單照常進行。多收的款項已經退給客人了嗎？",
+  "refund.detail.all": "訂單 #{id} 重複付款，而且已取消或退貨。該退的款項全部退給客人了嗎？",
   "cf.no": "先不要",
   // The confirm step of an escalated request (v0.12.0, D36): the core-drawn dialog of ctx.actions.openEscalationConfirm. CORE-OWNED, NO copy key: the consequence sentence
   // (nothing goes live, the owner still approves later) is the core's, so neither the AI's explanation nor a design can claim another outcome. It is NOT an irreversible
@@ -314,7 +321,7 @@ export function viewLabel(key) {
   return Object.hasOwn(VIEW_LABELS, hit) ? VIEW_LABELS[hit] : `其他畫面（${k}）`;
 }
 /** Confirmation ids whose title and button labels are CORE text (above), not copy. They have no copy key at all. */
-export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret", "markRefundHandled"]);
+export const CORE_CONFIRM_IDS = Object.freeze(["adjustPoints", "approveDesign", "approveRevert", "rejectDesign", "cancelDesign", "revertDesign", "changeTimezone", "saveEcpayCredentials", "setPublishHook", "fireHook", "deletePublishHook", "rotateHookSecret", "markRefundHandled", "replaceEcpayKeys"]);
 /** CORE_TEXT lookup with {name} placeholders. Throws on an unknown key (a programming error). */
 export function coreText(key, params) {
   const s = CORE_TEXT[key];

@@ -16,7 +16,7 @@ const CODE_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const POINTER_RE = /^(?:\/[a-z_]{1,32}){1,3}$/;
 /** A failed call, reduced to data that can never carry a secret: {status (0 = no answer), code, pointers, detailCodes, retryAfter}. */
 export function failure(e) {
-  if (!(e instanceof ApiError)) return Object.freeze({ status: 0, code: "", pointers: Object.freeze([]), detailCodes: Object.freeze([]), retryAfter: 0 });
+  if (!(e instanceof ApiError)) return Object.freeze({ status: 0, code: "", pointers: Object.freeze([]), detailCodes: Object.freeze([]), retryAfter: 0, count: 0 });
   const list = Array.isArray(e.details) ? e.details : [];
   const pointers = list.map((d) => (d && typeof d.pointer === "string" && POINTER_RE.test(d.pointer) ? d.pointer : "")).filter(Boolean);
   const detailCodes = list.map((d) => (d && typeof d.code === "string" && CODE_RE.test(d.code) ? d.code : "")).filter(Boolean);
@@ -25,6 +25,7 @@ export function failure(e) {
     code: typeof e.code === "string" && CODE_RE.test(e.code) ? e.code : "",
     pointers: Object.freeze([...new Set(pointers)]), detailCodes: Object.freeze([...new Set(detailCodes)]),
     retryAfter: Number.isFinite(e.retryAfter) ? e.retryAfter : 0,
+    count: Number.isSafeInteger(e.details?.count) && e.details.count > 0 ? e.details.count : 0, // how many (production_payments_pending); 0 = not said
   });
 }
 

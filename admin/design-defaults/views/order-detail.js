@@ -15,8 +15,9 @@ export default async function orderDetail(root, ctx) {
   const ERR_SHIP = { 409: t("order.err.ship409"), 422: t("order.err.ship422") };
   const ERR_ADVANCE = { 409: t("err.shipmentChanged"), 403: t("err.403") };
   const ERR_CANCEL = { 409: t("err.cancelBlocked") };
-  const ERR_REFUND = { 409: t("refund.err.notNeeded") };
+  const ERR_REFUND = { 409: t("refund.err.changed") };
 
+  let typedNote = ""; // the refund note, kept when the page reads itself again
   const body = h("div", { class: "view" });
   root.append(body);
 
@@ -196,7 +197,7 @@ export default async function orderDetail(root, ctx) {
     const by = o.cancelled_by === "customer" || o.cancelled_by === "merchant" ? t(`refund.cancelledBy.${o.cancelled_by}`) : "";
     const code = o.cancel_reason_code ? (Object.values(enums.CANCEL_REASON).includes(o.cancel_reason_code) ? t(`cancelReason.${o.cancel_reason_code}`) : t("cancelReason.other")) : "";
     const reason = [code, o.cancel_reason || ""].filter(Boolean).join("：");
-    const parts = [h("div", { class: "card__head" }, h("h2", {}, t("refund.title")),
+    const parts = [h("div", { class: "card__head" }, h("h2", {}, t(cancelled ? "refund.title" : "refund.titleOnly")),
       state === enums.REFUND.NEEDED ? badge(t("refund.badge.needed"), "warn") : state === enums.REFUND.HANDLED ? badge(t("refund.badge.handled"), "ok") : "")];
     parts.push(h("div", { class: "kvs", "data-testid": "refund-info" },
       cancelled && o.cancelled_at ? kv(t("refund.cancelledAt"), format.dateTime(o.cancelled_at)) : "",
@@ -207,7 +208,9 @@ export default async function orderDetail(root, ctx) {
       o.refund_handled_at ? kv(t("refund.handledAt"), format.dateTime(o.refund_handled_at)) : "",
       state === enums.REFUND.HANDLED ? kv(t("refund.note"), o.refund_note || "—", { "data-testid": "refund-note" }) : ""));
     if (state === enums.REFUND.NEEDED) {
-      parts.push(h("p", { class: "notice", "data-testid": "refund-pending-text" }, t("refund.pending.text")));
+      // Paid more than once: what is owed depends on whether the order goes on.
+      const owed = o.duplicate_payment !== true ? "text" : cancelled ? "extraCancelled" : o.fulfillment_status === enums.FULFILLMENT.RETURNED ? "extraReturned" : "extra";
+      parts.push(h("p", { class: "notice", "data-testid": "refund-pending-text" }, t(`refund.pending.${owed}`, { n: o.succeeded_payments, extra: o.succeeded_payments - 1 })));
       parts.push(can("order.refund") ? markHandledForm(o) : h("p", { class: "field__hint", "data-testid": "refund-owner-only" }, t("refund.pending.ownerOnly")));
     } else if (state === enums.REFUND.HANDLED) parts.push(h("p", { class: "field__hint" }, t("refund.handled.text")));
     return card(...parts);
@@ -216,19 +219,22 @@ export default async function orderDetail(root, ctx) {
   // The core checks the permission and the note, then shows its own confirmation (with a fixed warning) before anything is sent.
   function markHandledForm(o) {
     const note = textarea({ rows: "2", maxlength: String(enums.REFUND_NOTE_MAX), "data-testid": "refund-note-input", autocomplete: "off" });
+    note.value = typedNote;
+    note.addEventListener("input", () => { typedNote = note.value; });
     const wNote = field(t("refund.mark.noteLabel"), note, { pointer: "/note", hint: t("refund.mark.noteHint", { max: enums.REFUND_NOTE_MAX }) });
     const submit = button(t("refund.mark.button"), { kind: "primary", type: "submit", "data-testid": "mark-refund-handled" });
     const form = h("form", { class: "form", novalidate: true, "data-testid": "refund-form", onsubmit: async (ev) => {
       ev.preventDefault();
       setFieldError(wNote, "");
       try {
-        const r = await actions.markRefundHandled(o.id, { note: note.value });
+        const r = await actions.markRefundHandled(o.id, { note: note.value, shown: o });
         if (r.cancelled) return;
+        typedNote = "";
         toast(t("refund.mark.done"));
         await load();
       } catch (e) {
         if (e.fields) { for (const m of applyFieldErrors(form, e.fields)) toast(m, "error"); } else toast(errorMessage(e, ERR_REFUND), "error");
-        if (e.kind === "state") await load(); // the order changed under us (handled elsewhere): show what it is now
+        if (e.kind === "state") await load(); // the order changed under us (handled elsewhere, another payment): show what it is now
       }
     } }, wNote, submit);
     return form;

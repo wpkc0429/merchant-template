@@ -50,7 +50,7 @@ function answerDialog(d) {
   const nodes = all(d);
   const buttons = nodes.filter((n) => n.tag === "button");
   seenDialogs.push({ text: d.textContent, warning: nodes.find((n) => n.attrs["data-testid"] === "confirm-warning")?.textContent || "", detail: nodes.find((n) => n.attrs["data-testid"] === "confirm-detail")?.textContent || "", buttons: buttons.map((b) => b.textContent) });
-  const btn = auto === "yes" ? buttons.find((b) => b.dataset.testid === "confirm-yes") : buttons[0];
+  const btn = (typeof auto === "function" ? auto() : auto) === "yes" ? buttons.find((b) => b.dataset.testid === "confirm-yes") : buttons[0];
   if (btn) for (const f of btn.listeners.click || []) f({ isTrusted: true });
 }
 g.Node = FNode;
@@ -524,6 +524,30 @@ if (PREVIEW) {
     e = await rejects(() => pc.save({ merchantId: "3002607", hashKey: SECRET_KEY, hashIv: SECRET_IV }, { hashKeySet: true, hashIvSet: true }));
     ok(`payments.save failure map: status ${status} -> ${key}`, e && e.message === coreText(key, { minutes: 1 }) && e.reason !== "invalid_input", e && e.message);
     noSecretIn(`payments.save status ${status}`, e.message, e.stack || "");
+  }
+
+  // keys that are replaced while customers are paying (409 production_payments_pending: nothing was stored)
+  {
+    const CRED = "/ecpay-credentials", shown = await (async () => { reset(); on("GET", CRED, credBody({ updated_at: "2026-12-01T00:00:00Z" })); return pc.load(); })();
+    const typed = { merchantId: "2000132", hashKey: SECRET_KEY, hashIv: SECRET_IV, choosePayment: "" }, puts = () => calls.filter((c) => c.method === "PUT").map((c) => c.body);
+    const busy = (details = { count: 2, confirm: "confirm_pending_payments" }) => (c) => (c.body.confirm_pending_payments === true ? credBody({ updated_at: "2026-12-02T00:00:00Z" }) : { status: 409, body: { error: { code: "production_payments_pending", message: `PLATFORM ${SECRET_KEY}`, details } } });
+    const start = (now = {}, d) => { reset(); on("GET", CRED, credBody({ updated_at: "2026-12-01T00:00:00Z", ...now })); on("PUT", CRED, busy(d)); };
+    start(); const done = await pc.save(typed, shown);
+    ok("ECPay pending: a second question with its own fixed warning and the number, then the same keys once more with the confirmation", seenDialogs.length === 2 && seenDialogs[1].warning === FIXED_WARNINGS.replaceEcpayKeys && seenDialogs[1].detail.includes("2 筆付款正在進行") && seenDialogs[1].buttons.includes("仍要更換")
+      && puts().length === 2 && !("confirm_pending_payments" in puts()[0]) && JSON.stringify(puts()[1]) === JSON.stringify({ ...puts()[0], confirm_pending_payments: true }) && done.updatedAt === "2026-12-02T00:00:00Z", JSON.stringify(seenDialogs.map((d) => d.detail)));
+    ok("ECPay pending: the warning says what becomes of the payments", /認不出來/.test(FIXED_WARNINGS.replaceEcpayKeys) && /訂單卻一直顯示未付款/.test(FIXED_WARNINGS.replaceEcpayKeys));
+    noSecretIn("the second question", seenDialogs[1].text, seenDialogs[1].detail);
+    start(); auto = () => (seenDialogs.length === 1 ? "yes" : "no"); r = await pc.save(typed, shown);
+    ok("ECPay pending: no: null, nothing more is sent", r === null && puts().length === 1 && calls.length === 1);
+    start({}, {}); await pc.save(typed, shown); ok("ECPay pending: no number told: none is made up", seenDialogs[1].detail === "");
+    for (const [name, now] of [["the ECPay id", { merchant_id: "9" }], ["the keys (only the time tells)", { updated_at: "2026-12-01T09:00:00Z" }], ["the environment", { environment: "production" }]]) {
+      start(now); e = await rejects(() => pc.save(typed, shown)); ok(`ECPay pending: somebody else changed ${name}: not sent, reason changed`, e && e.reason === "changed" && e.message === coreText("st.err.changed") && puts().length === 1, e && e.message);
+    }
+    start(); on("GET", CRED, { status: 500, body: {} }); e = await rejects(() => pc.save(typed, shown)); ok("ECPay pending: the settings can not be read again: not sent", e && e.reason === "unread" && e.message === coreText("st.err.unread") && puts().length === 1);
+    reset(); on("PUT", CRED, { status: 409, body: { error: { code: "conflict", message: "x" } } }); e = await rejects(() => pc.save(typed, shown)); ok("ECPay: another 409 is no question", seenDialogs.length === 1 && e && e.message === coreText("st.err.generic") && puts().length === 1);
+    start(); on("PUT", CRED, (c) => credBody()); await pc.save(typed, shown); ok("ECPay: nobody is paying, or an older platform: one PUT without the new field", puts().length === 1 && !("confirm_pending_payments" in puts()[0]) && seenDialogs.length === 1);
+    ok("ECPay pending: the confirmation has no copy key", CORE_CONFIRM_IDS.includes("replaceEcpayKeys") && WARNED_CONFIRM_IDS.includes("replaceEcpayKeys"));
+    reset();
   }
 
   // publish hook

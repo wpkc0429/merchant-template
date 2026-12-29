@@ -119,6 +119,8 @@ const paymentsController = (alive) => Object.freeze({
   /**
    * raw: {merchantId, hashKey, hashIv, choosePayment} straight from the inputs; `state`: what load() returned. The two hash values exist only in `raw` and in the one
    * request body; nothing here keeps, logs or echoes them. Resolves to the new state (booleans only) or null when the person declined.
+   * A 409 production_payments_pending (nothing was stored: customers are paying with the stored keys) is asked about with its own fixed warning. After a yes the settings
+   * are read once more: when they are not what `state` showed, or can not be read, nothing more is sent (reason "changed" / "unread").
    */
   save: async (raw, state) => {
     need("payment_credential.manage"); mustWrite();
@@ -135,7 +137,20 @@ const paymentsController = (alive) => Object.freeze({
     if (!v.value.hash_key || !v.value.hash_iv) lines.push(coreText("cf.pay.detail.keep"));
     if ("choose_payment" in v.value) lines.push(coreText("cf.pay.detail.choose", { value: v.value.choose_payment || coreText("st.pay.choose.default") }));
     if (!(await ask("confirm.saveEcpayCredentials", {}, { detail: lines.join("\n") }))) return null;
-    try { return await ecpayApi.put(S(), v.value); } catch (e) { throw friendly(e, { fields: PAY_FIELDS, codes: PAY_CODES }); }
+    const shop = S(), refused = (e) => friendly(e, { fields: PAY_FIELDS, codes: PAY_CODES });
+    let paying;
+    try { return await ecpayApi.put(shop, v.value); } catch (e) {
+      paying = failure(e);
+      if (paying.status !== 409 || paying.code !== "production_payments_pending") throw refused(e);
+    }
+    if (!(await ask("confirm.replaceEcpayKeys", {}, { detail: paying.count ? coreText("cf.pay.detail.pending", { n: paying.count }) : "" }))) return null;
+    let now;
+    try { now = await ecpayApi.get(shop); } catch (e) {
+      const f = failure(e);
+      throw f.status === 401 || f.status === 403 ? friendly(e) : fail(coreText("st.err.unread"), "unread", f.status);
+    }
+    if (S() !== shop || !state || !["merchantId", "choosePayment", "hashKeySet", "hashIvSet", "updatedAt", "environment"].every((k) => now[k] === state[k])) throw fail(coreText("st.err.changed"), "changed", 409);
+    try { return await ecpayApi.put(shop, v.value, { confirmPending: true }); } catch (e) { throw refused(e); }
   },
 });
 
