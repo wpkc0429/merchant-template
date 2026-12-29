@@ -1016,3 +1016,7 @@ select.field-input { appearance: auto; text-overflow: ellipsis; }
 .cancel-dialog__actions button { flex: 1 1 150px; min-height: 50px; padding: 0 20px; border: 1px solid var(--ink); border-radius: var(--btn-r); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .cancel-dialog__actions .cancel-dialog__confirm { border-color: var(--error); background: var(--error); color: #fff; }
 .cancel-dialog__actions button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* ---------- E-mail verification notice on the account page ---------- */
+.verify-ask { margin-top: 18px; }
+.verify-ask .auth-form { margin-top: 0; }

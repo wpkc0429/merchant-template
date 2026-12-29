@@ -301,6 +301,53 @@
     });
   }
 
+  /* ---------- e-mail verification (404 = the platform does not have it switched on) ----------
+     The one-time token of the mailed link (#/verify-email/<token>) is taken here, before any design code runs, and is removed from the
+     address bar and the history entry in the same step. It stays in this closure: it is never returned, stored or logged. */
+
+  var verifyToken = '', confirming = null;
+
+  function takeVerifyToken() {
+    var loc = root.location, h = String((loc && loc.hash) || ''), m = /^#\/?verify-email\/([^\/?#]+)/.exec(h);
+    if (m) {
+      try { verifyToken = decodeURIComponent(m[1]); } catch (e) { verifyToken = m[1]; }
+      try { root.history.replaceState(null, '', loc.pathname + loc.search + '#/verify-email'); } catch (e) { /* it still never leaves this closure */ }
+    } else if (!/^#\/?verify-email\/?$/.test(h)) verifyToken = '';   // left the page: the token goes too
+  }
+  takeVerifyToken();
+  if (typeof root.addEventListener === 'function') root.addEventListener('hashchange', takeVerifyToken);   // before the design layer's own listener
+
+  // Confirms the address with the token of the opened link. Two calls at once are one request.
+  // -> { ok:true } | { ok:false, reason: 'no_token' | 'invalid_token' (expired, used or wrong: ask for a new mail) | 'unavailable' |
+  //    'rate_limited' | 'offline' }. After the last two the token is kept, so calling again is a retry.
+  function confirmEmail() {
+    if (confirming) return confirming;
+    if (!verifyToken) return Promise.resolve({ ok: false, reason: 'no_token' });
+    var sent = verifyToken;
+    confirming = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
+      confirming = null;
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
+      if (verifyToken === sent) verifyToken = '';
+      if (r.status === 204 || r.status === 200) return { ok: true };
+      return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
+    });
+    return confirming;
+  }
+
+  // Asks for a new verification mail: for the signed-in member, or for the given address. The platform answers the same whether or not the
+  // address has an account, is verified already, or was mailed a moment ago: ok means "asked", never "sent".
+  function resendVerification(mail) {
+    mail = signedIn && email ? email : str(mail).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return Promise.resolve({ ok: false, reason: 'invalid' });
+    return apiFetch('/api/v1/site/auth/email-verification/resend', { method: 'POST', body: { email: mail } }).then(function (r) {
+      if (r.status === 202 || r.status === 200 || r.status === 204) return { ok: true };
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status === 422 || r.status === 400) return { ok: false, reason: 'invalid' };
+      return { ok: false, reason: unavailable(r.status) ? 'unavailable' : 'offline' };
+    });
+  }
+
   /* ---------- account data (platform's own shapes) ---------- */
 
   function pageQuery(o) {
@@ -319,16 +366,15 @@
       }
       var me = res[0].r.data, pts = res[1].r.data, lv = pts.level;
       if (typeof me.email === 'string' && me.email && me.email !== email) { email = me.email; notify(); }
-      return {
-        ok: true,
-        profile: {
-          email: typeof me.email === 'string' ? me.email : email,
-          points: typeof pts.points === 'number' ? pts.points : 0,
-          level: lv && typeof lv === 'object'
-            ? { name: str(lv.name), discountPercent: typeof lv.discount_percent === 'number' ? lv.discount_percent : 0, minPoints: typeof lv.min_points === 'number' ? lv.min_points : 0 }
-            : null
-        }
+      var profile = {
+        email: typeof me.email === 'string' ? me.email : email,
+        points: typeof pts.points === 'number' ? pts.points : 0,
+        level: lv && typeof lv === 'object'
+          ? { name: str(lv.name), discountPercent: typeof lv.discount_percent === 'number' ? lv.discount_percent : 0, minPoints: typeof lv.min_points === 'number' ? lv.min_points : 0 }
+          : null
       };
+      if (typeof me.email_verified === 'boolean') profile.emailVerified = me.email_verified;   // only a platform with verification on says it
+      return { ok: true, profile: profile };
     });
   }
 
@@ -527,6 +573,8 @@
     logout: logout,
     requestPasswordReset: requestPasswordReset,
     completePasswordReset: completePasswordReset,
+    confirmEmail: confirmEmail,
+    resendVerification: resendVerification,
     loadProfile: loadProfile,
     loadPointHistory: loadPointHistory,
     listOrders: listOrders,

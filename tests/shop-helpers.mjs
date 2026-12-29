@@ -23,7 +23,7 @@ export async function shop(o = {}) {
   fx.handle(/^\/points$/, () => json(200, { points: 0, level: null }));
   fx.handle(/^\/orders\?/, () => json(200, { orders: [], page: 1, page_size: 10, total: 0 }));
   if (o.setup) o.setup(fx);
-  const s = await bootApp(fx, { hash: o.hash || '#/', config: o.config, early: o.early, storage: o.storage });
+  const s = await bootApp(fx, { hash: o.early ? undefined : o.hash || '#/', config: o.config, early: o.early, storage: o.storage });
   s.assigned = [];
   if (o.cart !== false) s.C.cart.add(PRODUCT, SKU, '', 1, '', null);
   if (o.signedIn) { await s.C.member.login({ email: 'amy@example.com', password: 'password1' }); await s.ui.flush(); }

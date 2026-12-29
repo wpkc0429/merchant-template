@@ -102,6 +102,7 @@
     acct: { ready: false, signedIn: false, email: '', profile: null, recent: null, list: null, order: null, points: null },
     auth: { email: '', password: '', password2: '', remember: false, status: 'idle', error: '', errors: {}, notice: '' },
     reset: { email: '', token: '', password: '', password2: '', status: 'idle', error: '', sent: false, unavailable: false },
+    verify: { status: 'idle', email: '', sending: false, note: '', error: '' },   // #/verify-email and the notice on the account page
     addr: null,       // address book, see resetAddr()
     addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
     addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
@@ -541,6 +542,8 @@
       state.route = seg;
     } else if (seg === 'forgot-password') {
       state.route = 'forgot';
+    } else if (seg === 'verify-email') {
+      state.route = 'verify';   // the token of the link never gets here: the core took it out of the address (member.confirmEmail)
     } else if (seg === 'reset-password') {
       state.route = 'reset';
       // The reset token arrives in the fragment. Take it into memory and remove it from the address bar and history entry at once.
@@ -588,7 +591,9 @@
       if (prevRoute === 'reset') { state.reset.token = ''; state.reset.password = ''; state.reset.password2 = ''; state.reset.error = ''; }
       if (prevRoute === 'login') state.auth.notice = '';
       if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
+      state.verify = { status: 'idle', email: '', sending: false, note: '', error: '' };
     }
+    if (state.route === 'verify') verifyEmail(prevRoute === 'verify');
     acctRouteEffects();
 
     // Search: a pending debounce belongs to the page we are leaving or to the address we just read; the hash is the truth.
@@ -852,6 +857,45 @@
     render();
   }
 
+  /* ---- e-mail verification (m4). Dark platform: the confirm answers 404 and the visitor lands on the home page, as for any unknown address. ---- */
+
+  // again: this page was open already (a second link, or 再試一次); without a new token there is nothing to do then.
+  function verifyEmail(again) {
+    var v = state.verify;
+    if (v.status === 'pending') return;
+    var before = v.status;
+    v.status = 'pending';
+    Promise.all([Commerce.member.confirmEmail(), Commerce.member.ready()]).then(function (res) {
+      var r = res[0];
+      if (v !== state.verify || state.route !== 'verify') return;
+      if (r.ok) v.status = 'ok';
+      else if (r.reason === 'no_token' && again) v.status = before;
+      else if (r.reason === 'no_token') { location.replace(state.acct.signedIn ? '#/account' : '#/'); return; }
+      else if (r.reason === 'unavailable') { location.replace('#/'); return; }
+      else v.status = r.reason === 'invalid_token' ? 'invalid' : 'retry';
+      v.error = v.status === 'retry' ? AUTH_ERRORS[r.reason] : ''; v.note = '';
+      if (state.acct.signedIn) loadProfile();   // says whether this member's address is verified by now
+      state.bk.focus = '[data-verify-note]';
+      render();
+    });
+  }
+
+  function resendVerify() {
+    var v = state.verify;
+    if (v.sending) return;
+    v.sending = true; v.error = ''; v.note = '';
+    render();
+    Commerce.member.resendVerification(v.email).then(function (r) {
+      if (v !== state.verify) return;
+      v.sending = false;
+      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內重複申請不會再寄一封。';
+      else v.error = { invalid: '請輸入正確的 email', rate_limited: '操作太頻繁，請稍後再試。', unavailable: '目前無法寄送驗證信，請稍後再試，或聯絡我們協助。' }[r.reason] || AUTH_ERRORS.offline;
+      if (r.ok) state.bk.focus = '[data-resend-note]';
+      render();
+      if (!r.ok) focusError();
+    });
+  }
+
   function safeReturn(h) { return /^#\/(account|checkout|booking)(\/|$)/.test(h || '') ? h : '#/account'; }
 
   var AUTH_ERRORS = {
@@ -864,6 +908,7 @@
 
   function finishAuth(r) {
     state.auth.status = 'idle';
+    state.auth.wrong = r.reason === 'bad_credentials' ? (state.auth.wrong || 0) + 1 : 0;
     if (r.ok) {
       state.auth.errors = {}; state.auth.error = ''; state.auth.password = ''; state.auth.password2 = '';
       var to = safeReturn(state.returnTo);
@@ -877,8 +922,14 @@
       else if (d.pointer === '/password') er.password = '密碼至少 8 個字元';
     });
     state.auth.errors = er;
-    state.auth.error = Object.keys(er).length ? '' : (AUTH_ERRORS[r.reason] || AUTH_ERRORS.failed);
+    state.auth.error = Object.keys(er).length ? '' : (AUTH_ERRORS[r.reason] || AUTH_ERRORS.failed) + (state.auth.wrong >= 3 ? wrongAgainHint() : '');
     render();
+  }
+
+  // The platform may stop accepting a password for a while after too many wrong ones, and deliberately answers as for a wrong password.
+  // So this is said after three in a row whatever the cause, and never that an account is locked (or exists).
+  function wrongAgainHint() {
+    return state.reset.unavailable ? '已經連續幾次不正確，請過一段時間再試，或聯絡我們協助。' : '已經連續幾次不正確，請過一段時間再試，或用「忘記密碼」重新設定。';
   }
 
   // 再買一次: what could and could not be added, in words (the core only returns reasons)
@@ -1884,6 +1935,27 @@
       '</form>');
   }
 
+  // 重寄驗證信: a button for the signed-in member, an address field for anybody else.
+  function resendBlock() {
+    var v = state.verify;
+    if (v.note) return '<div class="auth-notice" role="status" tabindex="-1" data-resend-note>' + esc(v.note) + '</div>';
+    return '<form class="auth-form" data-submit="resendVerify" novalidate>' +
+      (state.acct.signedIn ? '' : '<div class="fields"><div><label class="field-label" for="verify-email">Email</label>' +
+        '<input class="field-input" id="verify-email" data-k="verify_email" type="email" autocomplete="username" inputmode="email" data-act="input:verify:email" value="' + esc(v.email) + '"' + (v.sending ? ' disabled' : '') + '></div></div>') +
+      (v.error ? '<div class="submit-status is-error" role="alert">' + esc(v.error) + '</div>' : '') +
+      '<button class="btn-primary auth-btn' + (state.route === 'verify' ? '' : ' auth-btn--ghost') + '" type="submit"' + (v.sending ? ' disabled' : '') + '>' + (v.sending ? '送出中…' : '重寄驗證信') + '</button></form>';
+  }
+
+  function verifyView() {
+    var v = state.verify, p = state.acct.profile, st = v.status;
+    if (st === 'invalid' && state.acct.signedIn && p.status === 'ready' && p.data.emailVerified === true) st = 'ok';   // the link was used before
+    function note(t, extra) { return '<div class="auth-notice" role="status" tabindex="-1" data-verify-note>' + t + '</div>' + (extra || ''); }
+    if (st === 'ok') return authShell('驗證 email', note('你的 email 已經驗證完成。', '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? '#/account">我的帳號' : '#/login">登入') + '</a></div>'));
+    if (st === 'invalid') return authShell('驗證 email', note('這個驗證連結已失效或已使用。如果剛才已經驗證過，可以直接登入；還沒驗證的話，請重新寄一封驗證信。', resendBlock()));
+    if (st === 'retry') return authShell('驗證 email', note(esc(v.error), '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="verifyRetry">再試一次</button></div>'));
+    return authShell('驗證 email', '<div class="empty-state" role="status">驗證中，請稍候…</div>');
+  }
+
   function orderRowHtml(o) {
     return '<a class="order-row" href="#/account/orders/' + esc(o.id) + '">' +
       '<span class="order-row__id">#' + esc(o.id) + '</span>' +
@@ -1938,6 +2010,8 @@
       : stateBlock(recent);
     return '<div class="account-card">' +
       '<h4>我的帳號</h4>' + prof +
+      (p.status === 'ready' && p.data.emailVerified === false
+        ? '<div class="verify-ask"><div class="auth-notice">你的 email 還沒有驗證。請到信箱打開驗證信裡的連結。</div>' + resendBlock() + '</div>' : '') +
       '<div class="auth-links">' +
         '<a class="rule-link" href="#/account/orders">全部訂單</a>' +
         '<a class="rule-link" href="#/account/points">點數明細</a>' +
@@ -3143,6 +3217,7 @@
       case 'register': main = registerView(); break;
       case 'forgot': main = forgotView(); break;
       case 'reset': main = resetView(); break;
+      case 'verify': main = verifyView(); break;
       case 'account-orders': main = ordersView(); break;
       case 'account-order': main = orderDetailView(); break;
       case 'account-points': main = pointsView(); break;
@@ -3242,7 +3317,7 @@
       default: body = pageMain();
     }
     activeTab = { shop: 'shop', product: 'shop', search: 'shop', favourites: 'fav', home: 'home', booking: 'booking', 'booking-manage': 'booking' }[route] ||
-      (/^(account|login|register|forgot|reset|order-status)/.test(route) ? 'me' : '');
+      (/^(account|login|register|forgot|reset|verify|order-status)/.test(route) ? 'me' : '');
     var back = { product: '#/shop', shop: '#/', cart: '#/shop', story: '#/', store: '#/', search: '#/shop', checkout: '#/cart', login: '#/account', register: '#/account', forgot: '#/login', 'order-status': '#/',
       'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-addresses': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
 
@@ -3848,6 +3923,8 @@
     },
 
     cancelOrder: function () { cancelCurrent(); },
+    resendVerify: function () { resendVerify(); },
+    verifyRetry: function () { verifyEmail(true); render(); },
 
     // Address book
     addrNew: function () { openAddr(0); render(); },
@@ -4004,6 +4081,7 @@
       return;
     }
 
+    if (parts[1] === 'verify') { state.verify.email = val; return; }
     if (parts[1] === 'saved') { if (!submitLocked()) { pickAddr(String(val)); render(); } return; }
     if (parts[1] === 'addr') {
       var ed = state.addr.edit;
