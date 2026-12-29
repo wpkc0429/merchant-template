@@ -97,7 +97,7 @@ test('account page: the notice only while the platform says "not verified"; rese
   const t = await shop({ signedIn: true, cart: false, setup: setup(null, { me: () => ({ email_verified: verified }), resend: () => answer() }) });
   await t.go('#/account');
   assert.match(t.ui.text(), /你的 email 還沒有驗證/); assert.doesNotMatch(t.ui.html(), /id="verify-email"/);
-  for (const [r, want] of [[() => errBody(503, 'email_verification_unavailable'), /目前無法寄送驗證信/], [() => errBody(429, 'rate_limited'), /操作太頻繁/], [() => Promise.reject(new Error('x')), /網路連線失敗/], [() => json(202, {}), /短時間內申請太多次不會再寄；沒有收到新的信時，請用已經收到的最後一封/]]) {
+  for (const [r, want] of [[() => errBody(503, 'email_verification_unavailable'), /目前無法寄送驗證信/], [() => errBody(429, 'rate_limited'), /操作太頻繁/], [() => Promise.reject(new Error('x')), /網路連線失敗/], [() => json(202, {}), /短時間內重複申請不會再寄；沒有收到新的信時，請用已經收到的最後一封/]]) {
     answer = r; t.ui.submit('resendVerify'); await t.ui.flush(); assert.match(t.ui.text(), want);
   }
   assert.ok(resends(t).every((c) => c.body.email === 'amy@example.com'));
