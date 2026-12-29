@@ -922,6 +922,8 @@
     });
   }
 
+  // Every account address shows this instead of its own page.
+  function mailboxPage() { return '<div class="simple-page"><h1>我的</h1>' + mailboxView() + '</div>'; }
   function mailboxView() {
     var m = state.mailbox;
     return '<div class="account-card"><h4>請先驗證 email</h4>' +
@@ -3330,7 +3332,7 @@
 
   function pageMain() {
     var main;
-    if (state.mailbox.on && state.acct.signedIn && isAcctRoute()) return '<div class="simple-page"><h1>我的</h1>' + mailboxView() + '</div>';
+    if (state.mailbox.on && state.acct.signedIn && isAcctRoute()) return mailboxPage();
     switch (state.route) {
       case 'shop': main = shopView(); break;
       case 'product': main = productView(); break;

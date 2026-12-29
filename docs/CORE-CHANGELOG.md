@@ -22,7 +22,7 @@ Verify the mailbox first (human-reviewed core change; no version bump, tag or re
 * `member.confirmEmail` sends the session of the signed-in member along (with one fresh access token when the first is refused) and accepts `{ password }`. New reason `password_needed`: the link was not used up. Before, a 403 was reported as an expired link and the link was thrown away.
 * `booking.js`: `email_not_verified` instead of `forbidden` for that answer.
 
-Design-layer action: needed before the platform setting is turned on for the site. Copy from the template's `public/app.js`: the password step of `#/verify-email` (`verifyEmail`, `verifyView`), `mailboxView` with `mailboxDone` and `mailboxCheck`, the notices in checkout and booking, and the two sentences about mails that are not sent again (`resendVerify`, `forgotView`).
+Design-layer action: needed before the platform setting is turned on for the site. Copy from the template's `public/app.js`: the password step of `#/verify-email` (`verifyEmail`, `verifyView`), `mailboxView` and `mailboxPage` with `mailboxDone` and `mailboxCheck`, the notices in checkout and booking, and the two sentences about mails that are not sent again (`resendVerify`, `forgotView`).
 
 ## v0.15.0 (2026-12-29)
 
