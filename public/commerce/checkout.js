@@ -26,6 +26,16 @@
     try { return sessionStorage.getItem(ORDER_TOKEN_KEY) || ''; } catch (e) { return ''; }
   }
 
+  function dropOrderAccess() {
+    try { sessionStorage.removeItem(ORDER_TOKEN_KEY); sessionStorage.removeItem(ORDER_ID_KEY); } catch (e) { /* nothing was stored */ }
+  }
+
+  // A member who signs out (here or in another tab), or is replaced by another member, takes the order access token along: the next person at
+  // this device must not read, pay or cancel that order. A guest who signs in keeps theirs. An email that becomes known is no change of member.
+  var member = C.member ? C.member.status() : { signedIn: false, email: '' };
+  function memberGone(before, now) { return before.signedIn && (!now.signedIn || (!!before.email && !!now.email && before.email !== now.email)); }
+  if (C.member) C.member.onChange(function (s) { if (memberGone(member, s)) dropOrderAccess(); member = s; });
+
   function submitPaymentForm(f) {
     var form = document.createElement('form');
     form.method = f.method;
@@ -71,38 +81,45 @@
     return e;
   }
 
-  // -> { order } | { reason }. id = a member's own order; none = the order of the stored access token.
-  function readOrder(id) {
-    if (id) return C.member.loadOrder(id).then(function (r) { return r.ok ? { order: r.order } : { reason: r.reason }; });
-    var token = getOrderToken();
-    if (!token) return Promise.resolve({ reason: 'token_expired' });
-    return apiFetch('/api/v1/site/guest/order', { auth: token }).then(function (r) {
+  // t = { id, guest, token }: one order for the whole step. id is the order on the shopper's screen; a guest's token is taken once, when the
+  // step starts, and used for reading, sending and reading back, so a checkout finishing meanwhile (it stores a new token) changes nothing.
+  // -> { order } | { reason }; 'other_order' = the answer is about another order than the one on the screen.
+  function readOrder(t) {
+    var read;
+    if (!t.guest) read = C.member.loadOrder(t.id).then(function (r) { return r.ok ? { order: r.order } : { reason: r.reason }; });
+    else if (!t.token) read = Promise.resolve({ reason: 'token_expired' });
+    else read = apiFetch('/api/v1/site/guest/order', { auth: t.token }).then(function (r) {
       if (r.status === 200 && r.data) return { order: r.data };
       return { reason: r.status === 401 || r.status === 404 ? 'token_expired' : (r.status === 429 ? 'rate_limited' : 'offline') };
     });
+    return read.then(function (x) { return x.order && String(x.order.id) !== t.id ? { reason: 'other_order' } : x; });
   }
 
-  function sendCancel(id, o) { return id ? C.member.cancelOrder(id, o) : C.checkout.cancelOrder(o); }
+  function guestCancel(token, o) {
+    if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
+    return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
+  }
+  function sendCancel(t, o) { return t.guest ? guestCancel(t.token, o) : C.member.cancelOrder(t.id, o); }
 
   // The answer of the write, turned into what is known about the order. An unknown outcome is read back, never sent again.
-  function settleCancel(id, r) {
+  function settleCancel(t, r) {
     if (r.kind === 'cancelled') return { kind: 'cancelled', order: r.order };
     if (r.status === 0 || r.status >= 500 || r.status < 300) {   // < 300: a success whose body was cut off on the way
-      return readOrder(id).then(function (x) {
+      return readOrder(t).then(function (x) {
         if (!x.order) return { kind: 'unknown' };
         return { kind: x.order.status === 1 ? 'cancelled' : 'not_cancelled', order: x.order };
       });
     }
     if (r.status === 409) {
-      return readOrder(id).then(function (x) { return { kind: 'refused', reason: r.reason || 'order_changed', order: x.order || null }; });
+      return readOrder(t).then(function (x) { return { kind: 'refused', reason: r.reason || 'order_changed', order: x.order || null }; });
     }
     if (r.status === 429) return { kind: 'error', reason: 'rate_limited' };
-    if (r.status === 401) return { kind: 'error', reason: id ? 'auth' : 'token_expired' };
-    if (r.status === 404) return { kind: 'error', reason: id ? 'not_found' : 'token_expired' };
+    if (r.status === 401) return { kind: 'error', reason: t.guest ? 'token_expired' : 'auth' };
+    if (r.status === 404) return { kind: 'error', reason: t.guest ? 'token_expired' : 'not_found' };
     return { kind: 'error', reason: 'api' };
   }
 
-  function askCancel(id, order) {
+  function askCancel(t, order) {
     return new Promise(function (resolve) {
       var pending = false, over = false;
       var d = el('dialog', 'cancel-dialog');
@@ -143,7 +160,7 @@
         pending = true;
         [back, yes, reason, note].forEach(function (x) { x.disabled = true; });
         yes.textContent = '取消中…';
-        sendCancel(id, { reasonCode: reason.value, reason: note.value }).then(function (r) { return settleCancel(id, r); })
+        sendCancel(t, { reasonCode: reason.value, reason: note.value }).then(function (r) { return settleCancel(t, r); })
           .then(finish, function () { finish({ kind: 'unknown' }); });
       });
 
@@ -171,6 +188,7 @@
     // -> { kind:'created', order:{id,subtotal,shipFee,total}, token }
     //    With a promoCode the order also carries discount (everything taken off the goods) and promo:{ applied, code, discount }, all from
     //    the platform's answer. applied=false: the platform ignored the code, so the total is NOT reduced: say so before anyone pays.
+    //    tier = the member level the discount came from ('' = none); bundles = true when a bundle promotion is part of the discount.
     //    A code that cannot be used is a 422 with pointer /promo_code (one answer for every cause); too many wrong codes is a 429.
     //  | { kind:'error', status, code, details:[{pointer,message}], message }
     // On 'created' the cart is cleared here: the order exists server-side
@@ -191,16 +209,19 @@
       };
       var code = CONFIG.promoCodes === true && typeof opts.promoCode === 'string' ? opts.promoCode.trim() : '';
       if (code) body.promo_code = code;
+      var buyer = member;
       return apiFetch('/api/v1/site/guest/checkout', {
         method: 'POST', headers: { 'Idempotency-Key': opts.key }, body: body
       }).then(function (r) {
         if (r.status === 201 && r.data && r.data.order) {
           var o = r.data.order, token = r.data.order_access_token || '';
           C.cart.clear();
-          storeOrderAccess(token, o.id);
+          if (!memberGone(buyer, member)) storeOrderAccess(token, o.id);   // signed out while the order was on its way
           var order = { id: o.id, subtotal: o.subtotal_amount, shipFee: o.shipping_fee, total: o.total_amount };
           if (code) {
             order.discount = o.discount_amount || 0;
+            order.tier = o.member_tier_name || '';
+            order.bundles = Array.isArray(o.promotions) && o.promotions.length > 0;
             order.promo = { applied: typeof o.promo_code === 'string' && !!o.promo_code, code: o.promo_code || code, discount: o.promo_discount_amount || 0 };
           }
           return { kind: 'created', order: order, token: token };
@@ -228,40 +249,45 @@
 
     // POST /guest/order/cancel with the stored order access token (customer-order-cancel); the token names the order.
     // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; 401 = token missing or expired)
-    cancelOrder: function (o) {
-      var token = getOrderToken();
-      if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
-      return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
-    },
+    cancelOrder: function (o) { return guestCancel(getOrderToken(), o); },
 
     // The whole cancel step for a screen's 取消訂單 button: reads the order again, asks in the core's own dialog, sends once, and reads the
-    // order back when the outcome is unknown. id = a signed-in member's order; without it the order of the stored access token.
-    // A second call while one is running gets the same promise.
+    // order back when the outcome is unknown. id = the order the screen shows, always; { guest: true } = reached with the stored order access
+    // token instead of a member session. If the token turns out to belong to another order, nothing is asked or sent.
+    // A second call for the same order while one is running gets the same promise. Leaving the page before the question is open ends the step.
     // -> { kind:'cancelled', order }                  done (order.refund_state 1 = a refund is still to be made, 2 = made: never say more)
     //  | { kind:'dismissed' }                         the shopper went back; nothing was sent
     //  | { kind:'blocked', order }                    can_cancel is no longer true; nothing was asked or sent
+    //  | { kind:'other_order' }                       not the order on the screen: nothing was asked or sent; load the screen again
     //  | { kind:'refused', reason, order|null }       409; reason as in cancelOrder, order = as it is now
     //  | { kind:'not_cancelled', order }              no answer, and the order read back is not cancelled
     //  | { kind:'unknown' }                           no answer, and it could not be read back either
-    //  | { kind:'error', reason }                     'auth' | 'token_expired' | 'not_found' | 'rate_limited' | 'offline' | 'server' | 'api'
-    confirmCancel: function (id) {
-      if (cancelRunning) return cancelRunning;
-      // Only "no argument" means the guest order: a broken id must never fall through to another order.
-      if (id !== undefined && !/^[1-9]\d{0,15}$/.test(String(id))) return Promise.resolve({ kind: 'error', reason: 'not_found' });
-      function free(r) { cancelRunning = null; return r; }
-      cancelRunning = readOrder(id).then(function (x) {
-        if (!x.order) return { kind: 'error', reason: x.reason };
-        return x.order.can_cancel === true ? askCancel(id, x.order) : { kind: 'blocked', order: x.order };
+    //  | { kind:'error', reason }                     'auth' | 'token_expired' | 'not_found' | 'rate_limited' | 'offline' | 'server' | 'api' | 'busy' (another order)
+    confirmCancel: function (id, o) {
+      if (!/^[1-9]\d{0,15}$/.test(String(id))) return Promise.resolve({ kind: 'error', reason: 'not_found' });
+      var t = { id: String(id), guest: !!(o && o.guest), token: '' }, key = (t.guest ? 'guest ' : 'member ') + t.id;
+      if (cancelRunning) return cancelRunning.key === key ? cancelRunning.promise : Promise.resolve({ kind: 'error', reason: 'busy' });
+      if (t.guest) t.token = getOrderToken();
+      var run = cancelRunning = { key: key, promise: null }, left = false;
+      function free(r) { root.removeEventListener('hashchange', leave); if (cancelRunning === run) cancelRunning = null; return r; }
+      function leave() { left = true; free(); }
+      root.addEventListener('hashchange', leave);   // until the dialog is open; from then on it has its own rule
+      run.promise = readOrder(t).then(function (x) {
+        if (left) return { kind: 'dismissed' };
+        root.removeEventListener('hashchange', leave);
+        if (!x.order) return x.reason === 'other_order' ? { kind: 'other_order' } : { kind: 'error', reason: x.reason };
+        return x.order.can_cancel === true ? askCancel(t, x.order) : { kind: 'blocked', order: x.order };
       }).then(free, function () { return free({ kind: 'error', reason: 'api' }); });
-      return cancelRunning;
+      return run.promise;
     },
 
-    // -> { ok:true, order } | { ok:false, reason:'no_token' | 'api', error }
+    // token = the one this order was read with: pay the order on the screen with it, not with whatever is stored by then.
+    // -> { ok:true, order, token } | { ok:false, reason:'no_token' | 'api', error }
     loadOrderStatus: function () {
       var token = getOrderToken();
       if (!token) return Promise.resolve({ ok: false, reason: 'no_token', error: '' });
       return apiFetch('/api/v1/site/guest/order', { auth: token }).then(function (r) {
-        if (r.status === 200 && r.data) return { ok: true, order: r.data };
+        if (r.status === 200 && r.data) return { ok: true, order: r.data, token: token };
         return { ok: false, reason: 'api', error: C.describeApiError(r) };
       });
     }

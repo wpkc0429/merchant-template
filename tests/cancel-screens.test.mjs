@@ -79,11 +79,12 @@ both('double press everywhere: one dialog, one request; buttons are locked and E
 
 test('core: a second call while one runs is the same promise; a broken id never reaches the guest order', async () => {
   const t = await open('guest', { order: order() });
-  const p = t.C.checkout.confirmCancel();
-  assert.equal(t.C.checkout.confirmCancel(), p);
+  const p = t.C.checkout.confirmCancel(5, { guest: true });
+  assert.equal(t.C.checkout.confirmCancel('5', { guest: true }), p);
+  assert.deepEqual(plain(await t.C.checkout.confirmCancel(6, { guest: true })), { kind: 'error', reason: 'busy' }, 'another order is not this one');
   await t.ui.flush(); t.part('back').fire('click');
   assert.deepEqual(plain(await p), { kind: 'dismissed' });
-  for (const bad of [null, 0, '', NaN, -1, '5/x', {}]) assert.deepEqual(plain(await t.C.checkout.confirmCancel(bad)), { kind: 'error', reason: 'not_found' });
+  for (const bad of [undefined, null, 0, '', NaN, -1, '5/x', {}]) assert.deepEqual(plain(await t.C.checkout.confirmCancel(bad, { guest: true })), { kind: 'error', reason: 'not_found' });
   assert.equal(t.cancels().length, 0);
 });
 
@@ -150,4 +151,114 @@ both('not offered: the reason is shown; an older platform without can_cancel loo
   const old = order(); for (const k of ['can_cancel', 'cancel_blocked_reason', 'cancelled_by', 'refund_state']) delete old[k];
   const t = await open(who, { order: old });
   assert.doesNotMatch(t.ui.text(), /取消/);
+});
+
+/* ---- the order on the screen is the order that is cancelled ---- */
+
+const TK = 'shopcommerce:orderAccessToken';
+// Two guest orders, 5 and 6, each with its own token.
+async function two(o = {}) {
+  const orders = { 5: order(), 6: order({ id: 6 }) }, cancelled = [];
+  let release;
+  const t = await shop({ setup: (fx) => {
+    fx.handle(/^\/guest\/checkout$/, () => new Promise((r) => { release = () => r(json(201, { order: order({ id: 6 }), order_access_token: 'tok-6' })); }));
+    fx.handle(/^\/guest\/order\/payments$/, () => json(503, {}));
+    fx.handle(/^\/guest\/order$/, ({ auth }) => json(200, orders[auth.slice(-1)]));
+    fx.handle(/^\/guest\/order\/cancel$/, ({ auth }) => { const id = auth.slice(-1); cancelled.push(auth); if (o.lost) return Promise.reject(new Error('offline')); orders[id] = { ...orders[id], ...CANCELLED }; return json(200, orders[id]); });
+  } });
+  t.session.set(TK, 'tok-5');
+  await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();   // a slow checkout of order 6
+  await t.go('#/order-status');
+  assert.match(t.ui.text(), /訂單 #5/);
+  const dialog = () => t.body.children.find((c) => c.tag === 'dialog');
+  return Object.assign(t, { orders, cancelled, dialog, checkoutAnswers: async () => { release(); await t.ui.flush(); assert.equal(t.session.get(TK), 'tok-6'); },
+    yes: async () => { dialog().all('cancel-dialog__confirm')[0].fire('click'); await t.ui.flush(); } });
+}
+
+test('guest: another order\'s token is stored while the question is open: the order asked about is the one cancelled, and read back', async () => {
+  for (const lost of [false, true]) {
+    const t = await two({ lost });
+    t.ui.click('cancelOrder'); await t.ui.flush();
+    assert.equal(t.dialog().all('cancel-dialog__order')[0].textContent, '訂單 #5');
+    await t.checkoutAnswers();
+    const n = t.fx.log.length;
+    await t.yes();
+    assert.deepEqual(t.cancelled, ['Bearer tok-5']);
+    assert.equal(t.orders[6].status, 0);
+    assert.ok(t.fx.log.slice(n).every((r) => r.auth === 'Bearer tok-5'), 'the read-back too');
+    assert.match(t.ui.text(), lost ? /訂單目前沒有取消/ : /訂單 #5 訂單已取消。/);
+  }
+});
+
+test('guest: another order\'s token was stored before the button is pressed: nothing is asked or sent, the page is loaded again and says so', async () => {
+  const t = await two();
+  await t.checkoutAnswers();
+  t.ui.click('cancelOrder'); await t.ui.flush();
+  assert.equal(t.dialog(), undefined); assert.deepEqual(t.cancelled, []);
+  assert.match(t.ui.text(), /訂單 #6 這個頁面剛才顯示的是另一筆訂單，已經重新載入，沒有取消任何訂單。/);
+  t.ui.click('cancelOrder'); await t.ui.flush();
+  assert.equal(t.dialog().all('cancel-dialog__order')[0].textContent, '訂單 #6');
+});
+
+test('member: an answer about another order is never asked about; another order opened while the first is being read gets its own question', async () => {
+  const wrong = await shop({ signedIn: true, setup: (fx) => fx.handle(/^\/orders\/5$/, () => json(200, order({ id: 6 }))) });
+  assert.deepEqual(plain(await wrong.C.checkout.confirmCancel(5)), { kind: 'other_order' });
+  const wait = [];
+  let slow = false;
+  const t = await shop({ signedIn: true, setup: (fx) => {
+    fx.handle(/^\/orders\/(\d+)$/, ({ m }) => (slow && m[1] === '5' ? new Promise((r) => { wait.push(() => r(json(200, order()))); }) : json(200, order({ id: Number(m[1]) }))));
+    fx.handle(/^\/orders\/(\d+)\/cancel$/, ({ m }) => json(200, order({ id: Number(m[1]), ...CANCELLED })));
+  } });
+  const dialogs = () => t.body.children.filter((c) => c.tag === 'dialog');
+  await t.go('#/account/orders/5'); slow = true; t.ui.click('cancelOrder'); await t.ui.flush();
+  await t.go('#/account/orders/6'); wait.forEach((f) => f()); await t.ui.flush();
+  assert.equal(dialogs().length, 0, 'no question about a page that was left');
+  t.ui.click('cancelOrder'); await t.ui.flush();
+  assert.equal(dialogs().length, 1); assert.equal(dialogs()[0].all('cancel-dialog__order')[0].textContent, '訂單 #6');
+  dialogs()[0].all('cancel-dialog__confirm')[0].fire('click'); await t.ui.flush();
+  assert.deepEqual(t.calls('POST', /cancel$/).map((c) => c.path), ['/orders/6/cancel']);
+});
+
+both('leaving the page after confirming: every outcome is told with the order number and stays until it is closed', async (who) => {
+  const offline = () => Promise.reject(new Error('offline'));
+  for (const [answer, want, gone] of [[() => json(200, order(CANCELLED)), /訂單 #5：訂單已取消。/], [() => refuse('shipped'), /訂單 #5：訂單已出貨，無法取消。/], [offline, /訂單 #5：連線中斷，訂單目前沒有取消。/],
+    [offline, /訂單 #5：連線中斷，還不確定訂單有沒有取消。/, true], [() => errBody(429, 'rate_limited'), /訂單 #5：操作太頻繁/]]) {
+    let release, unread = false;
+    const t = await open(who, { read: () => (unread ? errBody(503, 'x') : json(200, order())), cancel: () => new Promise((r, j) => { release = () => Promise.resolve(answer()).then(r, j); }) });
+    await t.ask(); await t.yes(); await t.go('#/'); unread = !!gone;
+    release(); await t.ui.flush();
+    assert.match(t.ui.text(), want);
+    assert.equal(t.cancels().length, 1);
+    await t.go('#/shop'); assert.match(t.ui.text(), want, 'still there on the next page');
+    t.ui.click('closeNote'); assert.doesNotMatch(t.ui.text(), /訂單 #5：/);
+  }
+  const t = await open(who, { order: order() }); await t.ask(); await t.ui.flush(); t.part('back').fire('click'); await t.go('#/');
+  assert.doesNotMatch(t.ui.html(), /page-note/, 'going back is not an outcome');
+});
+
+test('the outcome stays longer than a toast', async () => {
+  let release;
+  const t = await open('guest', { order: order(), cancel: () => new Promise((r) => { release = () => r(refuse('shipped')); }) });
+  await t.ask(); await t.yes(); await t.go('#/'); release(); await t.ui.sleep(2500);
+  assert.match(t.ui.text(), /訂單 #5：/);
+});
+
+both('left and came back before the answer: the page is read again, so it does not offer to cancel a cancelled order', async (who) => {
+  let release; const o = { order: order() }; o.cancel = () => new Promise((r) => { release = () => { o.order = order(CANCELLED); r(json(200, o.order)); }; });
+  const t = await open(who, o), here = who === 'member' ? '#/account/orders/5' : '#/order-status';
+  await t.ask(); await t.yes(); await t.go('#/'); await t.go(here); release(); await t.ui.flush();
+  assert.match(t.ui.text(), /訂單 #5：訂單已取消。/); assert.match(t.ui.text(), /訂單狀態 已取消/); assert.doesNotMatch(t.ui.html(), /data-act="cancelOrder"/);
+});
+
+both('cancelled by the site meanwhile, refund pending: the refund text is what is shown, before or after the question', async (who) => {
+  const gone = order({ ...CANCELLED, cancelled_by: 'merchant', payment_status: 1, refund_state: 1 });
+  const o = { order: order({ payment_status: 1 }) }, t = await open(who, o);
+  o.order = gone; await t.ask();
+  assert.equal(t.dialog(), undefined); assert.match(t.ui.text(), /已取消，退款處理中/);
+  const p = { order: order({ payment_status: 1 }) }; p.cancel = () => { p.order = gone; return refuse('already_cancelled'); };
+  const u = await open(who, p); await u.ask(); await u.yes();
+  assert.match(u.ui.text(), /已取消，退款處理中/);
+  p.order = order({ payment_status: 1 }); p.cancel = () => { p.order = gone; return refuse('order_changed'); };
+  const v = await open(who, p); await v.ask(); await v.yes();
+  assert.match(v.ui.text(), /已取消，退款處理中/);
 });

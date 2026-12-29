@@ -306,22 +306,26 @@
 
   var verifyLink = C._internal.verifyLink, confirming = null;
 
-  // Confirms the address with the token of the opened link. Two calls at once are one request.
+  // Confirms the address with the token of the opened link. Call it when the visitor presses a button, never on opening the page: mail
+  // scanners open links too. Two calls at once are one request; a newer link opened meanwhile is a request of its own.
   // -> { ok:true } | { ok:false, reason: 'no_token' | 'invalid_token' (expired, used or wrong: ask for a new mail) | 'unavailable' |
   //    'rate_limited' | 'offline' }. After the last two the token is kept, so calling again is a retry.
-  function confirmEmail() {
-    if (confirming) return confirming;
+  // confirmEmail({ peek: true }) sends nothing: 'waiting' = a link's token is here, or 'no_token'.
+  function confirmEmail(o) {
     var sent = verifyLink.token();
+    if (o && o.peek === true) return Promise.resolve({ ok: false, reason: sent ? 'waiting' : 'no_token' });
     if (!sent) return Promise.resolve({ ok: false, reason: 'no_token' });
-    confirming = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
-      confirming = null;
+    if (confirming && confirming.sent === sent) return confirming.promise;
+    var run = confirming = { sent: sent, promise: null };
+    run.promise = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
+      if (confirming === run) confirming = null;
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
       if (verifyLink.token() === sent) verifyLink.drop();
       if (r.status === 204 || r.status === 200) return { ok: true };
       return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
     });
-    return confirming;
+    return run.promise;
   }
 
   // Asks for a new verification mail: for the signed-in member, or for the given address. The platform answers the same whether or not the

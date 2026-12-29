@@ -11,16 +11,22 @@ const setup = (confirm, o = {}) => (fx) => {
   if (o.resend) fx.handle(/^\/auth\/email-verification\/resend$/, o.resend);
   if (o.me) fx.handle(/^\/me$/, () => json(200, { id: 7, email: 'amy@example.com', ...o.me() }));
 };
-const open = async (confirm, o = {}) => { const t = await shop({ early: LINK, cart: false, setup: setup(confirm, o), ...o.shop }); await t.ui.flush(); return t; };
+const press = async (t) => { t.ui.click('verifyNow'); await t.ui.flush(); };
+// The link opened and, unless o.look, the button pressed.
+const open = async (confirm, o = {}) => { const t = await shop({ early: LINK, cart: false, setup: setup(confirm, o), ...o.shop }); await t.ui.flush(); if (!o.look) await press(t); return t; };
 const noLeak = (t) => {
   const seen = JSON.stringify([t.writes, t.logs, t.replaced, t.location.hash, t.ui.html(), [...t.store], [...t.session]]);
   assert.ok(!seen.includes(TOK), 'the token shows up somewhere: ' + seen.slice(0, 300));
   assert.ok(!t.fx.log.some((l) => l.path.includes(TOK)), 'never in a request address');
 };
 
-test('the link opened: address cleaned while the core loads, one confirm with the token in the body, the result', async () => {
-  const t = await open(() => json(204, null));
+test('the link opened: address cleaned while the core loads, nothing sent until the button is pressed, then one confirm with the token in the body', async () => {
+  const t = await open(() => json(204, null), { look: true });
   assert.equal(t.replaced[0], '/#/verify-email', 'cleaned before anything else touched the history');
+  await t.ui.sleep(50); await t.go('#/verify-email');
+  assert.match(t.ui.html(), /data-act="verifyNow">確認驗證/); assert.equal(confirms(t).length, 0, 'a program that only opens links verifies nothing');
+  noLeak(t);
+  t.ui.click('verifyNow'); t.ui.click('verifyNow'); await t.ui.flush();
   assert.deepEqual(plain(confirms(t).map((c) => c.body)), [{ token: TOK }]);
   assert.match(t.ui.text(), /你的 email 已經驗證完成。/); assert.match(t.ui.html(), /href="#\/login">登入/);
   noLeak(t);
@@ -30,9 +36,9 @@ test('the link opened: address cleaned while the core loads, one confirm with th
 test('a link opened while the site is already open (hashchange) works the same, twice in a row too', async () => {
   let n = 0;
   const t = await shop({ cart: false, setup: setup(() => (n++ ? json(204, null) : errBody(401, 'invalid_token'))) });
-  await t.go(LINK);
+  await t.go(LINK); await press(t);
   assert.equal(t.location.hash, '#/verify-email'); assert.match(t.ui.text(), /已失效或已使用/);
-  await t.go(LINK);
+  await t.go(LINK); assert.match(t.ui.text(), /確認驗證/); await press(t);
   assert.equal(confirms(t).length, 2); assert.match(t.ui.text(), /驗證完成/);
   noLeak(t);
 });
@@ -61,7 +67,7 @@ test('expired or used link: a new mail can be asked for by address; the answer n
 
 test('used link while signed in and already verified: says verified, not "expired"', async () => {
   const t = await shop({ signedIn: true, cart: false, setup: setup(() => errBody(401, 'invalid_token'), { me: () => ({ email_verified: true }) }) });
-  await t.go(LINK);
+  await t.go(LINK); await press(t);
   assert.match(t.ui.text(), /驗證完成/); assert.match(t.ui.html(), /href="#\/account">我的帳號/);
 });
 
@@ -70,7 +76,7 @@ test('no connection, 5xx and 429: the token is kept and 再試一次 sends it ag
     let n = 0;
     const t = await open(() => (n++ ? json(204, null) : bad()));
     assert.match(t.ui.text(), want);
-    t.ui.click('verifyRetry'); t.ui.click('verifyRetry'); await t.ui.flush();
+    t.ui.click('verifyNow'); t.ui.click('verifyNow'); await t.ui.flush();
     assert.equal(confirms(t).length, 2); assert.equal(confirms(t)[1].body.token, TOK); assert.match(t.ui.text(), /驗證完成/);
     noLeak(t);
   }
@@ -110,4 +116,25 @@ test('three wrong passwords in a row: a hint that never says an account is locke
   ok = true; await again(); assert.equal(t.C.member.status().signedIn, true);
   await t.C.member.logout(); ok = false; await t.ui.flush(); await t.go('#/login'); await again();
   assert.doesNotMatch(t.ui.text(), /連續幾次/);
+});
+
+test('a second link opened while the first is being sent: the newest counts, the first answer is not shown for it', async () => {
+  for (const first of [() => json(204, null), () => errBody(401, 'invalid_token'), () => errBody(503, 'x')]) {
+    const wait = {};
+    const t = await open(({ body }) => new Promise((r) => { wait[body.token] = r; }));
+    await t.go('#/verify-email/SECONDTOKEN');
+    assert.match(t.ui.text(), /確認驗證/);
+    wait[TOK](first()); await t.ui.flush();
+    assert.match(t.ui.text(), /確認驗證/, 'the late answer of the older link changes nothing'); assert.doesNotMatch(t.ui.text(), /已經驗證|已失效|失敗/);
+    await press(t);
+    assert.deepEqual(confirms(t).map((c) => c.body.token), [TOK, 'SECONDTOKEN']);
+    wait.SECONDTOKEN(json(204, null)); await t.ui.flush();
+    assert.match(t.ui.text(), /驗證完成/);
+  }
+  const wait = {};   // the button pressed for the second one before the first is answered
+  const t = await open(({ body }) => new Promise((r) => { wait[body.token] = r; }));
+  await t.go('#/verify-email/SECONDTOKEN'); await press(t);
+  assert.deepEqual(confirms(t).map((c) => c.body.token), [TOK, 'SECONDTOKEN']);
+  wait.SECONDTOKEN(errBody(401, 'invalid_token')); await t.ui.flush(); wait[TOK](json(204, null)); await t.ui.flush();
+  assert.match(t.ui.text(), /已失效或已使用/);
 });

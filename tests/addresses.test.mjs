@@ -196,6 +196,78 @@ test('signing out removes the member name, phone and address from the checkout f
   assert.doesNotMatch(t.ui.html(), /已存的地址|測試路/);
 });
 
+const fillNew = (t) => { t.ui.click('addrNew'); set(t, 'name', '陳大文'); set(t, 'phone', '0922333444'); set(t, 'line1', '高雄市測試街 9 號'); };
+// Holds the write of one method back until release() is called; the book then answers (or fails) as usual.
+function hold(b, method, answer) { let go; b.fail = (m, id) => (m !== method ? null : new Promise((r) => { go = () => { b.fail = null; r(answer ? answer() : write(b, m, id)); }; })); return { release: () => go() }; }
+function write(b, m, id) { if (m === 'DELETE') { b.rows = b.rows.filter((r) => r.id !== id); return json(204, null); } const r = row(90, { recipient_name: '陳大文', line1: '高雄市測試街 9 號' }); b.rows.push(r); return json(201, r); }
+
+test('delete, then leave and come back before the answer: it ends, is told, the list is right, and the buttons work again', async () => {
+  for (const [answer, want] of [[null, /地址已刪除。/], [() => errBody(503, 'x'), /不確定有沒有刪除/], [() => errBody(429, 'rate_limited'), /剛才的地址沒有刪除，請再試一次。/]]) for (const when of ['back', 'away']) {
+    const b = book([HOME, OFFICE]), t = await open(b), h = hold(b, 'DELETE', answer);
+    t.ui.click('addrAsk', 2); t.ui.click('addrDelete'); await t.ui.flush();
+    await t.go('#/account');
+    if (when === 'away') { h.release(); await t.ui.flush(); }
+    await t.go('#/account/addresses');
+    if (when === 'back') { h.release(); await t.ui.flush(); }
+    assert.match(t.ui.text(), want, when);
+    assert[answer ? 'match' : 'doesNotMatch'](t.ui.text(), /公司/);
+    t.ui.click('addrAsk', 1); assert.match(t.ui.text(), /確定要刪除這個地址/, 'not stuck');
+    assert.doesNotMatch(t.ui.html(), /刪除中|data-act="addrDelete" disabled/);
+  }
+});
+
+test('save, then the page is entered again or left before the answer: never stuck, always told, and a form opened since is left alone', async () => {
+  for (const [answer, want] of [[null, /地址已儲存。/], [() => errBody(422, 'validation_failed'), /剛才的地址沒有存好，請再試一次。/]]) for (const when of ['back', 'away']) {
+    const b = book([HOME]), t = await open(b), h = hold(b, 'POST', answer);
+    fillNew(t); t.ui.submit('addrSave'); await t.ui.flush();
+    await t.go('#/account');
+    if (when === 'away') { h.release(); await t.ui.flush(); }
+    await t.go('#/account/addresses');
+    if (when === 'back') { t.ui.click('addrNew'); set(t, 'name', '新的人'); h.release(); await t.ui.flush(); assert.match(t.ui.html(), /value="新的人"/); t.ui.click('addrClose'); }
+    assert.match(t.ui.text(), want, when); assert.equal(/高雄市測試街/.test(t.ui.text()), !answer);
+  }
+  const b = book([HOME]), t = await open(b), h = hold(b, 'POST');
+  fillNew(t); t.ui.submit('addrSave'); await t.ui.flush(); await t.go('#/account/addresses?x=1');
+  h.release(); await t.ui.flush();
+  assert.doesNotMatch(t.ui.text(), /儲存中/); assert.match(t.ui.text(), /地址已儲存。/);
+});
+
+test('an answer that arrives after signing out tells the next person nothing', async () => {
+  const b = book([HOME, OFFICE]), t = await open(b), h = hold(b, 'DELETE');
+  t.ui.click('addrAsk', 2); t.ui.click('addrDelete'); await t.ui.flush();
+  await t.C.member.logout(); await t.ui.flush(); h.release(); await t.ui.flush();
+  await t.C.member.login({ email: 'amy@example.com', password: 'password1' }); await t.ui.flush(); await t.go('#/account/addresses');
+  assert.doesNotMatch(t.ui.text(), /地址已刪除/);
+});
+
+test('the default address arriving while an order is being sent stays out of an empty form', async () => {
+  const b = book([HOME]); let release; b.fail = (m) => (m === 'GET' ? new Promise((r) => { release = () => { b.fail = null; r(json(200, { addresses: b.list() })); }; }) : null);
+  const t = await shop({ signedIn: true, setup: (fx) => { b.setup(fx); fx.handle(/^\/guest\/checkout$/, () => new Promise(() => {})); } });
+  await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();
+  for (const k of ['name', 'phone', 'addr']) t.type(k, '');   // nothing typed any more: only the lock keeps the default out
+  release(); await t.ui.flush(); t.ui.click('noop');
+  assert.deepEqual([val(t, 'name'), val(t, 'phone'), val(t, 'addr')], ['', '', '']);
+  assert.match(t.ui.html(), /<option value="" selected>自己填寫/);
+});
+
+test('checkout: hostile text in a saved address stays text in the choice', async () => {
+  const t = await open(book([row(1, { label: '</option><img src=x onerror=1>', recipient_name: '<b>n</b>', line1: '"><i>l</i>' })]), '#/checkout');
+  assert.match(t.ui.html(), /id="f-saved"/);
+  assert.doesNotMatch(t.ui.html(), /<img src=x|<b>n|<i>l/); assert.match(t.ui.html(), /&lt;img src=x/);
+});
+
+test('another member in the same tab: nothing of the first one stays, on the address page and in the checkout form', async () => {
+  const b = book([HOME]); let mail = 'amy@example.com';
+  const t = await shop({ signedIn: true, setup: (fx) => { b.setup(fx); fx.handle(/^\/me$/, () => json(200, { id: 7, email: mail })); } });
+  await t.go('#/checkout'); assert.equal(val(t, 'name'), '王小明');
+  b.fail = () => new Promise(() => {});   // the new member's own list never arrives
+  mail = 'bob@example.com'; await t.C.member.login({ email: mail, password: 'password1' }); await t.ui.flush();
+  assert.equal(t.C.member.status().email, mail);
+  assert.deepEqual([val(t, 'name'), val(t, 'phone'), val(t, 'addr')], ['', '', '']);
+  assert.doesNotMatch(t.ui.html(), /王小明|測試路/);
+  await t.go('#/account/addresses'); assert.doesNotMatch(t.ui.html(), /王小明|測試路/);
+});
+
 test('core: maybeSent only when the write may have arrived; a bad id sends nothing; the address never reaches storage or a log', async () => {
   const b = book([HOME]), t = await open(b);
   b.fail = (m) => (m === 'GET' ? null : errBody(503, 'x'));

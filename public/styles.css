@@ -1021,5 +1021,12 @@ select.field-input { appearance: auto; text-overflow: ellipsis; }
 .verify-ask { margin-top: 18px; }
 .verify-ask .auth-form { margin-top: 0; }
 
+/* ---------- A sentence that stays until it is closed (above the phone tab bar, like the toast) ---------- */
+.page-note { position: fixed; right: 0; bottom: 34px; left: 0; z-index: 69; display: flex; align-items: center; gap: 16px; width: fit-content; max-width: min(560px, calc(100vw - 32px)); margin-inline: auto; padding: 14px 14px 14px 22px; border-radius: 16px; background: var(--ink); color: var(--paper); line-height: 1.6; }
+.page-note p { margin: 0; }
+.page-note button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--btn-r); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.phone ~ .page-note { bottom: calc(var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
+.phone:has(.m-buybar) ~ .page-note { bottom: calc(var(--buybar-h) + var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
+
 /* ---------- Guest order page: the cancel button on its own line ---------- */
 .order-cancel { margin: 12px 0 20px; }
