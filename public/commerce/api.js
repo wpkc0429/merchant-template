@@ -233,5 +233,21 @@
   C.money = money;
   C.describeApiError = describeApiError;
   C.isSkuSellable = isSkuSellable;
-  C._internal = { apiFetch: apiFetch, config: CONFIG, imageOrigins: imageOrigins, imageOriginListeners: imageOriginListeners };
+  // The one-time token of an e-mail verification link (#/verify-email/<token>) is taken here, in the first core script, before any design
+  // code runs, and leaves the address bar and the history entry in the same step. It stays in this closure for member.js (confirmEmail).
+  // Known limit: the browser itself keeps the address the page was opened with (performance.getEntriesByType('navigation')[0].name), and no
+  // script can clear it, so other code on the page could still read a token there until it is used or expires.
+  var verifyToken = '';
+  function takeVerifyToken() {
+    var loc = root.location, h = String((loc && loc.hash) || ''), m = /^#\/?verify-email\/([^\/?#]+)/.exec(h);
+    if (m) {
+      try { verifyToken = decodeURIComponent(m[1]); } catch (e) { verifyToken = m[1]; }
+      try { root.history.replaceState(null, '', loc.pathname + loc.search + '#/verify-email'); } catch (e) { /* it still never leaves this closure */ }
+    } else if (!/^#\/?verify-email\/?$/.test(h)) verifyToken = '';   // left the page: the token goes too
+  }
+  takeVerifyToken();
+  if (typeof root.addEventListener === 'function') root.addEventListener('hashchange', takeVerifyToken);   // before the design layer's own listener
+  var verifyLink = { token: function () { return verifyToken; }, drop: function () { verifyToken = ''; } };
+
+  C._internal = { apiFetch: apiFetch, config: CONFIG, imageOrigins: imageOrigins, imageOriginListeners: imageOriginListeners, verifyLink: verifyLink };
 })(window);

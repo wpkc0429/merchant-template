@@ -44,6 +44,11 @@ The session (access token in memory, one-time refresh token in the core's own st
 | `loadPointHistory({page?,pageSize?})`, `listOrders({page?,pageSize?})` | `{ok:true, transactions|orders:[platform shape], page, pageSize, total}` or `{ok:false,...}` |
 | `loadOrder(id)`, `loadOrderShipments(id)` | `{ok:true, order|shipments}` or `{ok:false, reason:'not_found'|'auth'|'offline'|'api'}` |
 | `cancelOrder(id, {reasonCode?, reason?})` | POST /site/orders/{id}/cancel (customer-order-cancel). `{kind:'cancelled', order}` (platform order shape; a repeat cancel of the caller's own order is a 200 replay, so a retry is safe) or `{kind:'error', status, code, reason, message}`: `status` 0 = network, 401 = signed out, 404 = not found or invalid id; a 409 keeps `code:'conflict'` and the stable machine code is `reason` (= `error.details.code`: shipped, refunding, policy_off, paid_not_allowed, too_close_to_delivery, already_cancelled, order_changed); 422 = rejected `reasonCode` / `reason` (platform enum; reason up to 200 characters); 429 = rate limited. Whether to offer the button is the platform's `order.can_cancel` / `cancel_blocked_reason`, never recomputed in the design |
+| `listAddresses()` | `{ok:true, addresses:[{id,label,name,phone,line1,line2,city,postalCode,country,isDefault}]}` (the default first) or `{ok:false, reason}`; `off` = the platform offers no address book: show nothing at all |
+| `saveAddress(address)` | with an `id` it replaces that address as a WHOLE (a field left out is emptied), without one it adds a new one; `{ok:true, address}` or `{ok:false, reason, fields?, maybeSent?}` (`limit`, `not_found`, `invalid`, ...). `maybeSent:true` = outcome unknown: load the list again, never resend by yourself |
+| `deleteAddress(id)` | deletes for good; ask first; load the list again afterwards |
+| `confirmEmail({peek?})` | confirms with the token of the opened `#/verify-email/<token>` link, which the core has taken out of the address bar. Call it only when the visitor presses a button, never on opening the page (mail scanners open links). `{ok:true}` or `{ok:false, reason:'no_token'|'invalid_token'|'unavailable'|'rate_limited'|'offline'}`; `peek:true` sends nothing: `waiting` or `no_token` |
+| `resendVerification(email?)` | asks for a new verification mail; `ok` means "asked", never "sent" |
 | `startPayment(orderId)` | `{kind:'form',form}|{kind:'url',url}|{kind:'failed'}`, handed to `checkout.redirectToPayment` |
 
 Rules for a design: handle forms with a delegated `submit` listener (`data-submit`), empty the password from your state when you send it, never put anything secret in a URL, pre-fill and lock the email field when `status().signedIn` (`checkout.placeOrder` replaces `form.email` with the account email anyway), show amounts as the platform gives them (`total_amount`, `discount_amount`, `shipping_fee`), degrade gracefully on unknown `fulfillment_status`, point `kind` values and `options: null`, `esc()` every platform string, and say points are 1 per 100 of the paid product amount (shipping excluded), never "verified email" and never that points can be redeemed (there is no redemption).
@@ -75,12 +80,14 @@ The cart is persisted by the commerce layer, per shop (keyed by the publishable 
 | Function | Returns |
 |---|---|
 | `newKey()` | a fresh idempotency key for ONE attempt (one per entry into checkout) |
-| `placeOrder({ key, form:{email,name,phone,addr,date}, shipId })` | Promise of `{kind:'created', order:{id,subtotal,shipFee,total}, token}` or `{kind:'error', status, code, details:[{pointer,message}], message}`. Clears the cart on `created`. No amounts are sent; the server prices the order. |
+| `placeOrder({ key, form:{email,name,phone,addr,date}, shipId, promoCode? })` | Promise of `{kind:'created', order:{id,subtotal,shipFee,total}, token}` or `{kind:'error', status, code, details:[{pointer,message}], message}`. Clears the cart on `created`. No amounts are sent; the server prices the order. With a `promoCode` the order also has `discount`, `tier`, `bundles` and `promo:{applied,code,discount}`: show these amounts before paying, and say so when `applied` is false. |
+| `promoEnabled()` | true when a human set `promoCodes: true` in `public/config.js`; otherwise show no discount code field |
 | `startPayment(token)` | Promise of `{kind:'form', form}` or `{kind:'url', url}` or `{kind:'failed'}` |
 | `redirectToPayment(result)` | leaves the page (posts the payment form or navigates) |
 | `getOrderToken()` | the stored order-access token or `''` |
-| `loadOrderStatus()` | Promise of `{ok:true, order}` or `{ok:false, reason:'no_token'|'api', error}` |
+| `loadOrderStatus()` | Promise of `{ok:true, order, token}` or `{ok:false, reason:'no_token'|'api', error}`. Pay the order on the screen with this `token`, not with `getOrderToken()`: another checkout may have stored a newer one |
 | `cancelOrder({reasonCode?, reason?})` | POST /site/guest/order/cancel with the stored order access token (the token names the order: no id, no email path). Same result as `member.cancelOrder`; 401 = no stored token or the token expired (the visitor contacts the merchant) |
+| `confirmCancel(orderId, {guest?})` | the whole cancel step for a button: reads the order again, asks in the core's own dialog, sends once, reads back when the outcome is unknown. `orderId` = the order the screen shows, always; `guest:true` = reached with the stored order access token. `kind`: `cancelled`, `dismissed`, `blocked`, `other_order` (nothing sent: load the screen again), `refused`, `not_cancelled`, `unknown`, `error`. Tell the visitor every kind except `dismissed`, also after they left the page. Prefer it over `cancelOrder` |
 
 ## `ShopCommerce.content` (v0.3.0, platform content store)
 

@@ -989,3 +989,44 @@ a.m-cart__amt { display: grid; place-items: center end; min-height: 44px; }
 .m-buybar .btn-primary { min-width: 0; line-height: 1.25; } .m-buybar .btn-primary span, .m-buybar .btn-primary small { display: block; } .m-buybar .btn-primary small { overflow: hidden; font-size: var(--t-note); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .summary__note, .drawer__note, .m-cart__note { overflow-wrap: anywhere; white-space: pre-line; }
 [data-act="lineInc"]:disabled { opacity: .35; cursor: default; }
+
+/* ---------- Address book, order amounts after a discount code ---------- */
+.addr-choice { margin-bottom: 18px; }
+select.field-input { appearance: auto; text-overflow: ellipsis; }
+.addr-form { max-width: 560px; }
+.addr-form .auth-check { min-height: 44px; font-size: var(--t-body); }
+.addr-list { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.addr-list p { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.simple-page .addr-list__name { margin: 0 0 8px; font-size: var(--t-lead); overflow-wrap: anywhere; }
+.addr-list__tag { margin-left: 10px; padding: 2px 10px; border: 1px solid var(--line-8); border-radius: var(--btn-r); font-size: var(--t-note); font-weight: 400; }
+.addr-list__acts { display: flex; gap: 24px; margin-top: 12px; }
+.addr-list__acts .rule-link { min-height: 44px; }
+.addr-list .addr-list__ask { margin-top: 14px; font-weight: 600; }
+.order-review { max-width: 420px; margin: 28px auto 0; text-align: left; }
+
+/* ---------- The core's cancel-order dialog (commerce/checkout.js builds it in <body>) ---------- */
+.cancel-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 28px 24px; border: 0; border-radius: var(--r-lg); background: var(--paper); color: var(--ink); font-size: var(--t-body); line-height: 1.7; overflow-y: auto; }
+.cancel-dialog::backdrop { background: rgba(28, 28, 30, .55); }
+.cancel-dialog__title { margin: 0 0 4px; font-size: var(--t-sub); line-height: 1.35; }
+.cancel-dialog__order { margin: 0 0 14px; color: var(--muted); }
+.cancel-dialog__text { margin: 0 0 18px; }
+.cancel-dialog__label { display: block; margin-top: 14px; font-size: var(--t-note); }
+.cancel-dialog__input { width: 100%; min-height: 46px; margin-top: 6px; padding: 0 12px; border: 1px solid var(--line-8); border-radius: var(--r-sm); background: #fbfaf8; color: var(--ink); font: inherit; }
+.cancel-dialog__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.cancel-dialog__actions button { flex: 1 1 150px; min-height: 50px; padding: 0 20px; border: 1px solid var(--ink); border-radius: var(--btn-r); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.cancel-dialog__actions .cancel-dialog__confirm { border-color: var(--error); background: var(--error); color: #fff; }
+.cancel-dialog__actions button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* ---------- E-mail verification notice on the account page ---------- */
+.verify-ask { margin-top: 18px; }
+.verify-ask .auth-form { margin-top: 0; }
+
+/* ---------- A sentence that stays until it is closed (above the phone tab bar, like the toast) ---------- */
+.page-note { position: fixed; right: 0; bottom: 34px; left: 0; z-index: 69; display: flex; align-items: center; gap: 16px; width: fit-content; max-width: min(560px, calc(100vw - 32px)); margin-inline: auto; padding: 14px 14px 14px 22px; border-radius: 16px; background: var(--ink); color: var(--paper); line-height: 1.6; }
+.page-note p { margin: 0; }
+.page-note button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--btn-r); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.phone ~ .page-note { bottom: calc(var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
+.phone:has(.m-buybar) ~ .page-note { bottom: calc(var(--buybar-h) + var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
+
+/* ---------- Guest order page: the cancel button on its own line ---------- */
+.order-cancel { margin: 12px 0 20px; }

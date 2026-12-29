@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+// Real-browser test of the shopper features added on top of the member storefront: discount code, address book, cancelling an order, e-mail
+// verification. FAKE API only (no platform stack, no database). Template-only. Same set-up as member-storefront.mjs:
+//   E2E_OUT=<screenshot dir> node tests/e2e/order-features-storefront.mjs
+// Every screen is opened at 390 and 1280 px (screenshot, no sideways scroll, no CSP violation, no page error); the parts a fake DOM cannot
+// prove are here: the native dialog (focus kept inside, Esc, focus returned), the address bar and the history, keyboard only operation.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const API_PORT = Number(process.env.E2E_FAKE_API_PORT || 8798), SITE_PORT = Number(process.env.E2E_SITE_PORT || 8797);
+const API = `http://127.0.0.1:${API_PORT}`, SITE = `http://localhost:${SITE_PORT}`;
+const OUT = process.env.E2E_OUT || resolve(tmpdir(), 'merchant-template-order-shots');
+const ECOM = process.env.PLATFORM_DIR || resolve(import.meta.dirname, '../../../ecommerce');
+mkdirSync(OUT, { recursive: true });
+const { chromium } = createRequire(resolve(process.env.PLAYWRIGHT_DIR || resolve(ECOM, 'e2e'), 'package.json'))('playwright');
+
+let failures = 0;
+const check = (name, cond, extra = '') => { if (cond) console.log(`  ok  ${name}`); else { failures++; console.error(`  FAIL ${name} ${extra}`); } };
+const section = (t) => console.log(`\n${t}`);
+
+/* ---------------- the fake platform ---------------- */
+const KEY = 'pk_fakeapikeynotsecret', PW = 'Zq7-fake-password-1', TOKEN = 'FAKEVERIFYTOKEN42';
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'X-Publishable-Key, Authorization, Content-Type, Idempotency-Key', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
+const PRODUCT = { id: 2, slug: 'rose', title: '玫瑰花束', subtitle: '', description: '', status: 1, images: [], categories: [], skus: [{ id: 21, sku_code: 'R-M', options: { size: 'M' }, price_amount: 1200, currency: 'TWD', stock_qty: 5, is_active: true }] };
+const orderOf = (id, over) => ({ id, status: 0, payment_status: 0, fulfillment_status: 0, currency: 'TWD', subtotal_amount: 1200, discount_amount: 0, member_tier_name: null, shipping_fee: 100, total_amount: 1300, created_at: '2027-01-05T08:00:00Z', can_cancel: true, cancel_blocked_reason: null, cancelled_by: null, refund_state: 0,
+  items: [{ id: id * 10, product_id: 2, product_title: '玫瑰花束', sku_id: 21, sku_code: 'R-M', options: { size: 'M' }, quantity: 1, price_amount: 1200, currency: 'TWD', line_total: 1200, gift_message: '', status: 0 }], ...over });
+const fresh = () => ({
+  on: true, verified: false, log: [], next: 10, refresh: new Set(), cancelDelay: 0, cancelDrop: false,
+  addresses: [{ id: 1, label: '家裡', recipient_name: '王小明', phone: '0912345678', line1: '台北市中正區測試路 1 號', line2: null, city: '', postal_code: '', country: '', is_default: true },
+    { id: 2, label: '公司', recipient_name: '陳大文', phone: '0922333444', line1: '測試大道 200 號', line2: '3 樓之 2', city: '台中市西區', postal_code: '403', country: '', is_default: false }],
+  orders: new Map([orderOf(1), orderOf(2, { payment_status: 1 }), orderOf(3, { payment_status: 1, fulfillment_status: 1, can_cancel: false, cancel_blocked_reason: 'shipped' }),
+    orderOf(4, { status: 1, payment_status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', refund_state: 1 }),
+    orderOf(5, { promo_code: 'SPRING100', promo_discount_amount: 100, discount_amount: 160, member_tier_name: '銀卡', total_amount: 1140 }), orderOf(6)].map((o) => [o.id, o]))
+});
+let S = fresh();
+const readBody = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => r(b)); });
+const fake = http.createServer(async (req, res) => {
+  const p = new URL(req.url, API).pathname.replace('/api/v1/site', ''), M = req.method;
+  const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json', ...CORS }); res.end(body === undefined ? '' : JSON.stringify(body)); };
+  const err = (status, code, more = {}) => send(status, { error: { code, message: code, ...more } });
+  if (M === 'OPTIONS') return send(204);
+  if (p === '/pay-ok') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>paid</p>'); }
+  const raw = await readBody(req), body = raw ? JSON.parse(raw) : {}, bearer = (req.headers.authorization || '').replace('Bearer ', '');
+  S.log.push({ M, p, body });
+  const count = (re, m) => S.log.filter((l) => re.test(l.p) && (!m || l.M === m)).length;
+  if (p === '/products') return send(200, { products: [PRODUCT], total: 1 });
+  if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }, { id: 2, name: '超商取貨', carrier: '', flat_rate: 60, is_active: true }] });
+  if (p === '/categories') return send(200, { categories: [] });
+  const issue = () => { const r = 'ref_' + ++S.next; S.refresh.add(r); return send(200, { access_token: 'acc_ann', refresh_token: r, token_type: 'Bearer', expires_in: 900 }); };
+  if (p === '/auth/login') return body.password === PW ? issue() : err(401, 'unauthorized');
+  if (p === '/auth/refresh') return S.refresh.delete(body.refresh_token) ? issue() : err(401, 'unauthorized');
+  if (p === '/auth/logout') return send(204);
+  if (p === '/auth/email-verification/confirm') { if (!S.on) return err(404, 'not_found'); if (body.token !== TOKEN || S.verified) return err(401, 'invalid_token'); S.verified = true; return send(204); }
+  if (p === '/auth/email-verification/resend') return S.on ? send(202, { status: 'received' }) : err(404, 'not_found');
+  if (p === '/guest/checkout') {
+    if (body.promo_code && S.on && body.promo_code.toUpperCase() !== 'SPRING100') return err(422, 'validation_failed', { details: [{ pointer: '/promo_code', message: 'promo code is not valid' }] });
+    const o = orderOf(++S.next, body.promo_code && S.on ? { promo_code: 'SPRING100', promo_discount_amount: 100, discount_amount: 100, total_amount: 1200 } : {});
+    S.orders.set(o.id, o);
+    return send(201, { order: o, order_access_token: 'tok_' + o.id, token_type: 'Bearer', expires_in: 86400 });
+  }
+  if (p === '/guest/order/payments') return send(201, { redirect_url: API + '/pay-ok' });
+  const g = /^tok_(\d+)$/.exec(bearer);
+  const cancel = async (o) => {
+    if (S.cancelDelay) await new Promise((r) => setTimeout(r, S.cancelDelay));
+    const done = { ...o, status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', cancelled_by: 'customer', refund_state: o.payment_status === 1 ? 1 : 0 };
+    S.orders.set(o.id, done);
+    if (!S.cancelDrop) return send(200, done);
+    // cut off in the middle of the answer (closing without any answer makes the browser itself repeat the request)
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': '500', ...CORS }); res.write('{"id":'); return setTimeout(() => res.destroy(), 50);
+  };
+  if (p === '/guest/order') return g ? send(200, S.orders.get(+g[1])) : err(401, 'unauthorized');
+  if (p === '/guest/order/cancel') return g ? cancel(S.orders.get(+g[1])) : err(401, 'unauthorized');
+  if (/^\/me\/addresses/.test(p)) {
+    if (!S.on) return err(404, 'not_found');
+    if (bearer !== 'acc_ann') return err(401, 'unauthorized');
+    const id = Number(p.split('/')[3]), cur = S.addresses.find((a) => a.id === id);
+    if (M === 'GET') return send(200, { addresses: S.addresses.slice().sort((a, b) => b.is_default - a.is_default || a.id - b.id) });
+    if (id && !cur) return err(404, 'not_found');
+    if (M === 'DELETE') { S.addresses = S.addresses.filter((a) => a !== cur); if (cur.is_default && S.addresses[0]) S.addresses[0].is_default = true; return send(204); }
+    if (body.is_default) S.addresses.forEach((a) => { a.is_default = false; });
+    const row = { id: id || ++S.next, label: null, line2: null, ...body, is_default: !!(body.is_default || (cur && cur.is_default)) };
+    if (cur) Object.assign(cur, row); else S.addresses.push(row);
+    return send(cur ? 200 : 201, row);
+  }
+  if (bearer !== 'acc_ann') return p.startsWith('/me') || p.startsWith('/orders') || p.startsWith('/points') ? err(401, 'unauthorized') : err(404, 'not_found');
+  if (p === '/me') return send(200, { id: 7, email: 'ann@example.test', ...(S.on ? { email_verified: S.verified } : {}) });
+  if (p === '/points') return send(200, { points: 34, level: null });
+  if (p === '/orders') return send(200, { orders: [...S.orders.values()], page: 1, page_size: 10, total: S.orders.size });
+  const m = /^\/orders\/(\d+)(\/shipments|\/cancel)?$/.exec(p), o = m && S.orders.get(+m[1]);
+  if (!o) return err(404, 'not_found');
+  if (m[2] === '/shipments') return send(200, { shipments: [] });
+  return m[2] === '/cancel' ? cancel(o) : send(200, o);
+});
+await new Promise((r) => fake.listen(API_PORT, '127.0.0.1', r));
+const site = spawn(process.execPath, [resolve(import.meta.dirname, 'serve-storefront.mjs'), String(SITE_PORT)], { env: { ...process.env, E2E_API_BASE_URL: API, E2E_PUBLISHABLE_KEY: KEY, E2E_EXTRA_CONFIG: '{"promoCodes":true}' }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => site.stdout.once('data', r));
+
+const browser = await chromium.launch();
+const sent = (re, M) => S.log.filter((l) => re.test(l.p) && (!M || l.M === M));
+const SIZES = [[390, 844], [1280, 900]];
+const urls = [];
+async function open([width, height]) {
+  const ctx = await browser.newContext({ viewport: { width, height } }), page = await ctx.newPage();
+  page.width = width; page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_CONTENT_LENGTH_MISMATCH/.test(m.text())) page.errors.push(m.text()); });
+  page.on('request', (r) => urls.push(r.url()));
+  await page.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
+  return page;
+}
+const settle = (page, ms = 350) => page.waitForTimeout(ms);
+const txt = (page, sel = 'body') => page.locator(sel).first().innerText();
+async function shot(page, name) {
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(`${name} @${page.width}: no sideways scroll`, wide <= 1, `by ${wide}`);
+  // every control on the page can be hit with a finger
+  const small = await page.evaluate(() => [...document.querySelectorAll('main button, .simple-page button, .checkout button, .cancel-dialog button, .field-input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.outerHTML.slice(0, 80)));
+  check(`${name} @${page.width}: controls are at least 40px high`, !small.length, small.join(' | '));
+  await page.screenshot({ path: resolve(OUT, `${name}-${page.width}.png`), fullPage: !/dialog/.test(name) });
+}
+async function finish(page, name) {
+  check(`${name} @${page.width}: no page error, no CSP violation`, !page.errors.length && !(await page.evaluate(() => window.__csp.length)), page.errors.join(' | '));
+  await page.context().close();
+}
+async function login(page) {
+  await page.goto(SITE + '/#/login'); await page.waitForSelector('[data-k="auth_email"]');
+  await page.fill('[data-k="auth_email"]', 'ann@example.test'); await page.fill('[data-k="auth_password"]', PW); await page.press('[data-k="auth_password"]', 'Enter');
+  await page.waitForFunction(() => location.hash === '#/account'); await settle(page);   // the sign-in goes to the account page once more after reading the profile
+}
+async function hash(page, h) { await page.evaluate((x) => { location.hash = x; }, h); await settle(page); }
+async function addRose(page) { await hash(page, '#/product/rose'); await page.locator('[data-act="addCurrent"]:visible').first().click(); await settle(page, 200); }
+const val = (page, k) => page.inputValue(`#f-${k}`);
+
+try {
+  for (const size of SIZES) {
+    section(`Discount code @${size[0]}`);
+    S = fresh(); let page = await open(size);
+    await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
+    await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+    await page.fill('#f-promo', 'NOPE'); await shot(page, 'promo-1-checkout');
+    await page.locator('button[form="checkout-form"]').last().click(); await settle(page);
+    check('a refused code: message at the field, which has the focus', (await txt(page, '#e-promo')).includes('目前不能使用') && await page.evaluate(() => document.activeElement.id) === 'f-promo');
+    await shot(page, 'promo-2-refused');
+    await page.fill('#f-promo', 'spring100'); await page.press('#f-promo', 'Enter'); await settle(page, 500);
+    check('accepted: the amounts of the platform, still on the site', (await txt(page)).includes('折扣碼折抵（SPRING100）') && (await txt(page)).includes('NT$1,200') && page.url().startsWith(SITE));
+    await shot(page, 'promo-3-review');
+    await page.locator('[data-act="payAgain"]').first().click(); await page.waitForURL(API + '/pay-ok');
+    check('then the payment page', true);
+    await page.context().close();
+
+    section(`Address book @${size[0]}`);
+    S = fresh(); page = await open(size); await login(page); await settle(page);
+    check('the account page links to it', await page.locator('a[href="#/account/addresses"]').count() === 1);
+    await shot(page, 'verify-1-account-notice');
+    await hash(page, '#/account/addresses'); await shot(page, 'address-1-list');
+    await page.click('[data-act="addrNew"]'); await settle(page, 150);
+    check('the form opens with the focus on the first field', await page.evaluate(() => document.activeElement.id) === 'ad-name');
+    await page.keyboard.press('Enter'); await settle(page, 150); await shot(page, 'address-2-form-errors');
+    await page.fill('#ad-name', '林小美'); await page.fill('#ad-phone', '0933111222'); await page.fill('#ad-line1', '高雄市前金區測試街 9 號'); await page.press('#ad-line1', 'Enter'); await settle(page);
+    check('saved with the keyboard, focus on the message', (await txt(page, '[data-addr-notice]')) === '地址已儲存。' && await page.evaluate(() => document.activeElement.hasAttribute('data-addr-notice')));
+    await page.locator('[data-act="addrEdit"]').nth(1).click(); await settle(page, 150); await shot(page, 'address-3-form-edit');
+    await page.click('[data-act="addrClose"]'); await page.locator('[data-act="addrAsk"]').last().click(); await settle(page, 150); await shot(page, 'address-4-delete');
+    await page.click('[data-act="addrDelete"]'); await settle(page);
+    check('deleted once', S.addresses.length === 2 && sent(/addresses/, 'DELETE').length === 1);
+    await addRose(page); await hash(page, '#/checkout');
+    check('checkout: the default address is in the fields', await val(page, 'addr') === '台北市中正區測試路 1 號' && await val(page, 'name') === '王小明');
+    await page.focus('#f-saved'); await page.selectOption('#f-saved', '2'); await settle(page, 100);
+    check('checkout: another one, with the keyboard focus kept on the list', await val(page, 'addr') === '403 台中市西區測試大道 200 號 3 樓之 2' && await page.evaluate(() => document.activeElement.id) === 'f-saved');
+    await shot(page, 'address-5-checkout');
+    await page.click('#f-name'); await page.keyboard.press('End'); await page.keyboard.type('先生');
+    check('checkout: typing on keeps the caret, and the choice becomes 自己填寫', await val(page, 'name') === '陳大文先生' && await page.inputValue('#f-saved') === '');
+    await finish(page, 'address');
+
+    section(`Cancel an order @${size[0]}`);
+    S = fresh(); page = await open(size); await login(page);
+    await hash(page, '#/account/orders/2'); await shot(page, 'cancel-1-order');
+    await page.focus('[data-act="cancelOrder"]'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog.cancel-dialog[open]');
+    check('dialog: named, paid text, focus on 返回', (await txt(page, '.cancel-dialog__text')).includes('人工退款') && await page.evaluate(() => document.activeElement.className) === 'cancel-dialog__back');
+    await shot(page, 'cancel-2-dialog-paid');
+    const inside = []; for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); inside.push(await page.evaluate(() => { const a = document.activeElement; return a === document.body || !!a.closest('dialog'); })); }
+    check('Tab never reaches the page behind', inside.every(Boolean), String(inside));
+    await page.keyboard.press('Escape'); await settle(page, 150);
+    check('Esc closes, nothing sent, focus back on 取消訂單', !(await page.locator('dialog').count()) && !sent(/cancel$/).length && await page.evaluate(() => document.activeElement.hasAttribute('data-cancel-btn')));
+    S.cancelDelay = 700;
+    await page.click('[data-act="cancelOrder"]'); await page.waitForSelector('dialog.cancel-dialog[open]');
+    await page.selectOption('#cancel-dialog-reason', 'changed_mind');
+    await page.locator('.cancel-dialog__confirm').dblclick(); await settle(page, 150);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page, 100);
+    check('while it is sent the dialog stays, whatever is pressed', await page.locator('dialog[open]').count() === 1); await shot(page, 'cancel-3-dialog-pending');
+    await settle(page, 1000);
+    check('one request; refund "to be handled", never "made"', sent(/cancel$/).length === 1 && (await txt(page)).includes('訂單已取消，退款將由本站處理。') && !(await txt(page)).includes('已退回'));
+    check('focus on the result', await page.evaluate(() => document.activeElement.hasAttribute('data-cancel-note'))); await shot(page, 'cancel-4-done');
+    S.cancelDelay = 0;
+    await hash(page, '#/account/orders/3'); check('shipped: the reason instead of the button', (await txt(page)).includes('訂單已出貨，無法取消') && !(await page.locator('[data-act="cancelOrder"]').count())); await shot(page, 'cancel-5-shipped');
+    await hash(page, '#/account/orders/4'); check('refund pending banner', (await txt(page)).includes('已取消，退款處理中')); await shot(page, 'cancel-6-refund-pending');
+    await hash(page, '#/account/orders/5'); await shot(page, 'promo-4-order-detail');
+    S.cancelDrop = true; await hash(page, '#/account/orders/6'); await page.click('[data-act="cancelOrder"]'); await page.click('.cancel-dialog__confirm'); await settle(page, 600);
+    check('the answer was lost: read back, not sent twice', sent(/orders\/6\/cancel$/).length === 1 && (await txt(page)).includes('訂單已取消。')); S.cancelDrop = false;
+    await hash(page, '#/account/orders/1'); await page.click('[data-act="cancelOrder"]'); await page.waitForSelector('dialog[open]'); await shot(page, 'cancel-7-dialog-unpaid');
+    await page.goBack(); await settle(page, 200); check('browser Back closes the question', !(await page.locator('dialog').count()) && S.orders.get(1).status === 0);
+    await finish(page, 'cancel member');
+    page = await open(size); S.orders.set(77, orderOf(77)); await page.goto(SITE + '/'); await page.evaluate(() => sessionStorage.setItem('shopcommerce:orderAccessToken', 'tok_77'));
+    await hash(page, '#/order-status'); await shot(page, 'cancel-8-guest'); await page.click('[data-act="cancelOrder"]'); await page.click('.cancel-dialog__confirm'); await settle(page);
+    check('guest: cancelled with the order token', S.orders.get(77).status === 1 && (await txt(page)).includes('訂單已取消。')); await shot(page, 'cancel-9-guest-done');
+    S.orders.set(78, orderOf(78)); await hash(page, '#/'); await page.evaluate(() => sessionStorage.setItem('shopcommerce:orderAccessToken', 'tok_78')); await hash(page, '#/order-status');
+    S.cancelDelay = 900; await page.click('[data-act="cancelOrder"]'); await page.click('.cancel-dialog__confirm'); await page.goBack(); await page.waitForSelector('[data-page-note]'); await settle(page, 2600); S.cancelDelay = 0;
+    check('left while it was sent: told on the other page, still there after a toast is gone, focused', (await txt(page, '[data-page-note]')).includes('訂單 #78：訂單已取消。') && await page.evaluate(() => document.activeElement.hasAttribute('data-page-note')));
+    await shot(page, 'cancel-10-note'); await page.click('[data-act="closeNote"]'); check('closed', !(await page.locator('[data-page-note]').count()));
+    await finish(page, 'cancel guest');
+
+    section(`E-mail verification @${size[0]}`);
+    S = fresh(); page = await open(size); const from = urls.length;
+    await page.goto(SITE + '/#/verify-email/' + TOKEN); await settle(page, 700);
+    check('opening the link sends nothing', !sent(/confirm$/).length && (await txt(page)).includes('按下面的按鈕，完成 email 驗證。')); await shot(page, 'verify-2a-ask'); await page.focus('[data-act="verifyNow"]'); await page.keyboard.press('Enter'); await settle(page);
+    check('done; the token is out of the address bar, the history and the storage', (await txt(page)).includes('已經驗證完成') && page.url() === SITE + '/#/verify-email' &&
+      !(await page.evaluate((t) => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]).includes(t), TOKEN)));
+    check('and in no request address', !urls.slice(from).some((u) => new URL(u).pathname.includes(TOKEN) || new URL(u).search.includes(TOKEN))); await shot(page, 'verify-2-done');
+    await hash(page, '#/verify-email/USEDTOKEN'); await settle(page); await page.click('[data-act="verifyNow"]'); await settle(page); check('a used link', (await txt(page)).includes('已失效或已使用')); await shot(page, 'verify-3-expired');
+    await page.fill('#verify-email', 'ann@example.test'); await page.press('#verify-email', 'Enter'); await settle(page); check('asked for a new one', sent(/resend$/).length === 1); await shot(page, 'verify-4-resent');
+    await hash(page, '#/login');
+    for (let i = 0; i < 3; i++) { await page.fill('[data-k="auth_email"]', 'ann@example.test'); await page.fill('[data-k="auth_password"]', 'wrong-pass-' + i); await page.press('[data-k="auth_password"]', 'Enter'); await settle(page, 250); }
+    check('three wrong passwords: the hint', (await txt(page)).includes('已經連續幾次不正確')); await shot(page, 'login-hint');
+    await finish(page, 'verify');
+
+    section(`Everything off on the platform @${size[0]}`);
+    S = fresh(); S.on = false; for (const o of S.orders.values()) { delete o.can_cancel; delete o.cancel_blocked_reason; delete o.refund_state; }
+    page = await open(size); await login(page); await settle(page);
+    let all = await txt(page); for (const h of ['#/account/orders/1', '#/', '#/account', '#/checkout']) { await hash(page, h); all += await txt(page); }
+    check('no word about addresses, verification or cancelling', !/收件地址|已存的地址|驗證|取消訂單/.test(all)); check('asked about addresses once', sent(/addresses/).length === 1);
+    await page.goto(SITE + '/#/verify-email/' + TOKEN); await settle(page, 700); await page.click('[data-act="verifyNow"]'); await settle(page); check('the verification link ends on the home page', new URL(page.url()).hash === '#/');
+    await finish(page, 'off');
+  }
+} catch (e) { failures++; console.error('FAIL (stopped)', e); } finally { await browser.close(); site.kill(); fake.close(); fake.closeAllConnections(); }
+console.log(failures ? `\n${failures} FAILED` : `\nall ok, screenshots in ${OUT}`);
+process.exit(failures ? 1 : 0);

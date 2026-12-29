@@ -76,12 +76,13 @@
     ship: null,
     done: false,
     toast: '',
+    pageNote: '',   // stays until it is closed: the outcome of a cancel whose page was left meanwhile
     // Search page (v0.7.0): the criteria come from the hash (#/search?q=...); q is also the text being typed.
     search: { q: '', cat: '', sort: 'default', stock: false, min: '', max: '', opts: [], page: 1, status: 'idle', products: [], total: 0, error: '', fallback: false, waitCatalog: false, filtersOpen: false, minDraft: '', maxDraft: '', priceError: '', focus: false },
     email: '',
     emailMsg: '',
     emailOk: false,
-    form: { email: '', name: '', phone: '', addr: '', date: '' },
+    form: { email: '', name: '', phone: '', addr: '', date: '', promo: '' },
     errors: {},
     // status: idle | pending | redirecting | error. `key` doubles as the
     // Idempotency-Key sent with guest checkout AND as the test for whether
@@ -89,7 +90,8 @@
     // (see handleCheckoutResponse). `order` holds the server's authoritative
     // amounts once an order exists, for the confirmation screen.
     // `paymentIssue`: '' | 'no-token' | 'init-failed' — see initiatePayment().
-    submit: { status: 'idle', key: '', error: '', order: null, paymentIssue: '' },
+    // `token` is that order's own access token (memory only): the confirm screen pays with it, whatever is stored by then.
+    submit: { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '' },
     paying: '',   // '' | 'busy' | 'failed': opening the payment page for an order that already exists
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
@@ -102,6 +104,10 @@
     acct: { ready: false, signedIn: false, email: '', profile: null, recent: null, list: null, order: null, points: null },
     auth: { email: '', password: '', password2: '', remember: false, status: 'idle', error: '', errors: {}, notice: '' },
     reset: { email: '', token: '', password: '', password2: '', status: 'idle', error: '', sent: false, unavailable: false },
+    verify: { status: 'idle', email: '', sending: false, note: '', error: '' },   // #/verify-email and the notice on the account page
+    addr: null,       // address book, see resetAddr()
+    addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
+    addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
     returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
     leaving: false,   // a sign-out is in progress (do not remember the page as a return target)
     orderId: ''
@@ -236,6 +242,7 @@
         state.catalog.error = '';
         if (state.ship == null && state.catalog.shippingMethods.length) {
           state.ship = state.catalog.shippingMethods[0].id;
+          syncPicked();
         }
         // Drop cart lines that don't belong to this catalogue (stale / other shop / sold out).
         if (state.route === 'search' && state.search.waitCatalog) runSearch();
@@ -500,7 +507,7 @@
   function resetCheckout() {
     state.done = false;
     state.errors = {};
-    state.submit = { status: 'idle', key: Commerce.checkout.newKey(), error: '', order: null, paymentIssue: '' };
+    state.submit = { status: 'idle', key: Commerce.checkout.newKey(), error: '', order: null, token: '', paymentIssue: '' };
   }
 
   var bkFrag = '';
@@ -537,6 +544,8 @@
       state.route = seg;
     } else if (seg === 'forgot-password') {
       state.route = 'forgot';
+    } else if (seg === 'verify-email') {
+      state.route = 'verify';   // the token of the link never gets here: the core took it out of the address (member.confirmEmail)
     } else if (seg === 'reset-password') {
       state.route = 'reset';
       // The reset token arrives in the fragment. Take it into memory and remove it from the address bar and history entry at once.
@@ -546,7 +555,7 @@
       }
     } else if (seg === 'account') {
       var sub = parts[1];
-      state.route = sub === 'orders' ? (parts[2] ? 'account-order' : 'account-orders') : (sub === 'points' ? 'account-points' : (sub === 'bookings' ? 'account-bookings' : 'account'));
+      state.route = sub === 'orders' ? (parts[2] ? 'account-order' : 'account-orders') : (sub === 'points' ? 'account-points' : (sub === 'bookings' ? 'account-bookings' : (sub === 'addresses' ? 'account-addresses' : 'account')));
       state.orderId = sub === 'orders' && parts[2] ? parts[2] : '';
     } else {
       state.route = 'home';
@@ -567,7 +576,7 @@
       state.done = false;
       state.errors = {};
       // key: '' is how an in-flight response recognises it's been abandoned.
-      state.submit = { status: 'idle', key: '', error: '', order: null, paymentIssue: '' };
+      state.submit = { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '' };
     }
     if (state.route === 'order-status' && prevRoute !== 'order-status') loadOrderStatus();
     if (state.bk.keepFlow && BK_AUTH_ROUTES.indexOf(state.route) < 0) state.bk.keepFlow = false;   // wandered off instead of signing in
@@ -576,13 +585,17 @@
     if (state.route === 'booking-manage') { var ft = bkFrag; bkFrag = ''; if (prevRoute !== 'booking-manage' || ft) bkManageEnter(ft); }
     if (prevRoute === 'account-bookings' && state.route !== 'account-bookings') { state.bk.act = null; state.bk.outcome = null; }
 
+    if (prevRoute === 'account-addresses' && state.route !== 'account-addresses') { state.addr.edit = null; state.addr.del = 0; state.addr.notice = ''; }
+
     // Typed secrets never outlive their screen.
     if (prevRoute !== state.route) {
       state.auth.password = ''; state.auth.password2 = ''; state.auth.errors = {}; state.auth.error = '';
       if (prevRoute === 'reset') { state.reset.token = ''; state.reset.password = ''; state.reset.password2 = ''; state.reset.error = ''; }
       if (prevRoute === 'login') state.auth.notice = '';
       if (prevRoute === 'forgot') { state.reset.sent = false; state.reset.error = ''; }
+      state.verify = newVerify('idle');
     }
+    if (state.route === 'verify') openVerify(prevRoute === 'verify');
     acctRouteEffects();
 
     // Search: a pending debounce belongs to the page we are leaving or to the address we just read; the hash is the truth.
@@ -612,7 +625,7 @@
      ============================================================ */
 
   var EMAIL_RE = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
-  var seq = { acct: 0, list: 0, order: 0, points: 0 };   // a response older than the latest request is dropped
+  var seq = { acct: 0, list: 0, order: 0, points: 0, addr: 0 };   // a response older than the latest request is dropped
 
   var KIND_LABELS = ['訂單回饋', '訂單退回扣點', '人工調整'];
   var SHIP_LABELS = ['', '已出貨', '已送達', '已退回'];
@@ -634,6 +647,125 @@
     state.acct.list = { status: 'idle', orders: [], page: 1, pageSize: 10, total: 0, error: '' };
     state.acct.order = { status: 'idle', id: '', order: null, ships: [], error: '', notice: '', busy: false };
     state.acct.points = { status: 'idle', tx: [], page: 1, pageSize: 10, total: 0, error: '' };
+    resetAddr();
+  }
+
+  /* ---- address book (member-address-book). `on` turns true with the first list the platform gives; until then nothing on any screen
+     mentions addresses, and a platform without the feature is asked once per page load. ---- */
+
+  function resetAddr() {
+    seq.addr++;
+    if (state.addrFilled) { state.form.name = ''; state.form.phone = ''; state.form.addr = ''; }   // came from this member's book
+    state.addrPick = ''; state.addrFilled = false;
+    state.addr = { on: false, status: 'idle', list: [], error: '', edit: null, del: 0, busy: false, notice: '' };
+  }
+
+  function loadAddresses(then) {
+    var n = ++seq.addr, d = state.addr;
+    d.status = 'loading'; d.error = '';
+    Commerce.member.listAddresses().then(function (r) {
+      if (n !== seq.addr) return;
+      if (r.ok) { d.on = true; d.status = 'ready'; d.list = r.addresses; }
+      else if (r.reason === 'off') { d.on = false; d.status = 'off'; d.list = []; }
+      else { d.status = 'error'; d.error = memberErr(r); }
+      if (then) then();
+      var at = document.activeElement;
+      if (d.notice && at && at.hasAttribute && at.hasAttribute('data-addr-notice')) state.bk.focus = '[data-addr-notice]';   // the redraw must not lose it
+      render();
+    });
+  }
+
+  // One line for the checkout's single address field, in the order a Taiwanese address is written.
+  function addrLine(a) {
+    return [a.postalCode, a.country + a.city + a.line1, a.line2].filter(Boolean).join(' ');
+  }
+  function pickedAddr() { return state.addrPick ? find(state.addr.list, function (a) { return String(a.id) === state.addrPick; }) : null; }
+
+  // The saved address is copied into the ordinary fields: what the shopper sees there is what the order gets, whatever happens to the book.
+  function pickAddr(id) {
+    state.addrPick = id;
+    var a = pickedAddr();
+    if (!a) state.addrPick = '';
+    state.addrFilled = !!a || state.addrFilled;
+    state.form.name = a ? a.name : ''; state.form.phone = a ? a.phone : '';
+    state.form.addr = '';
+    ['name', 'phone', 'addr'].forEach(function (k) { delete state.errors[k]; });
+    syncPicked();
+  }
+  // A pick-up shop is not a street address: the field holds the saved address only while the parcel goes to a street.
+  function syncPicked() { var a = pickedAddr(); if (a) state.form.addr = toStore() ? '' : addrLine(a); }
+
+  function prefillDefault() {
+    if (state.route !== 'checkout' || submitLocked()) return;
+    if (state.addrPick) { pickAddr(state.addrPick); if (state.addrPick) return; }   // changed since: show it as it is now; deleted since: gone from the form too
+    var f = state.form;
+    if (f.name.trim() || f.phone.trim() || f.addr.trim()) return;   // never over what somebody typed
+    var a = find(state.addr.list, function (x) { return x.isDefault; });
+    if (a) pickAddr(String(a.id));
+  }
+
+  // The phone and address rules are the checkout's own, so a saved address can always be used there.
+  function checkPhone(v) { return /^09\d{8}$/.test(v.replace(/[\s-]/g, '')); }
+
+  function openAddr(id) {
+    var a = find(state.addr.list, function (x) { return x.id === id; });
+    var form = a ? Object.assign({}, a) : { id: 0, label: '', name: '', phone: '', line1: '', line2: '', city: '', postalCode: '', country: '', isDefault: false };
+    state.addr.edit = { form: form, wasDefault: !!(a && a.isDefault), extra: !!(a && (a.line2 || a.city || a.postalCode || a.country)), errors: {}, error: '', busy: false };
+    state.addr.notice = ''; state.addr.del = 0;
+    state.bk.focus = '#ad-name';
+  }
+
+  // The outcome of a save or delete. here = the shopper still looks at the form or question it belongs to; if not, whatever they do now is
+  // left alone and the sentence waits on the address page. (Signing out replaces state.addr: then there is nobody to tell.)
+  function addrDone(text, here) {
+    var d = state.addr;
+    d.notice = text;
+    if (here) { d.edit = null; d.del = 0; state.bk.focus = '[data-addr-notice]'; }
+  }
+  function reloadAddresses() { loadAddresses(state.route === 'checkout' ? prefillDefault : undefined); }
+
+  function saveAddr() {
+    var d = state.addr, e = d.edit;
+    if (!e || e.busy) return;
+    var f = e.form, er = {};
+    if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
+    if (!checkPhone(f.phone)) er.phone = FIELD_MESSAGES.phone;
+    if (f.line1.trim().length < (e.extra ? 1 : 6)) er.line1 = FIELD_MESSAGES.addr;
+    e.errors = er; e.error = '';
+    if (Object.keys(er).length) { render(); focusError(); return; }
+    e.busy = true;
+    render();
+    Commerce.member.saveAddress(f).then(function (r) {
+      e.busy = false;
+      if (d !== state.addr) return;   // signed out, or another member
+      var here = d.edit === e;
+      if (r.ok) { addrDone('地址已儲存。', here); reloadAddresses(); render(); return; }
+      if (r.maybeSent) { addrDone('連線中斷，不確定有沒有存好。請看下面的清單，沒有的話再存一次。', here); reloadAddresses(); render(); return; }
+      if (!here) { addrDone('剛才的地址沒有存好，請再試一次。', false); render(); return; }
+      if (r.reason === 'not_found') { f.id = 0; e.wasDefault = false; e.error = '這個地址已經被刪除了。要保留的話，再按一次儲存，會存成新的地址。'; }
+      else if (r.reason === 'limit') e.error = '地址已經存到上限，請先刪除用不到的地址。';
+      else if (r.reason === 'invalid') {
+        Object.keys(r.fields).forEach(function (k) { e.errors[k] = '這個欄位有不能使用的內容，請修改。'; });
+        if (!Object.keys(r.fields).length) e.error = '請確認輸入內容';
+      } else e.error = memberErr(r);
+      render(); focusError();
+    });
+  }
+
+  function deleteAddr() {
+    var d = state.addr, id = d.del;
+    if (!id || d.busy) return;
+    d.busy = true;
+    render();
+    Commerce.member.deleteAddress(id).then(function (r) {
+      d.busy = false;
+      if (d !== state.addr) return;   // signed out, or another member
+      var here = d.del === id;
+      if (r.ok || r.reason === 'not_found') { addrDone('地址已刪除。', here); reloadAddresses(); }
+      else if (r.maybeSent) { addrDone('連線中斷，不確定有沒有刪除。請看下面的清單。', here); reloadAddresses(); }
+      else addrDone(here ? memberErr(r) : '剛才的地址沒有刪除，請再試一次。', here);
+      render();
+    });
   }
 
   function loadProfile() {
@@ -711,12 +843,20 @@
     }
     if (r === 'login' || r === 'register' || r === 'forgot') { location.replace('#/account'); return; }
     state.form.email = state.acct.email;
-    if (r === 'account') loadAcctHome();
+    if (r === 'account') { loadAcctHome(); if (!state.addr.on && state.addr.status !== 'loading') loadAddresses(); }   // signing in runs this twice
     else if (r === 'account-orders') loadOrdersList(1);
     else if (r === 'account-order') loadOrderDetail(state.orderId);
     else if (r === 'account-points') loadPoints(1);
     else if (r === 'account-bookings') bkLoadMine();
-    else if (r === 'checkout' && state.acct.profile.status !== 'ready') loadProfile();
+    else if (r === 'account-addresses') loadAddresses(function () { if (state.addr.status === 'off' && state.route === 'account-addresses') location.replace('#/account'); });
+    else if (r === 'checkout') { if (state.acct.profile.status !== 'ready') loadProfile(); loadAddresses(prefillDefault); }
+  }
+
+  // The previous member's order leaves the screen with them; the core dropped its access token already.
+  function forgetOrder() {
+    state.pageNote = '';
+    if (state.route === 'checkout' && state.done) resetCheckout();
+    if (state.route === 'order-status') loadOrderStatus();
   }
 
   function onMemberChange(s) {
@@ -727,13 +867,60 @@
     if (!s.signedIn) {
       resetAcctData();
       // nothing of the previous customer stays prefilled for the next person at this device
-      if (was) { state.form.email = ''; state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
+      if (was) { state.form.promo = ''; forgetOrder(); state.form.email = ''; state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
     }
     // another customer signed in from another tab: drop the previous one's cached data and reload the screen
     var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
-    if (switched) { resetAcctData(); bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }   // a guest signing in (was false) keeps the flow; a different member never inherits it
+    if (switched) { state.form.promo = ''; if (prevEmail) forgetOrder(); resetAcctData(); bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }   // a guest signing in (was false) keeps the flow; a different member never inherits it
     if (was !== s.signedIn || switched) acctRouteEffects();
     render();
+  }
+
+  /* ---- e-mail verification (m4). Dark platform: the confirm answers 404 and the visitor lands on the home page, as for any unknown address. ---- */
+
+  function newVerify(status) { return { status: status, email: '', sending: false, note: '', error: '' }; }
+
+  // Opening the link only shows the button: programs that check links in mails open pages too, and they must not verify an address.
+  // again: the page was open already. A new link starts over (an answer for the older one is then ignored); without one nothing changes.
+  function openVerify(again) {
+    Promise.all([Commerce.member.confirmEmail({ peek: true }), Commerce.member.ready()]).then(function (res) {
+      if (state.route !== 'verify') return;
+      if (res[0].reason === 'waiting') { state.verify = newVerify('ask'); render(); }
+      else if (!again && state.verify.status === 'idle') location.replace(state.acct.signedIn ? '#/account' : '#/');
+    });
+  }
+
+  function verifyEmail() {
+    var v = state.verify;
+    if (v.status !== 'ask' && v.status !== 'retry') return;
+    v.status = 'pending';
+    render();
+    Commerce.member.confirmEmail().then(function (r) {
+      if (v !== state.verify || state.route !== 'verify') return;
+      if (r.ok) v.status = 'ok';
+      else if (r.reason === 'unavailable') { location.replace('#/'); return; }
+      else v.status = r.reason === 'invalid_token' || r.reason === 'no_token' ? 'invalid' : 'retry';
+      v.error = v.status === 'retry' ? AUTH_ERRORS[r.reason] : ''; v.note = '';
+      if (state.acct.signedIn) loadProfile();   // says whether this member's address is verified by now
+      state.bk.focus = '[data-verify-note]';
+      render();
+    });
+  }
+
+  function resendVerify() {
+    var v = state.verify;
+    if (v.sending) return;
+    v.sending = true; v.error = ''; v.note = '';
+    render();
+    Commerce.member.resendVerification(v.email).then(function (r) {
+      if (v !== state.verify) return;
+      v.sending = false;
+      if (r.ok) v.note = '如果這個 email 有還沒驗證的帳號，驗證信會寄到信箱，請打開信裡的連結。短時間內重複申請不會再寄一封。';
+      else v.error = { invalid: '請輸入正確的 email', rate_limited: '操作太頻繁，請稍後再試。', unavailable: '目前無法寄送驗證信，請稍後再試，或聯絡我們協助。' }[r.reason] || AUTH_ERRORS.offline;
+      if (r.ok) state.bk.focus = '[data-resend-note]';
+      render();
+      if (!r.ok) focusError();
+    });
   }
 
   function safeReturn(h) { return /^#\/(account|checkout|booking)(\/|$)/.test(h || '') ? h : '#/account'; }
@@ -748,6 +935,7 @@
 
   function finishAuth(r) {
     state.auth.status = 'idle';
+    state.auth.wrong = r.reason === 'bad_credentials' ? (state.auth.wrong || 0) + 1 : 0;
     if (r.ok) {
       state.auth.errors = {}; state.auth.error = ''; state.auth.password = ''; state.auth.password2 = '';
       var to = safeReturn(state.returnTo);
@@ -761,8 +949,14 @@
       else if (d.pointer === '/password') er.password = '密碼至少 8 個字元';
     });
     state.auth.errors = er;
-    state.auth.error = Object.keys(er).length ? '' : (AUTH_ERRORS[r.reason] || AUTH_ERRORS.failed);
+    state.auth.error = Object.keys(er).length ? '' : (AUTH_ERRORS[r.reason] || AUTH_ERRORS.failed) + (state.auth.wrong >= 3 ? wrongAgainHint() : '');
     render();
+  }
+
+  // The platform may stop accepting a password for a while after too many wrong ones, and deliberately answers as for a wrong password.
+  // So this is said after three in a row whatever the cause, and never that an account is locked (or exists).
+  function wrongAgainHint() {
+    return state.reset.unavailable ? '已經連續幾次不正確，請過一段時間再試，或聯絡我們協助。' : '已經連續幾次不正確，請過一段時間再試，或用「忘記密碼」重新設定。';
   }
 
   // 再買一次: what could and could not be added, in words (the core only returns reasons)
@@ -1168,10 +1362,39 @@
   // The delivery decides what the address field asks for: a street, or the name of the shop where the parcel is picked up.
   function toStore() { var s = shipObj(); return !!s && /超商|門市|自取/.test(s.name); }
 
+  // What is taken off besides a discount code is one amount from the platform. It is the member level's own only when there is a level and no
+  // bundle promotion on the order; anything else gets the neutral name.
+  function discountLabel(tier, bundles) { return tier && !bundles ? '會員折扣（' + esc(tier) + '）' : '其他折扣'; }
+
+  // The amounts of an order that was just created with a discount code: the first moment they are known, so they are shown before paying.
+  function promoReview(o) {
+    function row(label, text) { return '<div class="account-row"><span>' + label + '</span><span>' + esc(text) + '</span></div>'; }
+    var rest = o.discount - o.promo.discount;
+    return '<div class="account-rows order-review">' +
+      row('商品小計', money(o.subtotal)) +
+      (rest > 0 ? row(discountLabel(o.tier, o.bundles), '−' + money(rest)) : '') +
+      (o.promo.applied ? row('折扣碼折抵（' + esc(o.promo.code) + '）', '−' + money(o.promo.discount)) : '') +
+      row('運費', o.shipFee ? money(o.shipFee) : '免運') +
+      row('應付金額', money(o.total)) + '</div>';
+  }
+
   // The way to the payment page for an order that already exists: after it could not be opened, or later from the order page.
   function payAgain() {
     return '<div class="pay-again"><button class="btn-primary" type="button" data-act="payAgain"' + (state.paying === 'busy' ? ' disabled' : '') + '>' + (state.paying === 'busy' ? '正在前往付款頁…' : '前往付款') + '</button>' +
       (state.paying === 'failed' ? '<p class="field-error" role="alert">目前打不開付款頁，請稍後再試，或與我們聯絡。訂單已經保留。</p>' : '') + '</div>';
+  }
+
+  // Checkout: which saved address to use. Only for a member with saved addresses.
+  function addrChoice() {
+    var d = state.addr;
+    if (!state.acct.signedIn || !d.on || !d.list.length) return '';
+    return '<div class="addr-choice"><label class="field-label" for="f-saved">已存的地址</label>' +
+      '<select class="field-input" id="f-saved" data-k="saved" data-act="input:saved"' + (submitLocked() ? ' disabled' : '') + '>' +
+        '<option value=""' + (state.addrPick ? '' : ' selected') + '>自己填寫</option>' +
+        d.list.map(function (a) {
+          return '<option value="' + a.id + '"' + (state.addrPick === String(a.id) ? ' selected' : '') + '>' + esc((a.label ? a.label + '：' : '') + a.name + '，' + addrLine(a)) + '</option>';
+        }).join('') +
+      '</select></div>';
   }
 
   // One page: who, how it is sent, what it costs. Nothing is asked twice and the total stands on the button.
@@ -1181,6 +1404,10 @@
       return '<div class="checkout"><div class="confirm" role="status"><h1>' + title + '</h1><p class="lede">' + esc(text) + '</p>' + (more || '') + '</div></div>';
     }
     if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
+    if (state.done && st.paymentIssue === 'review') {
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
+        promoReview(o) + payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
+    }
     if (state.done) {
       return st.paymentIssue === 'no-token'
         ? notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。系統暫時無法建立付款連結。請以你填寫的 email 註冊會員查詢訂單，或與我們聯絡完成付款。', '<a class="rule-link" href="#/">回到首頁</a>')
@@ -1198,6 +1425,7 @@
             (state.acct.signedIn && state.acct.email
               ? '<p class="lede auth-hint">已登入為 ' + esc(state.acct.email) + '，這筆訂單會記在你的帳號下。</p>'
               : '<p class="lede auth-hint">已有帳號？<a href="#/login" data-act="loginFromCheckout">登入</a></p>') +
+            addrChoice() +
             '<div class="fields fields--2">' +
               field('收件人', 'name', { auto: 'name' }) +
               field('手機', 'phone', { placeholder: '0912345678', inputmode: 'tel', auto: 'tel' }) +
@@ -1217,6 +1445,10 @@
               field(toStore() ? '取貨門市' : '配送地址', 'addr', { auto: toStore() ? 'off' : 'street-address', placeholder: toStore() ? '門市名稱' : '' }) +
               field('希望到貨日（可以不填）', 'date', { date: true }) +
             '</div></fieldset>' +
+          (Commerce.checkout.promoEnabled()
+            ? '<fieldset><legend>折扣碼</legend><div class="fields">' + field('折扣碼（可以不填）', 'promo', { auto: 'off' }) + '</div>' +
+                '<p class="lede auth-hint">現在顯示的合計還沒有扣掉折扣碼。訂單成立後會先顯示折抵後的金額，確認了再付款。</p></fieldset>'
+            : '') +
         '</form>' +
         orderSummary('<div class="summary__go">' +
           (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
@@ -1301,15 +1533,18 @@
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '<h1>訂單 #' + esc(o.id) + '</h1>' +
+      '<h1>訂單 #' + esc(o.id) + '</h1>' + cancelNote(s) + (s.cancelNote ? '' : refundBanner(o)) +
       '<div class="account-card">' +
         '<div class="account-rows">' +
+          (o.status === 1 ? '<div class="account-row"><span>訂單狀態</span><span>已取消</span></div>' : '') +
           '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
+          (o.promo_code ? promoRow(o) : '') +
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
         orderItemsHtml(o) +
         (o.payment_status === 0 && o.status !== 1 ? payAgain() : '') +
+        (cancelBlock(s) ? '<div class="order-cancel">' + cancelBlock(s) + '</div>' : '') +
         '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
@@ -1731,6 +1966,29 @@
       '</form>');
   }
 
+  // 重寄驗證信: a button for the signed-in member, an address field for anybody else.
+  function resendBlock() {
+    var v = state.verify;
+    if (v.note) return '<div class="auth-notice" role="status" tabindex="-1" data-resend-note>' + esc(v.note) + '</div>';
+    return '<form class="auth-form" data-submit="resendVerify" novalidate>' +
+      (state.acct.signedIn ? '' : '<div class="fields"><div><label class="field-label" for="verify-email">Email</label>' +
+        '<input class="field-input" id="verify-email" data-k="verify_email" type="email" autocomplete="username" inputmode="email" data-act="input:verify:email" value="' + esc(v.email) + '"' + (v.sending ? ' disabled' : '') + '></div></div>') +
+      (v.error ? '<div class="submit-status is-error" role="alert">' + esc(v.error) + '</div>' : '') +
+      '<button class="btn-primary auth-btn' + (state.route === 'verify' ? '' : ' auth-btn--ghost') + '" type="submit"' + (v.sending ? ' disabled' : '') + '>' + (v.sending ? '送出中…' : '重寄驗證信') + '</button></form>';
+  }
+
+  function verifyView() {
+    var v = state.verify, p = state.acct.profile, st = v.status;
+    if (st === 'invalid' && state.acct.signedIn && p.status === 'ready' && p.data.emailVerified === true) st = 'ok';   // the link was used before
+    function note(t, extra) { return '<div class="auth-notice" role="status" tabindex="-1" data-verify-note>' + t + '</div>' + (extra || ''); }
+    if (st === 'ok') return authShell('驗證 email', note('你的 email 已經驗證完成。', '<div class="auth-actions"><a class="btn-primary auth-btn" href="' + (state.acct.signedIn ? '#/account">我的帳號' : '#/login">登入') + '</a></div>'));
+    if (st === 'invalid') return authShell('驗證 email', note('這個驗證連結已失效或已使用。如果剛才已經驗證過，可以直接登入；還沒驗證的話，請重新寄一封驗證信。', resendBlock()));
+    if (st === 'retry') return authShell('驗證 email', note(esc(v.error), '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="verifyNow">再試一次</button></div>'));
+    if (st === 'ask') return authShell('驗證 email', '<p class="lede">按下面的按鈕，完成 email 驗證。</p><div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="verifyNow">確認驗證</button></div>');
+    if (st === 'idle') return authShell('驗證 email', '<div class="empty-state">載入中…</div>');
+    return authShell('驗證 email', '<div class="empty-state" role="status">驗證中，請稍候…</div>');
+  }
+
   function orderRowHtml(o) {
     return '<a class="order-row" href="#/account/orders/' + esc(o.id) + '">' +
       '<span class="order-row__id">#' + esc(o.id) + '</span>' +
@@ -1785,9 +2043,12 @@
       : stateBlock(recent);
     return '<div class="account-card">' +
       '<h4>我的帳號</h4>' + prof +
+      (p.status === 'ready' && p.data.emailVerified === false
+        ? '<div class="verify-ask"><div class="auth-notice">你的 email 還沒有驗證。請到信箱打開驗證信裡的連結。</div>' + resendBlock() + '</div>' : '') +
       '<div class="auth-links">' +
         '<a class="rule-link" href="#/account/orders">全部訂單</a>' +
         '<a class="rule-link" href="#/account/points">點數明細</a>' +
+        (state.addr.on ? '<a class="rule-link" href="#/account/addresses">收件地址</a>' : '') +
         (bkModuleOn() ? '<a class="rule-link" href="#/account/bookings">我的預約</a>' : '') +
       '</div>' +
     '</div>' +
@@ -1825,6 +2086,71 @@
     }).join('') + '</div>';
   }
 
+  // discount_amount is everything taken off the goods; the discount code's share of it is promo_discount_amount (only on orders with a code).
+  function discountRows(o) {
+    var promo = o.promo_code ? o.promo_discount_amount || 0 : 0, rest = (o.discount_amount || 0) - promo;
+    return (rest > 0 ? '<div class="account-row"><span>' + discountLabel(o.member_tier_name, Array.isArray(o.promotions) && o.promotions.length > 0) + '</span><span>−' + esc(money(rest)) + '</span></div>' : '') +
+      (o.promo_code ? promoRow(o) : '');
+  }
+  function promoRow(o) { return '<div class="account-row"><span>折扣碼折抵（' + esc(o.promo_code) + '）</span><span>−' + esc(money(o.promo_discount_amount || 0)) + '</span></div>'; }
+
+  /* ---- cancelling an order (customer-order-cancel). The question itself is the core's dialog (Commerce.checkout.confirmCancel); here are
+     the button, the reasons it is not offered and what came of it. An older platform sends no can_cancel: then none of this shows. ---- */
+  var CANCEL_BLOCKED = '此訂單無法自行取消（或距離配送時間太近），請聯絡本站。';
+  function blockedText(reason) {
+    if (reason === 'shipped') return '訂單已出貨，無法取消。如需協助請聯絡本站。';
+    if (reason === 'order_changed') return '訂單狀態剛剛有變動，請重新整理後再試。';
+    return reason && reason !== 'already_cancelled' ? CANCEL_BLOCKED : '';
+  }
+  function refundText(o) { return o.status !== 1 ? '' : (o.refund_state === 1 ? '已取消，退款處理中' : (o.refund_state === 2 ? '已取消，款項已退回' : '')); }
+  function refundBanner(o) {
+    var t = refundText(o);
+    return t ? '<div class="auth-notice">' + t + '</div>' : '';
+  }
+  function cancelNote(d) { return d.cancelNote ? '<div class="auth-notice" role="status" tabindex="-1" data-cancel-note>' + esc(d.cancelNote) + '</div>' : ''; }
+  function cancelBlock(d) {
+    var o = d.order;
+    if (o.status === 1) return '';
+    if (o.can_cancel === true) return '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-cancel-btn data-act="cancelOrder"' + (d.cancelling || d.busy ? ' disabled' : '') + '>取消訂單</button>';
+    var t = o.can_cancel === false ? blockedText(o.cancel_blocked_reason) : '';
+    return t && t !== d.cancelNote ? '<p class="lede auth-hint">' + t + '</p>' : '';
+  }
+  var OTHER_ORDER = '這個頁面剛才顯示的是另一筆訂單，已經重新載入，沒有取消任何訂單。請確認訂單編號後再操作。';
+  function cancelText(r) {
+    if (r.kind === 'cancelled') return r.order.refund_state === 1 ? '訂單已取消，退款將由本站處理。' : '訂單已取消。';
+    if ((r.kind === 'blocked' || r.kind === 'refused') && r.order && r.order.status === 1) return refundText(r.order) || '訂單已取消。';   // somebody else was first
+    if (r.kind === 'other_order') return OTHER_ORDER;
+    if (r.kind === 'blocked') return blockedText(r.order.cancel_blocked_reason) || CANCEL_BLOCKED;
+    if (r.kind === 'refused') return r.reason === 'already_cancelled' ? '訂單已取消。' : blockedText(r.reason);
+    if (r.kind === 'not_cancelled') return '連線中斷，訂單目前沒有取消。請稍後重新整理，確認狀態後再試一次。';
+    if (r.kind === 'unknown') return '連線中斷，還不確定訂單有沒有取消。請稍後重新整理查看訂單狀態，先不要重複操作。';
+    return { rate_limited: '操作太頻繁，請稍後再試。', token_expired: '這個連結已失效，請登入會員或聯絡本站。', not_found: '找不到這筆訂單' }[r.reason] || memberErr(r);
+  }
+  function cancelCurrent() {
+    var member = state.route === 'account-order', d = member ? state.acct.order : state.orderStatus;
+    if (d.status !== 'ready' || d.cancelling || d.busy || (!member && state.paying === 'busy')) return;
+    d.cancelling = true; d.cancelNote = '';
+    render();
+    var id = String(d.order.id);
+    Commerce.checkout.confirmCancel(id, { guest: !member }).then(function (r) {
+      d.cancelling = false;
+      if (r.order) d.order = Object.assign({}, d.order, r.order);
+      if (d !== (member ? state.acct.order : state.orderStatus) || state.route !== (member ? 'account-order' : 'order-status')) {   // the visitor moved on
+        if (r.kind === 'dismissed') return;
+        state.pageNote = '訂單 #' + id + '：' + cancelText(r);
+        state.bk.focus = '[data-page-note]';
+        if (member && state.route === 'account-order' && state.orderId === id) loadOrderDetail(id);   // came back to it: it was read before this answer
+        if (!member && state.route === 'order-status') loadOrderStatus();
+        render();
+        return;
+      }
+      if (r.kind === 'other_order' && !member) { loadOrderStatus(cancelText(r)); render(); return; }
+      if (r.kind !== 'dismissed') { d.cancelNote = cancelText(r); d.notice = ''; }
+      state.bk.focus = r.kind === 'dismissed' ? '[data-cancel-btn]' : '[data-cancel-note]';
+      render();
+    });
+  }
+
   function orderDetailView() {
     var d = state.acct.order;
     if (d.status !== 'ready') return acctShell('ORDER', '訂單 #' + d.id, stateBlock(d), '#/account/orders');
@@ -1835,7 +2161,7 @@
       '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
       '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
       (typeof o.subtotal_amount === 'number' ? '<div class="account-row"><span>商品小計</span><span>' + esc(money(o.subtotal_amount)) + '</span></div>' : '') +
-      (o.discount_amount > 0 ? '<div class="account-row"><span>會員折扣' + (o.member_tier_name ? '（' + esc(o.member_tier_name) + '）' : '') + '</span><span>−' + esc(money(o.discount_amount)) + '</span></div>' : '') +
+      discountRows(o) +
       (typeof o.shipping_fee === 'number' ? '<div class="account-row"><span>運費</span><span>' + esc(o.shipping_fee ? money(o.shipping_fee) : '免運') + '</span></div>' : '') +
       '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
     '</div>';
@@ -1843,10 +2169,63 @@
     var buttons = '<div class="auth-actions">' +
       (unpaid ? '<button class="btn-primary auth-btn" data-act="payOrder" data-a="' + esc(o.id) + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '前往付款中…' : '前往付款') + '</button>' : '') +
       '<button class="btn-primary auth-btn' + (unpaid ? ' auth-btn--ghost' : '') + '" data-act="rebuy">再買一次</button>' +
+      cancelBlock(d) +
     '</div>';
-    return acctShell('ORDER', '訂單 #' + o.id,
+    return acctShell('ORDER', '訂單 #' + o.id, cancelNote(d) + (d.cancelNote ? '' : refundBanner(o)) +
       '<div class="account-card">' + rows + orderItemsHtml(o) + shipmentsHtml(d.ships) + '</div>' + notice + buttons,
       '#/account/orders');
+  }
+
+  function addrField(label, key, opts) {
+    var e = state.addr.edit, err = e.errors[key];
+    opts = opts || {};
+    return '<div><label class="field-label" for="ad-' + key + '">' + esc(label) + '</label>' +
+      '<input class="field-input" id="ad-' + key + '" data-k="ad_' + key + '" data-act="input:addr:' + key + '" value="' + esc(e.form[key]) + '" maxlength="' + opts.max + '" ' +
+        (opts.auto ? 'autocomplete="' + opts.auto + '" ' : '') + (opts.inputmode ? 'inputmode="' + opts.inputmode + '" ' : '') + (opts.placeholder ? 'placeholder="' + esc(opts.placeholder) + '" ' : '') +
+        (e.busy ? 'disabled ' : '') + (err ? 'aria-invalid="true" aria-describedby="ae-' + key + '"' : '') + '>' +
+      (err ? '<div class="field-error" id="ae-' + key + '">' + esc(err) + '</div>' : '') + '</div>';
+  }
+
+  function addrFormView() {
+    var e = state.addr.edit;
+    return acctShell('ADDRESS', e.form.id ? '修改地址' : '新增地址',
+      '<form class="auth-form addr-form" data-submit="addrSave" novalidate><div class="fields">' +
+        addrField('收件人', 'name', { auto: 'name', max: 100 }) +
+        addrField('手機', 'phone', { auto: 'tel', inputmode: 'tel', placeholder: '0912345678', max: 30 }) +
+        // fields this form does not ask for, shown only on an address that already has them: saving replaces the whole address
+        (e.extra ? addrField('郵遞區號', 'postalCode', { max: 20 }) + addrField('縣市與區', 'city', { max: 100 }) : '') +
+        addrField('地址', 'line1', { auto: 'street-address', max: 200 }) +
+        (e.extra ? addrField('地址補充', 'line2', { max: 200 }) + addrField('國家或地區', 'country', { max: 60 }) : '') +
+        addrField('名稱（可以不填）', 'label', { placeholder: '例如：家裡、公司', max: 30 }) +
+      '</div>' +
+      (e.wasDefault || !state.addr.list.length ? '' : '<label class="auth-check"><input type="checkbox" data-k="ad_isDefault" data-act="input:addr:isDefault"' + (e.form.isDefault ? ' checked' : '') + (e.busy ? ' disabled' : '') + '> 設為預設地址</label>') +
+      (e.error ? '<div class="submit-status is-error" role="alert">' + esc(e.error) + '</div>' : '') +
+      '<div class="auth-actions"><button class="btn-primary auth-btn" type="submit"' + (e.busy ? ' disabled' : '') + '>' + (e.busy ? '儲存中…' : '儲存') + '</button>' +
+        '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="addrClose"' + (e.busy ? ' disabled' : '') + '>返回</button></div></form>');
+  }
+
+  function addressesView() {
+    var d = state.addr;
+    if (d.edit) return addrFormView();
+    var body = (d.notice ? '<div class="auth-notice" role="status" tabindex="-1" data-addr-notice>' + esc(d.notice) + '</div>' : '');
+    if (d.status === 'error') body += '<div class="empty-state">' + esc(d.error) + '<br><button class="rule-link" type="button" data-act="addrRetry">重新載入</button></div>';
+    else if (d.status !== 'ready') body += '<div class="empty-state">載入中…</div>';
+    else {
+      body += (d.list.length ? '<ul class="addr-list">' + d.list.map(function (a) {
+        var ask = d.del === a.id;
+        return '<li class="account-card"><h2 class="addr-list__name">' + esc(a.label || a.name) + (a.isDefault ? '<span class="addr-list__tag">預設</span>' : '') + '</h2>' +
+          '<p>' + (a.label ? esc(a.name) + '<br>' : '') + esc(a.phone) + '<br>' + esc(addrLine(a)) + '</p>' +
+          (ask
+            ? '<p class="addr-list__ask" tabindex="-1" data-addr-ask>確定要刪除這個地址？刪除後無法復原，已成立的訂單不受影響。</p><div class="auth-actions">' +
+                '<button class="btn-primary auth-btn bk-danger" type="button" data-act="addrDelete"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '刪除中…' : '確定刪除') + '</button>' +
+                '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="addrKeep"' + (d.busy ? ' disabled' : '') + '>先不要刪除</button></div>'
+            : '<div class="addr-list__acts"><button class="rule-link" type="button" data-act="addrEdit" data-a="' + a.id + '" aria-label="修改 ' + esc(a.label || a.name) + '">修改</button>' +
+                '<button class="rule-link" type="button" data-act="addrAsk" data-a="' + a.id + '" aria-label="刪除 ' + esc(a.label || a.name) + '">刪除</button></div>') +
+        '</li>';
+      }).join('') + '</ul>' : '<div class="empty-state">還沒有存地址。存好之後，結帳時可以直接選。</div>') +
+      '<div class="auth-actions"><button class="btn-primary auth-btn" type="button" data-act="addrNew">新增地址</button></div>';
+    }
+    return acctShell('ADDRESS', '收件地址', body, '#/account');
   }
 
   function pointsView() {
@@ -2882,9 +3261,11 @@
       case 'register': main = registerView(); break;
       case 'forgot': main = forgotView(); break;
       case 'reset': main = resetView(); break;
+      case 'verify': main = verifyView(); break;
       case 'account-orders': main = ordersView(); break;
       case 'account-order': main = orderDetailView(); break;
       case 'account-points': main = pointsView(); break;
+      case 'account-addresses': main = addressesView(); break;
       case 'order-status': main = orderStatusView(); break;
       case 'booking': main = bkFlowView(); break;
       case 'booking-manage': main = bkManageView(); break;
@@ -2980,9 +3361,9 @@
       default: body = pageMain();
     }
     activeTab = { shop: 'shop', product: 'shop', search: 'shop', favourites: 'fav', home: 'home', booking: 'booking', 'booking-manage': 'booking' }[route] ||
-      (/^(account|login|register|forgot|reset|order-status)/.test(route) ? 'me' : '');
+      (/^(account|login|register|forgot|reset|verify|order-status)/.test(route) ? 'me' : '');
     var back = { product: '#/shop', shop: '#/', cart: '#/shop', story: '#/', store: '#/', search: '#/shop', checkout: '#/cart', login: '#/account', register: '#/account', forgot: '#/login', 'order-status': '#/',
-      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
+      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-addresses': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
 
     return '<div class="phone">' +
       '<div class="app-header">' +
@@ -3084,6 +3465,7 @@
     var useMobile = state.mode === 'mobile';
     return (useMobile ? mobilePage() : desktopPage()) +
       (state.cartOpen ? cartDrawer() : '') +
+      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(state.pageNote) + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
   }
 
@@ -3112,7 +3494,7 @@
     if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top
     state.toTop = false;
     markTop();
-    if (state.bk && state.bk.focus) {
+    if (state.bk && state.bk.focus) {   // any screen: the element that gets the focus after this redraw
       var bf = app.querySelector(state.bk.focus);
       state.bk.focus = '';
       if (bf) { try { bf.focus({ preventScroll: false }); } catch (e) { bf.focus(); } }
@@ -3145,7 +3527,8 @@
     name: '請填寫收件人',
     phone: '請填寫正確的手機號碼',
     addr: '請填寫完整地址',
-    date: '請填寫希望到貨日'
+    date: '請填寫希望到貨日',
+    promo: '這組折扣碼目前不能使用。請確認有沒有打錯，或清空後直接送出。'
   };
 
   var POINTER_FIELD = {
@@ -3153,7 +3536,8 @@
     '/shipping_address/recipient_name': 'name',
     '/shipping_address/phone': 'phone',
     '/shipping_address/line1': 'addr',
-    '/requested_delivery_date': 'date'
+    '/requested_delivery_date': 'date',
+    '/promo_code': 'promo'
   };
 
   function todayStr() {
@@ -3182,7 +3566,7 @@
     render();
 
     // No amounts are sent: the platform is sole authority for computing the price.
-    Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship }).then(function (r) {
+    Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship, promoCode: state.form.promo }).then(function (r) {
       handleCheckoutResponse(key, r);
     });
   }
@@ -3195,16 +3579,28 @@
     var expired = key !== state.submit.key;
 
     if (r.kind === 'created') {
+      state.form.promo = '';   // used up by this order
       if (expired) {
         flash('訂單已送出 · 單號 ' + r.order.id);
         return;
       }
-      state.submit.order = r.order;
+      state.submit.order = r.order; state.submit.token = r.token;
 
       // The access token can legitimately be absent even on success (docs §5):
       // saying "your order failed" here would be the actual lie.
       if (!r.token) {
         state.submit.paymentIssue = 'no-token';
+        state.submit.status = 'idle';
+        state.done = true;
+        state.toTop = true;
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+
+      // With a discount code the final amount is only known now: show it, and let the shopper go on to pay.
+      if (r.order.promo) {
+        state.submit.paymentIssue = 'review';
         state.submit.status = 'idle';
         state.done = true;
         state.toTop = true;
@@ -3307,9 +3703,19 @@
       return;
     }
 
+    // The key of an earlier attempt that was sent with other content: that attempt may have made the order, so no new key is made here.
+    if (code === 'idempotency_key_reused' || code === 'idempotency_key_in_progress') {
+      state.submit.status = 'error';
+      state.submit.error = code === 'idempotency_key_reused'
+        ? '剛才那次送出可能已經成立訂單，這次沒有再送一筆。請先查看你的訂單或 email 信箱；確定沒有成立的話，請離開結帳頁再回來重新送出。'
+        : '剛才那次送出還在處理，請稍等一下再按一次。';
+      render();
+      return;
+    }
+
     if (status === 429) {
       state.submit.status = 'error';
-      state.submit.error = '請求過於頻繁，請稍後再試';
+      state.submit.error = Commerce.checkout.promoEnabled() && state.form.promo.trim() ? '嘗試次數過多，請稍後再試，或先清空折扣碼再送出。' : '請求過於頻繁，請稍後再試';
       render();
       return;
     }
@@ -3321,12 +3727,14 @@
     render();
   }
 
-  function loadOrderStatus() {
-    state.orderStatus = { status: 'loading', order: null, error: '' };
+  // note: a sentence to show above the order once it is loaded.
+  function loadOrderStatus(note) {
+    var d = state.orderStatus = { status: 'loading', order: null, error: '' };
     Commerce.checkout.loadOrderStatus().then(function (r) {
-      if (state.route !== 'order-status') return; // visitor moved on — don't fight the current screen
+      if (state.route !== 'order-status' || d !== state.orderStatus) return; // visitor moved on, or it was asked again since
       if (r.ok) {
-        state.orderStatus = { status: 'ready', order: r.order, error: '' };
+        state.orderStatus = { status: 'ready', order: r.order, token: r.token, error: '', cancelNote: note || '' };
+        if (note) state.bk.focus = '[data-cancel-note]';
       } else if (r.reason === 'no_token') {
         state.orderStatus = {
           status: 'error', order: null,
@@ -3389,7 +3797,7 @@
       render();
     },
     setPImg: function (i) { state.pImg = parseInt(i, 10) || 0; render(); },
-    setShip: function (id) { if (submitLocked()) return; state.ship = parseInt(id, 10); delete state.errors.ship; delete state.errors.addr; render(); },
+    setShip: function (id) { if (submitLocked()) return; state.ship = parseInt(id, 10); syncPicked(); delete state.errors.ship; delete state.errors.addr; render(); },
 
     incQty: function () { state.qty += 1; render(); },
     decQty: function () { state.qty = Math.max(1, state.qty - 1); render(); },
@@ -3430,7 +3838,7 @@
       if (submitLocked()) return;
       var f = state.form, er = {};
       if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
-      if (!/^09\d{8}$/.test(f.phone.replace(/[\s-]/g, ''))) er.phone = FIELD_MESSAGES.phone;
+      if (!checkPhone(f.phone)) er.phone = FIELD_MESSAGES.phone;
       if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email)) er.email = FIELD_MESSAGES.email;
       if (state.catalog.status === 'ready' && state.catalog.shippingMethods.length && state.ship == null) er.ship = '請選擇配送方式';
       if (f.addr.trim().length < (toStore() ? 2 : 6)) er.addr = toStore() ? '請填寫取貨門市名稱' : FIELD_MESSAGES.addr;
@@ -3444,7 +3852,8 @@
 
     payAgain: function () {
       if (state.paying === 'busy') return;
-      var token = Commerce.checkout.getOrderToken();
+      // The token of the order on the screen, never "the stored one": a checkout that finished meanwhile stores another order's.
+      var token = state.route === 'checkout' ? state.submit.token : state.orderStatus.token;
       if (!token) { state.paying = 'failed'; render(); return; }
       state.paying = 'busy';
       render();
@@ -3571,6 +3980,21 @@
       });
     },
 
+    cancelOrder: function () { cancelCurrent(); },
+    closeNote: function () { state.pageNote = ''; render(); },
+    resendVerify: function () { resendVerify(); },
+    verifyNow: function () { verifyEmail(); },
+
+    // Address book
+    addrNew: function () { openAddr(0); render(); },
+    addrEdit: function (id) { openAddr(parseInt(id, 10)); render(); },
+    addrClose: function () { if (state.addr.edit && !state.addr.edit.busy) { state.addr.edit = null; render(); } },
+    addrSave: function () { saveAddr(); },
+    addrAsk: function (id) { if (state.addr.busy) return; state.addr.del = parseInt(id, 10); state.addr.notice = ''; state.bk.focus = '[data-addr-ask]'; render(); },
+    addrKeep: function () { if (state.addr.busy) return; state.addr.del = 0; render(); },
+    addrDelete: function () { deleteAddr(); },
+    addrRetry: function () { loadAddresses(); render(); },
+
     // Booking (v0.15.0)
     bkNext: function () { bkNext(); },
     bkBack: function () { bkBack(); },
@@ -3692,6 +4116,7 @@
 
     if (parts[1] === 'form') {
       state.form[parts[2]] = val;
+      if (state.addrPick && /^(name|phone|addr)$/.test(parts[2])) { state.addrPick = ''; render(); }   // edited by hand: no longer the saved one
       if (state.errors[parts[2]]) { delete state.errors[parts[2]]; render(); }
       return; // no re-render needed while typing
     }
@@ -3712,6 +4137,16 @@
     }
     if (parts[1] === 'smin' || parts[1] === 'smax') {
       state.search[parts[1] === 'smin' ? 'minDraft' : 'maxDraft'] = String(val);
+      return;
+    }
+
+    if (parts[1] === 'verify') { state.verify.email = val; return; }
+    if (parts[1] === 'saved') { if (!submitLocked()) { pickAddr(String(val)); render(); } return; }
+    if (parts[1] === 'addr') {
+      var ed = state.addr.edit;
+      if (!ed || ed.busy) return;
+      ed.form[parts[2]] = val;
+      if (ed.errors[parts[2]]) { delete ed.errors[parts[2]]; render(); }
       return;
     }
 

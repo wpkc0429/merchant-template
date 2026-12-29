@@ -17,6 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../p
 const port = Number(process.argv[2] || 8788);
 const API = process.env.E2E_API_BASE_URL || 'http://127.0.0.1:8180';
 const KEY = process.env.E2E_PUBLISHABLE_KEY || 'pk_demoseedstorefrontkeynotsecret';
+const EXTRA = JSON.parse(process.env.E2E_EXTRA_CONFIG || '{}');   // more SHOP_CONFIG keys for one run, e.g. {"promoCodes":true}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 
 const IMG = process.env.E2E_IMAGE_ORIGIN || 'http://127.0.0.1:9000';
@@ -35,7 +36,7 @@ http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/config.local.js') {
     res.writeHead(200, { 'content-type': TYPES['.js'], 'cache-control': 'no-store', ...secHeaders });
-    return res.end(`Object.assign(window.SHOP_CONFIG, { apiBase: ${JSON.stringify(API)}, publishableKey: ${JSON.stringify(KEY)} });`);
+    return res.end(`Object.assign(window.SHOP_CONFIG, { apiBase: ${JSON.stringify(API)}, publishableKey: ${JSON.stringify(KEY)} }, ${JSON.stringify(EXTRA)});`);
   }
   const rel = p === '/' ? 'index.html' : p.slice(1);
   const f = path.resolve(ROOT, rel);

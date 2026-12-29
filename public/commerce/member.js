@@ -301,6 +301,46 @@
     });
   }
 
+  /* ---------- e-mail verification (404 = the platform does not have it switched on) ----------
+     The one-time token of the mailed link is taken out of the address bar by api.js; it is read here and never returned, stored or logged. */
+
+  var verifyLink = C._internal.verifyLink, confirming = null;
+
+  // Confirms the address with the token of the opened link. Call it when the visitor presses a button, never on opening the page: mail
+  // scanners open links too. Two calls at once are one request; a newer link opened meanwhile is a request of its own.
+  // -> { ok:true } | { ok:false, reason: 'no_token' | 'invalid_token' (expired, used or wrong: ask for a new mail) | 'unavailable' |
+  //    'rate_limited' | 'offline' }. After the last two the token is kept, so calling again is a retry.
+  // confirmEmail({ peek: true }) sends nothing: 'waiting' = a link's token is here, or 'no_token'.
+  function confirmEmail(o) {
+    var sent = verifyLink.token();
+    if (o && o.peek === true) return Promise.resolve({ ok: false, reason: sent ? 'waiting' : 'no_token' });
+    if (!sent) return Promise.resolve({ ok: false, reason: 'no_token' });
+    if (confirming && confirming.sent === sent) return confirming.promise;
+    var run = confirming = { sent: sent, promise: null };
+    run.promise = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
+      if (confirming === run) confirming = null;
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
+      if (verifyLink.token() === sent) verifyLink.drop();
+      if (r.status === 204 || r.status === 200) return { ok: true };
+      return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
+    });
+    return run.promise;
+  }
+
+  // Asks for a new verification mail: for the signed-in member, or for the given address. The platform answers the same whether or not the
+  // address has an account, is verified already, or was mailed a moment ago: ok means "asked", never "sent".
+  function resendVerification(mail) {
+    mail = signedIn && email ? email : str(mail).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return Promise.resolve({ ok: false, reason: 'invalid' });
+    return apiFetch('/api/v1/site/auth/email-verification/resend', { method: 'POST', body: { email: mail } }).then(function (r) {
+      if (r.status === 202 || r.status === 200 || r.status === 204) return { ok: true };
+      if (r.status === 429) return { ok: false, reason: 'rate_limited' };
+      if (r.status === 422 || r.status === 400) return { ok: false, reason: 'invalid' };
+      return { ok: false, reason: unavailable(r.status) ? 'unavailable' : 'offline' };
+    });
+  }
+
   /* ---------- account data (platform's own shapes) ---------- */
 
   function pageQuery(o) {
@@ -319,16 +359,15 @@
       }
       var me = res[0].r.data, pts = res[1].r.data, lv = pts.level;
       if (typeof me.email === 'string' && me.email && me.email !== email) { email = me.email; notify(); }
-      return {
-        ok: true,
-        profile: {
-          email: typeof me.email === 'string' ? me.email : email,
-          points: typeof pts.points === 'number' ? pts.points : 0,
-          level: lv && typeof lv === 'object'
-            ? { name: str(lv.name), discountPercent: typeof lv.discount_percent === 'number' ? lv.discount_percent : 0, minPoints: typeof lv.min_points === 'number' ? lv.min_points : 0 }
-            : null
-        }
+      var profile = {
+        email: typeof me.email === 'string' ? me.email : email,
+        points: typeof pts.points === 'number' ? pts.points : 0,
+        level: lv && typeof lv === 'object'
+          ? { name: str(lv.name), discountPercent: typeof lv.discount_percent === 'number' ? lv.discount_percent : 0, minPoints: typeof lv.min_points === 'number' ? lv.min_points : 0 }
+          : null
       };
+      if (typeof me.email_verified === 'boolean') profile.emailVerified = me.email_verified;   // only a platform with verification on says it
+      return { ok: true, profile: profile };
     });
   }
 
@@ -413,6 +452,74 @@
     });
   }
 
+  /* ---------- address book (member-address-book; a platform with the feature off answers 404 on every route) ---------- */
+
+  var ME_ADDR = '/api/v1/site/me/addresses';
+  var addrOff = false;   // learnt from the first 404 of the list: this page load never asks again
+
+  function addrOf(a) {
+    if (!a || typeof a !== 'object' || !orderId(a.id)) return null;
+    return {
+      id: a.id, label: str(a.label), name: str(a.recipient_name), phone: str(a.phone), line1: str(a.line1), line2: str(a.line2),
+      city: str(a.city), postalCode: str(a.postal_code), country: str(a.country), isDefault: a.is_default === true
+    };
+  }
+  var ADDR_FIELD = { '/label': 'label', '/recipient_name': 'name', '/phone': 'phone', '/line1': 'line1', '/line2': 'line2', '/city': 'city', '/postal_code': 'postalCode', '/country': 'country', '/is_default': 'isDefault' };
+
+  // -> { ok:false, reason: 'auth' | 'offline' | 'server' | 'not_found' | 'limit' | 'invalid' (fields) | 'rate_limited' | 'api', maybeSent? }
+  // maybeSent: a write whose outcome is unknown (no answer or 5xx). There is no idempotency key here, so a repeat could store the address
+  // twice: read the list again instead.
+  function addrFail(x, write) {
+    if (x.reason) return { ok: false, reason: x.reason };   // stopped before the request was sent
+    var s = x.r.status, out = { ok: false, reason: 'api' };
+    if (s === 0 || s >= 500 || (write && s < 300)) { out.reason = s >= 500 ? 'server' : 'offline'; if (write) out.maybeSent = true; }   // < 300: the answer was cut off on the way
+    else if (s === 404) out.reason = 'not_found';
+    else if (s === 409) out.reason = 'limit';
+    else if (s === 429) out.reason = 'rate_limited';
+    else if (s === 422 || s === 400) {
+      var err = (x.r.data && x.r.data.error) || {}, fields = {};
+      (Array.isArray(err.details) ? err.details : []).forEach(function (d) { var f = ADDR_FIELD[str(d && d.pointer)]; if (f) fields[f] = true; });
+      out.reason = 'invalid'; out.fields = fields;
+    }
+    return out;
+  }
+
+  // -> { ok:true, addresses:[{id,label,name,phone,line1,line2,city,postalCode,country,isDefault}] } (the default one first) | { ok:false, reason }
+  // reason 'off': the platform does not offer an address book; show nothing.
+  function listAddresses() {
+    if (addrOff) return Promise.resolve({ ok: false, reason: 'off' });
+    return authed(ME_ADDR).then(function (x) {
+      if (!x.reason && x.r.status === 404) { addrOff = true; return { ok: false, reason: 'off' }; }
+      if (!x.reason && x.r.status === 200 && x.r.data && Array.isArray(x.r.data.addresses)) return { ok: true, addresses: x.r.data.addresses.map(addrOf).filter(Boolean) };
+      return addrFail(x, false);
+    });
+  }
+
+  // o: an address as listAddresses returns it; with an id it replaces that address as a WHOLE (a field left out is emptied), without one it
+  // adds a new address. isDefault:true makes it the default; anything else leaves the default as it is.
+  function saveAddress(o) {
+    o = o || {};
+    var id = o.id ? orderId(o.id) : 0;
+    if (o.id && !id) return Promise.resolve({ ok: false, reason: 'not_found' });
+    var body = { recipient_name: str(o.name).trim(), phone: str(o.phone).trim(), line1: str(o.line1).trim(), city: str(o.city).trim(), postal_code: str(o.postalCode).trim(), country: str(o.country).trim() };
+    if (str(o.label).trim()) body.label = o.label.trim();
+    if (str(o.line2).trim()) body.line2 = o.line2.trim();
+    if (o.isDefault === true) body.is_default = true;
+    return authed(ME_ADDR + (id ? '/' + id : ''), { method: id ? 'PUT' : 'POST', body: body }).then(function (x) {
+      var a = !x.reason && (x.r.status === 200 || x.r.status === 201) && addrOf(x.r.data);
+      return a ? { ok: true, address: a } : addrFail(x, true);
+    });
+  }
+
+  // Deletes for good (orders keep their own copy). When it was the default the platform picks another one: read the list again.
+  function deleteAddress(id) {
+    var n = orderId(id);
+    if (!n) return Promise.resolve({ ok: false, reason: 'not_found' });
+    return authed(ME_ADDR + '/' + n, { method: 'DELETE' }).then(function (x) {
+      return !x.reason && (x.r.status === 204 || x.r.status === 200) ? { ok: true } : addrFail(x, true);
+    });
+  }
+
   /* ---------- startup, other tabs, submit guard ---------- */
 
   var readyPromise = readStored().value
@@ -459,12 +566,17 @@
     logout: logout,
     requestPasswordReset: requestPasswordReset,
     completePasswordReset: completePasswordReset,
+    confirmEmail: confirmEmail,
+    resendVerification: resendVerification,
     loadProfile: loadProfile,
     loadPointHistory: loadPointHistory,
     listOrders: listOrders,
     loadOrder: loadOrder,
     loadOrderShipments: loadOrderShipments,
     cancelOrder: cancelOrder,
-    startPayment: startPayment
+    startPayment: startPayment,
+    listAddresses: listAddresses,
+    saveAddress: saveAddress,
+    deleteAddress: deleteAddress
   };
 })(window);
