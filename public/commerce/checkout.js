@@ -10,6 +10,7 @@
   'use strict';
   var C = root.ShopCommerce;
   var apiFetch = C._internal.apiFetch;
+  var CONFIG = C._internal.config;
 
   var ORDER_TOKEN_KEY = 'shopcommerce:orderAccessToken';
   var ORDER_ID_KEY = 'shopcommerce:orderAccessOrderId';
@@ -66,8 +67,15 @@
 
     getOrderToken: getOrderToken,
 
-    // opts: { key, form: {email,name,phone,addr,date}, shipId }  (items come from the cart store)
+    // Does this site take discount codes? The platform has no public answer (with its feature off it silently ignores a code), so a human
+    // turns the field on per site with `promoCodes: true` in public/config.js, once the platform side is on. Absent = off.
+    promoEnabled: function () { return CONFIG.promoCodes === true; },
+
+    // opts: { key, form: {email,name,phone,addr,date}, shipId, promoCode? }  (items come from the cart store)
     // -> { kind:'created', order:{id,subtotal,shipFee,total}, token }
+    //    With a promoCode the order also carries discount (everything taken off the goods) and promo:{ applied, code, discount }, all from
+    //    the platform's answer. applied=false: the platform ignored the code, so the total is NOT reduced: say so before anyone pays.
+    //    A code that cannot be used is a 422 with pointer /promo_code (one answer for every cause); too many wrong codes is a 429.
     //  | { kind:'error', status, code, details:[{pointer,message}], message }
     // On 'created' the cart is cleared here: the order exists server-side
     // whether or not the caller still cares about the response.
@@ -85,6 +93,8 @@
         shipping_method_id: opts.shipId || null,
         requested_delivery_date: f.date || null
       };
+      var code = CONFIG.promoCodes === true && typeof opts.promoCode === 'string' ? opts.promoCode.trim() : '';
+      if (code) body.promo_code = code;
       return apiFetch('/api/v1/site/guest/checkout', {
         method: 'POST', headers: { 'Idempotency-Key': opts.key }, body: body
       }).then(function (r) {
@@ -92,11 +102,12 @@
           var o = r.data.order, token = r.data.order_access_token || '';
           C.cart.clear();
           storeOrderAccess(token, o.id);
-          return {
-            kind: 'created',
-            order: { id: o.id, subtotal: o.subtotal_amount, shipFee: o.shipping_fee, total: o.total_amount },
-            token: token
-          };
+          var order = { id: o.id, subtotal: o.subtotal_amount, shipFee: o.shipping_fee, total: o.total_amount };
+          if (code) {
+            order.discount = o.discount_amount || 0;
+            order.promo = { applied: typeof o.promo_code === 'string' && !!o.promo_code, code: o.promo_code || code, discount: o.promo_discount_amount || 0 };
+          }
+          return { kind: 'created', order: order, token: token };
         }
         var err = (r.data && r.data.error) || {};
         return { kind: 'error', status: r.status, code: err.code || '', details: err.details || [], message: err.message || '' };

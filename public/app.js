@@ -81,7 +81,7 @@
     email: '',
     emailMsg: '',
     emailOk: false,
-    form: { email: '', name: '', phone: '', addr: '', date: '' },
+    form: { email: '', name: '', phone: '', addr: '', date: '', promo: '' },
     errors: {},
     // status: idle | pending | redirecting | error. `key` doubles as the
     // Idempotency-Key sent with guest checkout AND as the test for whether
@@ -1168,6 +1168,18 @@
   // The delivery decides what the address field asks for: a street, or the name of the shop where the parcel is picked up.
   function toStore() { var s = shipObj(); return !!s && /超商|門市|自取/.test(s.name); }
 
+  // The amounts of an order that was just created with a discount code: the first moment they are known, so they are shown before paying.
+  function promoReview(o) {
+    function row(label, text) { return '<div class="account-row"><span>' + label + '</span><span>' + esc(text) + '</span></div>'; }
+    var member = o.discount - o.promo.discount;
+    return '<div class="account-rows order-review">' +
+      row('商品小計', money(o.subtotal)) +
+      (member > 0 ? row('會員折扣', '−' + money(member)) : '') +
+      (o.promo.applied ? row('折扣碼折抵（' + esc(o.promo.code) + '）', '−' + money(o.promo.discount)) : '') +
+      row('運費', o.shipFee ? money(o.shipFee) : '免運') +
+      row('應付金額', money(o.total)) + '</div>';
+  }
+
   // The way to the payment page for an order that already exists: after it could not be opened, or later from the order page.
   function payAgain() {
     return '<div class="pay-again"><button class="btn-primary" type="button" data-act="payAgain"' + (state.paying === 'busy' ? ' disabled' : '') + '>' + (state.paying === 'busy' ? '正在前往付款頁…' : '前往付款') + '</button>' +
@@ -1181,6 +1193,10 @@
       return '<div class="checkout"><div class="confirm" role="status"><h1>' + title + '</h1><p class="lede">' + esc(text) + '</p>' + (more || '') + '</div></div>';
     }
     if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
+    if (state.done && st.paymentIssue === 'review') {
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
+        promoReview(o) + payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
+    }
     if (state.done) {
       return st.paymentIssue === 'no-token'
         ? notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。系統暫時無法建立付款連結。請以你填寫的 email 註冊會員查詢訂單，或與我們聯絡完成付款。', '<a class="rule-link" href="#/">回到首頁</a>')
@@ -1217,6 +1233,10 @@
               field(toStore() ? '取貨門市' : '配送地址', 'addr', { auto: toStore() ? 'off' : 'street-address', placeholder: toStore() ? '門市名稱' : '' }) +
               field('希望到貨日（可以不填）', 'date', { date: true }) +
             '</div></fieldset>' +
+          (Commerce.checkout.promoEnabled()
+            ? '<fieldset><legend>折扣碼</legend><div class="fields">' + field('折扣碼（可以不填）', 'promo', { auto: 'off' }) + '</div>' +
+                '<p class="lede auth-hint">現在顯示的合計還沒有扣掉折扣碼。訂單成立後會先顯示折抵後的金額，確認了再付款。</p></fieldset>'
+            : '') +
         '</form>' +
         orderSummary('<div class="summary__go">' +
           (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
@@ -1306,6 +1326,7 @@
         '<div class="account-rows">' +
           '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
+          (o.promo_code ? promoRow(o) : '') +
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
         orderItemsHtml(o) +
@@ -1825,6 +1846,14 @@
     }).join('') + '</div>';
   }
 
+  // discount_amount is everything taken off the goods; the discount code's share of it is promo_discount_amount (only on orders with a code).
+  function discountRows(o) {
+    var promo = o.promo_code ? o.promo_discount_amount || 0 : 0, rest = (o.discount_amount || 0) - promo;
+    return (rest > 0 ? '<div class="account-row"><span>會員折扣' + (o.member_tier_name ? '（' + esc(o.member_tier_name) + '）' : '') + '</span><span>−' + esc(money(rest)) + '</span></div>' : '') +
+      (o.promo_code ? promoRow(o) : '');
+  }
+  function promoRow(o) { return '<div class="account-row"><span>折扣碼折抵（' + esc(o.promo_code) + '）</span><span>−' + esc(money(o.promo_discount_amount || 0)) + '</span></div>'; }
+
   function orderDetailView() {
     var d = state.acct.order;
     if (d.status !== 'ready') return acctShell('ORDER', '訂單 #' + d.id, stateBlock(d), '#/account/orders');
@@ -1835,7 +1864,7 @@
       '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
       '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
       (typeof o.subtotal_amount === 'number' ? '<div class="account-row"><span>商品小計</span><span>' + esc(money(o.subtotal_amount)) + '</span></div>' : '') +
-      (o.discount_amount > 0 ? '<div class="account-row"><span>會員折扣' + (o.member_tier_name ? '（' + esc(o.member_tier_name) + '）' : '') + '</span><span>−' + esc(money(o.discount_amount)) + '</span></div>' : '') +
+      discountRows(o) +
       (typeof o.shipping_fee === 'number' ? '<div class="account-row"><span>運費</span><span>' + esc(o.shipping_fee ? money(o.shipping_fee) : '免運') + '</span></div>' : '') +
       '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
     '</div>';
@@ -3145,7 +3174,8 @@
     name: '請填寫收件人',
     phone: '請填寫正確的手機號碼',
     addr: '請填寫完整地址',
-    date: '請填寫希望到貨日'
+    date: '請填寫希望到貨日',
+    promo: '這組折扣碼目前不能使用。請確認有沒有打錯，或清空後直接送出。'
   };
 
   var POINTER_FIELD = {
@@ -3153,7 +3183,8 @@
     '/shipping_address/recipient_name': 'name',
     '/shipping_address/phone': 'phone',
     '/shipping_address/line1': 'addr',
-    '/requested_delivery_date': 'date'
+    '/requested_delivery_date': 'date',
+    '/promo_code': 'promo'
   };
 
   function todayStr() {
@@ -3182,7 +3213,7 @@
     render();
 
     // No amounts are sent: the platform is sole authority for computing the price.
-    Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship }).then(function (r) {
+    Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship, promoCode: state.form.promo }).then(function (r) {
       handleCheckoutResponse(key, r);
     });
   }
@@ -3195,6 +3226,7 @@
     var expired = key !== state.submit.key;
 
     if (r.kind === 'created') {
+      state.form.promo = '';   // used up by this order
       if (expired) {
         flash('訂單已送出 · 單號 ' + r.order.id);
         return;
@@ -3205,6 +3237,17 @@
       // saying "your order failed" here would be the actual lie.
       if (!r.token) {
         state.submit.paymentIssue = 'no-token';
+        state.submit.status = 'idle';
+        state.done = true;
+        state.toTop = true;
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+
+      // With a discount code the final amount is only known now: show it, and let the shopper go on to pay.
+      if (r.order.promo) {
+        state.submit.paymentIssue = 'review';
         state.submit.status = 'idle';
         state.done = true;
         state.toTop = true;
@@ -3309,7 +3352,7 @@
 
     if (status === 429) {
       state.submit.status = 'error';
-      state.submit.error = '請求過於頻繁，請稍後再試';
+      state.submit.error = Commerce.checkout.promoEnabled() && state.form.promo.trim() ? '嘗試次數過多，請稍後再試，或先清空折扣碼再送出。' : '請求過於頻繁，請稍後再試';
       render();
       return;
     }

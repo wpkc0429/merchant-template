@@ -62,7 +62,7 @@ export function memberRoutes(fx, email = 'amy@example.com') {
 
 const CORE = ['api.js', 'cart.js', 'variants.js', 'member.js', 'booking.js', 'content-allowlist.js', 'content.js', 'checkout.js'];
 
-export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = TEMPLATE, now = null } = {}) {
+export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = TEMPLATE, now = null, config = {}, early = '' } = {}) {
   const store = new Map(Object.entries(storage));
   const session = new Map();
   const writes = [];
@@ -97,11 +97,12 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     crypto: {}, location, history: { state: null, replaceState(s, t, url) { replaced.push(String(url)); const i = String(url).indexOf('#'); location.__set(i >= 0 ? String(url).slice(i) : ''); } },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] } }; } },
     addEventListener(t, f) { (listeners[t] ||= []).push(f); },
-    innerWidth: 1280, scrollTo() {}, SHOP_CONFIG: { apiBase: 'https://api.example.test', publishableKey: PK, showPrices: true, featuredCategory: 'x' },
+    innerWidth: 1280, scrollTo() {}, SHOP_CONFIG: { apiBase: 'https://api.example.test', publishableKey: PK, showPrices: true, featuredCategory: 'x', ...config },
     navigator: {}
   };
   let T = now ? Date.parse(now) : 0;   // `now` freezes the clock; sb.__setNow(iso) moves it
   if (now) { const RD = Date; sb.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(T); } static now() { return T; } }; sb.__setNow = (v) => { T = Date.parse(v); }; }
+  if (early) location.__set(early);   // the address the page was opened with, already there when the core scripts load
   sb.window = sb;
   vm.createContext(sb);
   for (const n of scripts) vm.runInContext(readFileSync(path.join(root, 'public/commerce', n), 'utf8'), sb, { filename: n });
