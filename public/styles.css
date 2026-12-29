@@ -1003,3 +1003,16 @@ select.field-input { appearance: auto; text-overflow: ellipsis; }
 .addr-list__acts .rule-link { min-height: 44px; }
 .addr-list .addr-list__ask { margin-top: 14px; font-weight: 600; }
 .order-review { max-width: 420px; margin: 28px auto 0; text-align: left; }
+
+/* ---------- The core's cancel-order dialog (commerce/checkout.js builds it in <body>) ---------- */
+.cancel-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 28px 24px; border: 0; border-radius: var(--r-lg); background: var(--paper); color: var(--ink); font-size: var(--t-body); line-height: 1.7; overflow-y: auto; }
+.cancel-dialog::backdrop { background: rgba(28, 28, 30, .55); }
+.cancel-dialog__title { margin: 0 0 4px; font-size: var(--t-sub); line-height: 1.35; }
+.cancel-dialog__order { margin: 0 0 14px; color: var(--muted); }
+.cancel-dialog__text { margin: 0 0 18px; }
+.cancel-dialog__label { display: block; margin-top: 14px; font-size: var(--t-note); }
+.cancel-dialog__input { width: 100%; min-height: 46px; margin-top: 6px; padding: 0 12px; border: 1px solid var(--line-8); border-radius: var(--r-sm); background: #fbfaf8; color: var(--ink); font: inherit; }
+.cancel-dialog__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.cancel-dialog__actions button { flex: 1 1 150px; min-height: 50px; padding: 0 20px; border: 1px solid var(--ink); border-radius: var(--btn-r); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.cancel-dialog__actions .cancel-dialog__confirm { border-color: var(--error); background: var(--error); color: #fff; }
+.cancel-dialog__actions button:disabled { opacity: .55; cursor: not-allowed; }

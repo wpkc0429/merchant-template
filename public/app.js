@@ -1451,9 +1451,10 @@
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '<h1>訂單 #' + esc(o.id) + '</h1>' +
+      '<h1>訂單 #' + esc(o.id) + '</h1>' + cancelNote(s) + (s.cancelNote ? '' : refundBanner(o)) +
       '<div class="account-card">' +
         '<div class="account-rows">' +
+          (o.status === 1 ? '<div class="account-row"><span>訂單狀態</span><span>已取消</span></div>' : '') +
           '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
           (o.promo_code ? promoRow(o) : '') +
@@ -1461,6 +1462,7 @@
         '</div>' +
         orderItemsHtml(o) +
         (o.payment_status === 0 && o.status !== 1 ? payAgain() : '') +
+        cancelBlock(s) +
         '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
     '</div>';
@@ -1985,6 +1987,52 @@
   }
   function promoRow(o) { return '<div class="account-row"><span>折扣碼折抵（' + esc(o.promo_code) + '）</span><span>−' + esc(money(o.promo_discount_amount || 0)) + '</span></div>'; }
 
+  /* ---- cancelling an order (customer-order-cancel). The question itself is the core's dialog (Commerce.checkout.confirmCancel); here are
+     the button, the reasons it is not offered and what came of it. An older platform sends no can_cancel: then none of this shows. ---- */
+  var CANCEL_BLOCKED = '此訂單無法自行取消（或距離配送時間太近），請聯絡本站。';
+  function blockedText(reason) {
+    if (reason === 'shipped') return '訂單已出貨，無法取消。如需協助請聯絡本站。';
+    if (reason === 'order_changed') return '訂單狀態剛剛有變動，請重新整理後再試。';
+    return reason && reason !== 'already_cancelled' ? CANCEL_BLOCKED : '';
+  }
+  function refundBanner(o) {
+    var t = o.status !== 1 ? '' : (o.refund_state === 1 ? '已取消，退款處理中' : (o.refund_state === 2 ? '已取消，款項已退回' : ''));
+    return t ? '<div class="auth-notice">' + t + '</div>' : '';
+  }
+  function cancelNote(d) { return d.cancelNote ? '<div class="auth-notice" role="status" tabindex="-1" data-cancel-note>' + esc(d.cancelNote) + '</div>' : ''; }
+  function cancelBlock(d) {
+    var o = d.order;
+    if (o.status === 1) return '';
+    if (o.can_cancel === true) return '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-cancel-btn data-act="cancelOrder"' + (d.cancelling || d.busy ? ' disabled' : '') + '>取消訂單</button>';
+    var t = o.can_cancel === false ? blockedText(o.cancel_blocked_reason) : '';
+    return t && t !== d.cancelNote ? '<p class="lede auth-hint">' + t + '</p>' : '';
+  }
+  function cancelText(r) {
+    if (r.kind === 'cancelled') return r.order.refund_state === 1 ? '訂單已取消，退款將由本站處理。' : '訂單已取消。';
+    if (r.kind === 'blocked') return r.order.status === 1 ? '訂單已取消。' : blockedText(r.order.cancel_blocked_reason) || CANCEL_BLOCKED;
+    if (r.kind === 'refused') return r.reason === 'already_cancelled' ? '訂單已取消。' : blockedText(r.reason);
+    if (r.kind === 'not_cancelled') return '連線中斷，訂單目前沒有取消。請稍後重新整理，確認狀態後再試一次。';
+    if (r.kind === 'unknown') return '連線中斷，還不確定訂單有沒有取消。請稍後重新整理查看訂單狀態，先不要重複操作。';
+    return { rate_limited: '操作太頻繁，請稍後再試。', token_expired: '這個連結已失效，請登入會員或聯絡本站。', not_found: '找不到這筆訂單' }[r.reason] || memberErr(r);
+  }
+  function cancelCurrent() {
+    var member = state.route === 'account-order', d = member ? state.acct.order : state.orderStatus;
+    if (d.status !== 'ready' || d.cancelling || d.busy || (!member && state.paying === 'busy')) return;
+    d.cancelling = true; d.cancelNote = '';
+    render();
+    Commerce.checkout.confirmCancel(member ? d.id : undefined).then(function (r) {
+      d.cancelling = false;
+      if (r.order) d.order = Object.assign({}, d.order, r.order);
+      if (d !== (member ? state.acct.order : state.orderStatus) || state.route !== (member ? 'account-order' : 'order-status')) {   // the visitor moved on
+        if (r.kind === 'cancelled') flash(cancelText(r));
+        return;
+      }
+      if (r.kind !== 'dismissed') { d.cancelNote = cancelText(r); d.notice = ''; }
+      state.bk.focus = r.kind === 'dismissed' ? '[data-cancel-btn]' : '[data-cancel-note]';
+      render();
+    });
+  }
+
   function orderDetailView() {
     var d = state.acct.order;
     if (d.status !== 'ready') return acctShell('ORDER', '訂單 #' + d.id, stateBlock(d), '#/account/orders');
@@ -2003,8 +2051,9 @@
     var buttons = '<div class="auth-actions">' +
       (unpaid ? '<button class="btn-primary auth-btn" data-act="payOrder" data-a="' + esc(o.id) + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '前往付款中…' : '前往付款') + '</button>' : '') +
       '<button class="btn-primary auth-btn' + (unpaid ? ' auth-btn--ghost' : '') + '" data-act="rebuy">再買一次</button>' +
+      cancelBlock(d) +
     '</div>';
-    return acctShell('ORDER', '訂單 #' + o.id,
+    return acctShell('ORDER', '訂單 #' + o.id, cancelNote(d) + (d.cancelNote ? '' : refundBanner(o)) +
       '<div class="account-card">' + rows + orderItemsHtml(o) + shipmentsHtml(d.ships) + '</div>' + notice + buttons,
       '#/account/orders');
   }
@@ -3797,6 +3846,8 @@
         Commerce.checkout.redirectToPayment(r);   // leaves the page
       });
     },
+
+    cancelOrder: function () { cancelCurrent(); },
 
     // Address book
     addrNew: function () { openAddr(0); render(); },

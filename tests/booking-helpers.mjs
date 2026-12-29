@@ -82,6 +82,18 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     __set(v) { hashV = v; }
   };
   const replaced = [];
+  // Enough of an element for the dialog the core builds (it lives in body, outside #app). A disabled button gets no click, like in a browser.
+  const element = (tag) => ({
+    tag, children: [], attrs: {}, on: {}, value: '', open: false, disabled: false,
+    appendChild(c) { c.parent = this; this.children.push(c); return c; },
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener(t, f) { (this.on[t] ||= []).push(f); },
+    fire(t) { const e = { prevented: false, preventDefault() { this.prevented = true; } }; if (!(t === 'click' && this.disabled)) (this.on[t] || []).forEach((f) => f(e)); return e; },
+    showModal() { this.open = true; }, close() { this.open = false; this.fire('close'); }, focus() { sb.document.activeElement = this; }, submit() {},
+    all(cls) { return this.children.flatMap((c) => [...(String(c.className || '').split(' ').includes(cls) ? [c] : []), ...c.all(cls)]); }
+  });
+  const body = element('body');
   const sb = {
     console: { log: cap('log'), warn: cap('warn'), error: cap('error'), info: cap('info'), debug: cap('debug') },
     setTimeout, clearTimeout, URL, URLSearchParams, JSON, Promise, Date, Math, Object, Array, String, Number, RegExp, encodeURIComponent, decodeURIComponent, encodeURI, Error, parseInt, isFinite,
@@ -89,7 +101,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { writes.push(['local', k, String(v)]); store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
     sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => { writes.push(['session', k, String(v)]); session.set(k, String(v)); }, removeItem: (k) => { session.delete(k); } },
     document: {
-      createElement: () => ({ appendChild() {} }), body: { appendChild() {} }, visibilityState: 'visible', activeElement: null,
+      createElement: element, body, visibilityState: 'visible', activeElement: null,
       addEventListener(t, f) { (docListeners[t] ||= []).push(f); },
       getElementById: (id) => (id === 'app' ? appEl : id === 'live' ? live : null),
       documentElement: { style: { setProperty() {} } }
@@ -97,6 +109,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     crypto: {}, location, history: { state: null, replaceState(s, t, url) { replaced.push(String(url)); const i = String(url).indexOf('#'); location.__set(i >= 0 ? String(url).slice(i) : ''); } },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] } }; } },
     addEventListener(t, f) { (listeners[t] ||= []).push(f); },
+    removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter((g) => g !== f); },
     innerWidth: 1280, scrollTo() {}, SHOP_CONFIG: { apiBase: 'https://api.example.test', publishableKey: PK, showPrices: true, featuredCategory: 'x', ...config },
     navigator: {}
   };
@@ -124,7 +137,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     beforeUnload() { const e = { prevented: false, preventDefault() { this.prevented = true; }, returnValue: undefined }; (listeners.beforeunload || []).forEach((f) => f(e)); return e; }
   };
-  return { sb, C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx };
+  return { sb, C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx, body };
 }
 
 /** Boot app.js against the fake platform and wait for the first paint. */

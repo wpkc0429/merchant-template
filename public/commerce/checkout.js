@@ -57,6 +57,102 @@
     return { kind: 'error', status: r.status, code: err.code || '', reason: typeof d.code === 'string' ? d.code : '', message: err.message || '' };
   }
 
+  /* ---------- cancelling an order: the one confirm step, owned by the core ----------
+     It cannot be undone, so what the shopper is told before confirming is fixed here; a design styles the .cancel-dialog classes only. */
+
+  var CANCEL_REASONS = [['', '不提供'], ['changed_mind', '改變心意'], ['ordered_by_mistake', '下錯訂單'], ['wrong_delivery_details', '收件資料填錯'],
+    ['delivery_time_unsuitable', '到貨時間不適合'], ['duplicate_order', '重複下單'], ['other', '其他']];
+  var cancelRunning = null;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  // -> { order } | { reason }. id = a member's own order; none = the order of the stored access token.
+  function readOrder(id) {
+    if (id) return C.member.loadOrder(id).then(function (r) { return r.ok ? { order: r.order } : { reason: r.reason }; });
+    var token = getOrderToken();
+    if (!token) return Promise.resolve({ reason: 'token_expired' });
+    return apiFetch('/api/v1/site/guest/order', { auth: token }).then(function (r) {
+      if (r.status === 200 && r.data) return { order: r.data };
+      return { reason: r.status === 401 || r.status === 404 ? 'token_expired' : (r.status === 429 ? 'rate_limited' : 'offline') };
+    });
+  }
+
+  function sendCancel(id, o) { return id ? C.member.cancelOrder(id, o) : C.checkout.cancelOrder(o); }
+
+  // The answer of the write, turned into what is known about the order. An unknown outcome is read back, never sent again.
+  function settleCancel(id, r) {
+    if (r.kind === 'cancelled') return { kind: 'cancelled', order: r.order };
+    if (r.status === 0 || r.status >= 500) {
+      return readOrder(id).then(function (x) {
+        if (!x.order) return { kind: 'unknown' };
+        return { kind: x.order.status === 1 ? 'cancelled' : 'not_cancelled', order: x.order };
+      });
+    }
+    if (r.status === 409) {
+      return readOrder(id).then(function (x) { return { kind: 'refused', reason: r.reason || 'order_changed', order: x.order || null }; });
+    }
+    if (r.status === 429) return { kind: 'error', reason: 'rate_limited' };
+    if (r.status === 401) return { kind: 'error', reason: id ? 'auth' : 'token_expired' };
+    if (r.status === 404) return { kind: 'error', reason: id ? 'not_found' : 'token_expired' };
+    return { kind: 'error', reason: 'api' };
+  }
+
+  function askCancel(id, order) {
+    return new Promise(function (resolve) {
+      var pending = false, over = false;
+      var d = el('dialog', 'cancel-dialog');
+      var title = el('h2', 'cancel-dialog__title', '確定要取消這筆訂單？');
+      var text = el('p', 'cancel-dialog__text', order.payment_status === 1
+        ? '取消後訂單將無法恢復。你已付款的金額會由本站人工退款，處理時間依付款方式而定，本站會再與你聯繫。'
+        : '取消後訂單將無法恢復，已保留的商品庫存會釋出。');
+      var reasonLabel = el('label', 'cancel-dialog__label', '取消原因（選填）'), reason = el('select', 'cancel-dialog__input');
+      var noteLabel = el('label', 'cancel-dialog__label', '補充說明（選填）'), note = el('input', 'cancel-dialog__input');
+      var acts = el('div', 'cancel-dialog__actions');
+      var back = el('button', 'cancel-dialog__back', '返回'), yes = el('button', 'cancel-dialog__confirm', '確認取消');
+      title.id = 'cancel-dialog-title'; text.id = 'cancel-dialog-text';
+      d.setAttribute('aria-labelledby', title.id); d.setAttribute('aria-describedby', text.id);
+      reason.id = 'cancel-dialog-reason'; reasonLabel.htmlFor = reason.id;
+      note.id = 'cancel-dialog-note'; noteLabel.htmlFor = note.id; note.type = 'text'; note.maxLength = 200; note.autocomplete = 'off';
+      back.type = 'button'; yes.type = 'button';
+      CANCEL_REASONS.forEach(function (x) { var op = el('option', '', x[1]); op.value = x[0]; reason.appendChild(op); });
+      [title, el('p', 'cancel-dialog__order', '訂單 #' + order.id), text, reasonLabel, reason, noteLabel, note, acts].forEach(function (x) { d.appendChild(x); });
+      acts.appendChild(back); acts.appendChild(yes);
+
+      function open() { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+      function finish(result) {
+        if (over) return;
+        over = true;
+        root.removeEventListener('hashchange', leave);
+        if (typeof d.close === 'function' && d.open) d.close();
+        d.remove();
+        resolve(result);
+      }
+      function leave() { if (!pending) finish({ kind: 'dismissed' }); }
+      back.addEventListener('click', leave);
+      d.addEventListener('cancel', function (e) { e.preventDefault(); leave(); });   // Esc
+      // A browser may close a dialog on a second Esc whatever the page says: while the request is on its way it comes back.
+      d.addEventListener('close', function () { if (over) return; if (pending) open(); else leave(); });
+      root.addEventListener('hashchange', leave);   // Back button: the page under the question is gone
+      yes.addEventListener('click', function () {
+        if (pending || over) return;
+        pending = true;
+        [back, yes, reason, note].forEach(function (x) { x.disabled = true; });
+        yes.textContent = '取消中…';
+        sendCancel(id, { reasonCode: reason.value, reason: note.value }).then(function (r) { return settleCancel(id, r); })
+          .then(finish, function () { finish({ kind: 'unknown' }); });
+      });
+
+      document.body.appendChild(d);
+      open();
+      back.focus();
+    });
+  }
+
   C.checkout = {
     // Fresh idempotency key for one checkout attempt.
     newKey: function () {
@@ -136,6 +232,28 @@
       var token = getOrderToken();
       if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
       return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
+    },
+
+    // The whole cancel step for a screen's 取消訂單 button: reads the order again, asks in the core's own dialog, sends once, and reads the
+    // order back when the outcome is unknown. id = a signed-in member's order; without it the order of the stored access token.
+    // A second call while one is running gets the same promise.
+    // -> { kind:'cancelled', order }                  done (order.refund_state 1 = a refund is still to be made, 2 = made: never say more)
+    //  | { kind:'dismissed' }                         the shopper went back; nothing was sent
+    //  | { kind:'blocked', order }                    can_cancel is no longer true; nothing was asked or sent
+    //  | { kind:'refused', reason, order|null }       409; reason as in cancelOrder, order = as it is now
+    //  | { kind:'not_cancelled', order }              no answer, and the order read back is not cancelled
+    //  | { kind:'unknown' }                           no answer, and it could not be read back either
+    //  | { kind:'error', reason }                     'auth' | 'token_expired' | 'not_found' | 'rate_limited' | 'offline' | 'server' | 'api'
+    confirmCancel: function (id) {
+      if (cancelRunning) return cancelRunning;
+      // Only "no argument" means the guest order: a broken id must never fall through to another order.
+      if (id !== undefined && !/^[1-9]\d{0,15}$/.test(String(id))) return Promise.resolve({ kind: 'error', reason: 'not_found' });
+      function free(r) { cancelRunning = null; return r; }
+      cancelRunning = readOrder(id).then(function (x) {
+        if (!x.order) return { kind: 'error', reason: x.reason };
+        return x.order.can_cancel === true ? askCancel(id, x.order) : { kind: 'blocked', order: x.order };
+      }).then(free, function () { return free({ kind: 'error', reason: 'api' }); });
+      return cancelRunning;
     },
 
     // -> { ok:true, order } | { ok:false, reason:'no_token' | 'api', error }
