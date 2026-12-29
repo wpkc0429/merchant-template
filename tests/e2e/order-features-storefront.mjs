@@ -206,15 +206,20 @@ try {
     page = await open(size); S.orders.set(77, orderOf(77)); await page.goto(SITE + '/'); await page.evaluate(() => sessionStorage.setItem('shopcommerce:orderAccessToken', 'tok_77'));
     await hash(page, '#/order-status'); await shot(page, 'cancel-8-guest'); await page.click('[data-act="cancelOrder"]'); await page.click('.cancel-dialog__confirm'); await settle(page);
     check('guest: cancelled with the order token', S.orders.get(77).status === 1 && (await txt(page)).includes('訂單已取消。')); await shot(page, 'cancel-9-guest-done');
+    S.orders.set(78, orderOf(78)); await hash(page, '#/'); await page.evaluate(() => sessionStorage.setItem('shopcommerce:orderAccessToken', 'tok_78')); await hash(page, '#/order-status');
+    S.cancelDelay = 900; await page.click('[data-act="cancelOrder"]'); await page.click('.cancel-dialog__confirm'); await page.goBack(); await page.waitForSelector('[data-page-note]'); await settle(page, 2600); S.cancelDelay = 0;
+    check('left while it was sent: told on the other page, still there after a toast is gone, focused', (await txt(page, '[data-page-note]')).includes('訂單 #78：訂單已取消。') && await page.evaluate(() => document.activeElement.hasAttribute('data-page-note')));
+    await shot(page, 'cancel-10-note'); await page.click('[data-act="closeNote"]'); check('closed', !(await page.locator('[data-page-note]').count()));
     await finish(page, 'cancel guest');
 
     section(`E-mail verification @${size[0]}`);
     S = fresh(); page = await open(size); const from = urls.length;
     await page.goto(SITE + '/#/verify-email/' + TOKEN); await settle(page, 700);
+    check('opening the link sends nothing', !sent(/confirm$/).length && (await txt(page)).includes('按下面的按鈕，完成 email 驗證。')); await shot(page, 'verify-2a-ask'); await page.focus('[data-act="verifyNow"]'); await page.keyboard.press('Enter'); await settle(page);
     check('done; the token is out of the address bar, the history and the storage', (await txt(page)).includes('已經驗證完成') && page.url() === SITE + '/#/verify-email' &&
       !(await page.evaluate((t) => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]).includes(t), TOKEN)));
     check('and in no request address', !urls.slice(from).some((u) => new URL(u).pathname.includes(TOKEN) || new URL(u).search.includes(TOKEN))); await shot(page, 'verify-2-done');
-    await hash(page, '#/verify-email/USEDTOKEN'); await settle(page); check('a used link', (await txt(page)).includes('已失效或已使用')); await shot(page, 'verify-3-expired');
+    await hash(page, '#/verify-email/USEDTOKEN'); await settle(page); await page.click('[data-act="verifyNow"]'); await settle(page); check('a used link', (await txt(page)).includes('已失效或已使用')); await shot(page, 'verify-3-expired');
     await page.fill('#verify-email', 'ann@example.test'); await page.press('#verify-email', 'Enter'); await settle(page); check('asked for a new one', sent(/resend$/).length === 1); await shot(page, 'verify-4-resent');
     await hash(page, '#/login');
     for (let i = 0; i < 3; i++) { await page.fill('[data-k="auth_email"]', 'ann@example.test'); await page.fill('[data-k="auth_password"]', 'wrong-pass-' + i); await page.press('[data-k="auth_password"]', 'Enter'); await settle(page, 250); }
@@ -226,7 +231,7 @@ try {
     page = await open(size); await login(page); await settle(page);
     let all = await txt(page); for (const h of ['#/account/orders/1', '#/', '#/account', '#/checkout']) { await hash(page, h); all += await txt(page); }
     check('no word about addresses, verification or cancelling', !/收件地址|已存的地址|驗證|取消訂單/.test(all)); check('asked about addresses once', sent(/addresses/).length === 1);
-    await page.goto(SITE + '/#/verify-email/' + TOKEN); await settle(page, 700); check('the verification link opens the home page', new URL(page.url()).hash === '#/');
+    await page.goto(SITE + '/#/verify-email/' + TOKEN); await settle(page, 700); await page.click('[data-act="verifyNow"]'); await settle(page); check('the verification link ends on the home page', new URL(page.url()).hash === '#/');
     await finish(page, 'off');
   }
 } catch (e) { failures++; console.error('FAIL (stopped)', e); } finally { await browser.close(); site.kill(); fake.close(); fake.closeAllConnections(); }
