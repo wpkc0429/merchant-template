@@ -30,7 +30,7 @@ Rules for a design: render one chooser per axis from `axes()` (desktop and mobil
 
 ## `Commerce.member` (v0.6.0, customer accounts; never throws, never returns a token)
 
-The session (access token in memory, one-time refresh token in the core's own storage key) belongs to the locked `member.js`; the design only draws screens. `status()` is `{signedIn, email}`.
+The session (access token in memory, one-time refresh token in the core's own storage key) belongs to the locked `member.js`; the design only draws screens. `status()` is `{signedIn, email}`, plus `needsVerification: true` only while the platform refuses this member's data until the mailbox is verified: show one "verify your e-mail first" screen instead of the account pages (every other member call then resolves with reason `email_not_verified` and sends nothing); the bag, checkout and `#/order-status` keep working. `onChange` tells when it starts and ends; `loadProfile()` looks again.
 
 | Function | Returns |
 |---|---|
@@ -47,7 +47,7 @@ The session (access token in memory, one-time refresh token in the core's own st
 | `listAddresses()` | `{ok:true, addresses:[{id,label,name,phone,line1,line2,city,postalCode,country,isDefault}]}` (the default first) or `{ok:false, reason}`; `off` = the platform offers no address book: show nothing at all |
 | `saveAddress(address)` | with an `id` it replaces that address as a WHOLE (a field left out is emptied), without one it adds a new one; `{ok:true, address}` or `{ok:false, reason, fields?, maybeSent?}` (`limit`, `not_found`, `invalid`, ...). `maybeSent:true` = outcome unknown: load the list again, never resend by yourself |
 | `deleteAddress(id)` | deletes for good; ask first; load the list again afterwards |
-| `confirmEmail({peek?})` | confirms with the token of the opened `#/verify-email/<token>` link, which the core has taken out of the address bar. Call it only when the visitor presses a button, never on opening the page (mail scanners open links). `{ok:true}` or `{ok:false, reason:'no_token'|'invalid_token'|'unavailable'|'rate_limited'|'offline'}`; `peek:true` sends nothing: `waiting` or `no_token` |
+| `confirmEmail({peek?})` | confirms with the token of the opened `#/verify-email/<token>` link, which the core has taken out of the address bar. Call it only when the visitor presses a button, never on opening the page (mail scanners open links). `{ok:true}` or `{ok:false, reason:'no_token'|'invalid_token'|'unavailable'|'rate_limited'|'offline'}`; `peek:true` sends nothing: `waiting` or `no_token`. `password_needed`: nobody is signed in to that account here; ask for its password and call `confirmEmail({password})`. A missing, wrong or temporarily refused password is the same answer (do not claim which) and the link stays usable; offer the password reset, which verifies the mailbox as well |
 | `resendVerification(email?)` | asks for a new verification mail; `ok` means "asked", never "sent" |
 | `startPayment(orderId)` | `{kind:'form',form}|{kind:'url',url}|{kind:'failed'}`, handed to `checkout.redirectToPayment` |
 
@@ -55,7 +55,7 @@ Rules for a design: handle forms with a delegated `submit` listener (`data-submi
 
 ## `Commerce.booking` (v0.15.0, appointment booking; never throws, never returns a token other than create's one-time credential)
 
-Every call resolves `{ok:true, ...}` or `{ok:false, reason, status, fields?, maybeSent?}`; reasons: `unavailable` (module off or not accepting: 404), `not_found`, `auth`, `offline`, `server`, `forbidden` (403, not a network problem), `rate_limited` (may carry `retryAfter` in seconds: show the wait, up to a day), `limit_reached`, `invalid` (`fields` maps /name, /email, /phone, /starts_at), `slot_taken`, `within_cutoff`, `reschedule_limit`, `not_active`, `expired`, `offering_gone`, `conflict`, `bad_input`. `listMine()` returns `{appointments (at most 50), total}`: say so when `total` is larger. `maybeSent:true` on a write means the outcome is unknown (no answer, timeout, 5xx): say "may have been sent", never resend by yourself (the contract has no idempotency key for creating a booking).
+Every call resolves `{ok:true, ...}` or `{ok:false, reason, status, fields?, maybeSent?}`; reasons: `unavailable` (module off or not accepting: 404), `not_found`, `auth`, `offline`, `server`, `forbidden` (403, not a network problem), `email_not_verified` (a member who has to verify the mailbox first; nothing was booked), `rate_limited` (may carry `retryAfter` in seconds: show the wait, up to a day), `limit_reached`, `invalid` (`fields` maps /name, /email, /phone, /starts_at), `slot_taken`, `within_cutoff`, `reschedule_limit`, `not_active`, `expired`, `offering_gone`, `conflict`, `bad_input`. `listMine()` returns `{appointments (at most 50), total}`: say so when `total` is larger. `maybeSent:true` on a write means the outcome is unknown (no answer, timeout, 5xx): say "may have been sent", never resend by yourself (the contract has no idempotency key for creating a booking).
 
 | Function | Notes |
 | --- | --- |
