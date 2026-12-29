@@ -14,9 +14,13 @@ Format rules (the sync script parses them):
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 * A line starting with `Brochure design-layer action:` does the same for brochure sites (`--preset brochure`) and for them only.
 
-## v0.15.0 (UNRELEASED: platform API wire rename shop -> site, ADR 0005; DESIGN.md standard format)
+## v0.15.0 (2026-12-29)
 
-Wire-protocol rename only. This core talks to the platform API `/api/v1` in its new names and REQUIRES the matching platform release: an older platform API (which serves only the `shop` names) is incompatible, and the platform no longer serves the old names. Nothing is tagged or released by this entry; the version in `template.json` is unchanged until the maintainer releases.
+One release for everything merged after v0.14.3: the platform API names, DESIGN.md format 2, font packs, booking, the shopper features (discount code, address book, cancelling an order, e-mail verification), choices of any name, the content editor, payment safety in the admin, and brochure sites. Each part below has its own design-layer line.
+
+### Platform API names (shop -> site, ADR 0005)
+
+Wire-protocol rename only. This core talks to the platform API `/api/v1` in its new names and REQUIRES the matching platform release: an older platform API (which serves only the `shop` names) is incompatible, and the platform no longer serves the old names.
 
 Design-layer action: none
 
@@ -26,8 +30,7 @@ Design-layer action: none
 * Deliberately unchanged: `window.ShopCommerce`, `SHOP_CONFIG`, `ctx` names, `public-api.json` files, storage keys (renamed later with the template repo rename).
 * `sync-core` accepts a template whose `template.json` lists this repo's template name in `formerNames` (for the later template repo rename); the merchant's `template.json` then adopts the new name and list. Tests added.
 
-
-Publishing after a new content schema (folded into this unreleased section; human-reviewed core change; no version bump, tag or release by this entry): a document that was published before the schema changed could never be published again. `needsAttention` stays true until the corrected draft is published, and the admin refused to publish because of it. The platform decides now, and its refusal is said at the fields.
+Publishing after a new content schema (human-reviewed core change): a document that was published before the schema changed could never be published again. `needsAttention` stays true until the corrected draft is published, and the admin refused to publish because of it. The platform decides now, and its refusal is said at the fields.
 
 * `ctx.actions.publishContentDocument` no longer throws `reason: "needsAttention"`. A draft that does not fit is `kind: "invalid"` with `fields`; a refusal without a field is `reason: "refused"`. A draft that only has fields the structure does not have any more is `reason: "resave"`: saving it is enough.
 * The reasons of the platform's validator are said in the words of the form (`cf.err.*`), no longer in English.
@@ -35,7 +38,7 @@ Publishing after a new content schema (folded into this unreleased section; huma
 
 Design-layer action: in `admin/design/views/content-document.js` remove `disabled: doc.needsAttention` from the publish button, leave out the unpublish and delete buttons for the key `global`, and show the message of a refused publish (see `publish()` in `admin/design-defaults/views/content-document.js`); copy the texts `content.banner.attention`, `cf.err.needsAttention`, `cf.err.resave`, `cf.err.tooMuch`, `cf.err.tooLarge` and `cf.report.needsAttention` from `admin/design-defaults/copy.js`.
 
-Brochure sites: release, rollback and core update (folded into this unreleased section; no version bump, tag or release by this entry). Shops get one change: `sync-core.mjs` knows `--site`, which only works in the template checkout; everything else about it is as before.
+Brochure sites: release, rollback and core update. Shops get one change: `sync-core.mjs` knows `--site`, which only works in the template checkout; everything else about it is as before.
 
 * `scripts/release.mjs` (`npm run deploy`, `npm run rollback`) with `releases.json`; `sync-core.mjs --site` updates an existing brochure site.
 * A site whose views still have the mark of a theme or of the preset shows no page to requests that came through Cloudflare. Static files are `noindex` on every host but the site's own.
@@ -44,21 +47,21 @@ Brochure sites: release, rollback and core update (folded into this unreleased s
 
 Brochure design-layer action: none
 
-Size order (folded into this unreleased section; human-reviewed core change, owner's yes of 2026-12-23; no version bump, tag or release by this entry): `ShopCommerce.variants` sorts the values of the `size` axis from small to large for all letter sizes (3XS to 5XL). Before, only S, M and L were known, so XS and XL came after L. Sizes that are not letters (numbers, "Free") still follow in the order the merchant created them; the default is still M. No API, storage or name changes.
+Size order (human-reviewed core change): `ShopCommerce.variants` sorts the values of the `size` axis from small to large for all letter sizes (3XS to 5XL). Before, only S, M and L were known, so XS and XL came after L. Sizes that are not letters (numbers, "Free") still follow in the order the merchant created them; the default is still M. No API, storage or name changes.
 
-Choices of any name (folded into this unreleased section; human-reviewed core change; no version bump, tag or release by this entry): `ctx.actions.saveProduct` accepts `rows` next to `sizes`, so shoe sizes, one size or any other single choice can be created and edited, not only S / M / L. With `rows` only the fields the form changed are written: stock sold while the form was open is no longer written back, and an unrelated change by somebody else no longer refuses the save. The default product screen uses it.
+Choices of any name (human-reviewed core change): `ctx.actions.saveProduct` accepts `rows` next to `sizes`, so shoe sizes, one size or any other single choice can be created and edited, not only S / M / L. With `rows` only the fields the form changed are written: stock sold while the form was open is no longer written back, and an unrelated change by somebody else no longer refuses the save. The default product screen uses it.
 
 * `sizes` keeps working unchanged. The copy keys `product.sizes.tag.*`, `.offer` and `.extras` were removed with the old block and are not used by the default screen.
 
 Design-layer action: to offer choices other than S / M / L, copy `admin/design-defaults/views/product-edit.js`, its `product.sizes.*` and `v.rows.*` copy keys and the "Choices of a product" rules of `admin/design-defaults/theme.css` into `admin/design/`.
 
-New default look (folded into this unreleased section; human-reviewed core change: `admin/design-defaults/tokens.css` is locked; no version bump, tag or release by this entry): the ground is a quiet warm grey (`--paper` `#f5f3ef`) and the secondary text `--muted` `#605f5c`, in `DESIGN.md`, both sites' tokens and the admin fallback copy. The template's own storefront (design layer, not synced to merchants) has a new home page and one set of pages for phone and desk.
+New default look (human-reviewed core change: `admin/design-defaults/tokens.css` is locked): the ground is a quiet warm grey (`--paper` `#f5f3ef`) and the secondary text `--muted` `#605f5c`, in `DESIGN.md`, both sites' tokens and the admin fallback copy. The template's own storefront (design layer, not synced to merchants) has a new home page and one set of pages for phone and desk.
 
 * A merchant keeps its own `DESIGN.md`, storefront and `admin/design/`; only the fallback copy in `admin/design-defaults/` changes there.
 
 Design-layer action: none
 
-Shopper features the platform already supports (folded into this unreleased section; human-reviewed core change, no version bump, tag or release by this entry). Additions, with one change of behaviour (the stored order token at sign-out, below): every existing `ShopCommerce` call and result keeps its shape, so a design that does not use them keeps working. New functions, to be listed in `public/commerce/public-api.json` with the re-lock: `checkout.promoEnabled`, `checkout.confirmCancel`, `member.listAddresses`, `member.saveAddress`, `member.deleteAddress`, `member.confirmEmail`, `member.resendVerification`.
+Shopper features the platform already supports (human-reviewed core change). Additions, with one change of behaviour (the stored order token at sign-out, below): every existing `ShopCommerce` call and result keeps its shape, so a design that does not use them keeps working. New functions, to be listed in `public/commerce/public-api.json` with the re-lock: `checkout.promoEnabled`, `checkout.confirmCancel`, `member.listAddresses`, `member.saveAddress`, `member.deleteAddress`, `member.confirmEmail`, `member.resendVerification`.
 
 - Discount code: `checkout.placeOrder` takes an optional `promoCode`, sent only when the new optional `SHOP_CONFIG.promoCodes` is `true` (absent = off; the platform has no public answer to "are codes on" and silently ignores a code when they are not). The amounts are the platform's and are known only once the order exists, so the created order then carries `discount`, `tier`, `bundles` and `promo: { applied, code, discount }`, and the design shows them before the payment page.
 - Address book: 404 = off, asked once per page load. A write without a readable answer is `maybeSent` (the platform has no idempotency key here): read the list again.
@@ -71,7 +74,7 @@ Shopper features the platform already supports (folded into this unreleased sect
 
 Design-layer action: optional. Copy the screens from the template's `public/app.js` and the matching blocks of `public/styles.css` (address book, order amounts, `.cancel-dialog`, `.order-cancel`, `.page-note`, `.verify-ask`). A site that wants discount codes also needs a human to add `promoCodes: true` to `public/config.js`, after the platform side is on.
 
-Font packs (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): two more subset heading packs, both SIL OFL 1.1, installed but not selected (every DESIGN.md keeps `fonts.heading: "system"` until a human chooses).
+Font packs (human-reviewed core change: `fonts/` is locked): two more subset heading packs, both SIL OFL 1.1, installed but not selected (every DESIGN.md keeps `fonts.heading: "system"` until a human chooses).
 
 - `sans-tc-900`, family alias `Heading Sans Black`: Noto Sans TC (google/fonts commit 3be1884c48c3e45b52ecc725676a08f87776373e, `NotoSansTC[wght].ttf` version 2.004) instanced at wght 900, the same h2 character set as the serif packs; 376,776 bytes per copy (71.9% of the 524,288-byte guard). Renamed because the OFL header reserves the name "Source".
 - `mono-500`, family alias `Heading Mono`: JetBrains Mono 2.211 (google/fonts commit 5b2a790a0441798066e4271b1052c4aa2237eeee) instanced at wght 500, Latin and punctuation only (no hanzi; they fall back to the system font); every figure has the same width, for codes, amounts and tables; 20,736 bytes per copy.
@@ -79,14 +82,14 @@ Font packs (folded into this unreleased section; human-reviewed core change: `fo
 
 Design-layer action: none
 
-Font pack subset h3 (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry): the four CJK packs (`serif-tc-500`, `serif-tc-700`, `round-tc`, `sans-tc-900`) gain per-pack extra characters (`fonts/tools/pack-extra-chars.json`: 27, 33, 7 and 17 characters) that the nine theme-library themes use in their heading face but h2 lacked; no h2 character is removed. `subsetVersion` is `h3`, and `bytes` and `sha256` in `packs.json` are new (the files stay within 512 KiB; `serif-tc-700` is 523,584 bytes). `mono-500` is unchanged.
+Font pack subset h3 (human-reviewed core change: `fonts/` is locked): the four CJK packs (`serif-tc-500`, `serif-tc-700`, `round-tc`, `sans-tc-900`) gain per-pack extra characters (`fonts/tools/pack-extra-chars.json`: 27, 33, 7 and 17 characters) that the nine theme-library themes use in their heading face but h2 lacked; no h2 character is removed. `subsetVersion` is `h3`, and `bytes` and `sha256` in `packs.json` are new (the files stay within 512 KiB; `serif-tc-700` is 523,584 bytes). `mono-500` is unchanged.
 
 * A site that already selected a font pack must copy the new woff2 files by hand (both `public/assets/fonts/` and `admin/design/assets/fonts/`), otherwise `check-design-md` fails because `bytes` and `sha256` in `packs.json` no longer match. `sync-core` syncs `packs.json` but never overwrites the woff2 files.
 * Files: `fonts/packs.json`, `fonts/README.md`, `fonts/tools/subset-fonts.py`, `fonts/tools/pack-extra-chars.json` (new), the eight woff2 copies.
 
 Design-layer action: none
 
-Font packs, two more (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry), both SIL OFL 1.1, installed but not selected:
+Font packs, two more (human-reviewed core change: `fonts/` is locked), both SIL OFL 1.1, installed but not selected:
 
 - `goround-tc-500`, family alias `Heading GoRound`: Chiron GoRound TC instanced at wght 500; 513,144 bytes per copy.
 - `hei-hk-600`, family alias `Heading Hei`: Chiron Hei HK instanced at wght 600; 454,008 bytes per copy.
@@ -95,7 +98,7 @@ Font packs, two more (folded into this unreleased section; human-reviewed core c
 
 Design-layer action: none
 
-Font packs, two more again (folded into this unreleased section; human-reviewed core change: `fonts/` is locked; no version bump, tag or release by this entry), both SIL OFL 1.1, installed but not selected:
+Font packs, two more again (human-reviewed core change: `fonts/` is locked), both SIL OFL 1.1, installed but not selected:
 
 - `sung-hk-600`, family alias `Heading Sung`: Chiron Sung HK instanced at wght 600; 504,152 bytes per copy; the shared character list plus 236 extras.
 - `kai-tc-700`, family alias `Heading Kai`: LXGW WenKai TC Bold; 521,344 bytes per copy; a shorter list of its own (`fonts/tools/heading-chars-kai.txt`, 1,481 characters) plus the same 236 extras, because of the 512 KiB guard.
@@ -105,7 +108,7 @@ Font packs, two more again (folded into this unreleased section; human-reviewed 
 
 Design-layer action: none
 
-DESIGN.md standard format (folded in from the format 2 change; human-reviewed core change: two guards change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed). Nothing is tagged or released by this entry.
+DESIGN.md standard format (format 2; human-reviewed core change: two guards change). No `ctx`, `ShopCommerce`, `SHOP_CONFIG`, copy-key, route, CSP or `public-api.json` change; both hash manifests are unchanged (no manifest-locked file changed).
 
 * `DESIGN.md` adopts the DESIGN.md standard (format 2): a YAML front matter with the tokens `colors` (the same 10 roles), `typography` (`heading`, `body`), `spacing` (`xs` to `xl`, px, a reference scale not compared with CSS), `radius`, `button` and the dials `dials: { variance, motion, density }` (was `knobs`), followed by nine fixed sections (Visual Theme & Atmosphere, Color Palette & Roles, Typography Rules, Component Stylings, Layout Principles, Depth & Elevation, Do's and Don'ts, Responsive Behavior, Agent Prompt Guide). The template's own `DESIGN.md` is now format 2 with the same values as before, so a new site renders exactly as before.
 * `scripts/check-design-md.mjs` accepts both formats. The legacy format 1 (a ```json block and the eleven sections) keeps passing unchanged, so an existing site that syncs this core needs no change (`sync-core` never rewrites `DESIGN.md`). The front matter is read by a strict YAML subset (block mappings, quoted strings, integers, plain words; no flow style, anchors, comments after a value or duplicate keys). With `--base`, the version may go from 1 to 2 (the format upgrade, with the brand mirrors unchanged) but never back.
@@ -113,18 +116,17 @@ DESIGN.md standard format (folded in from the format 2 change; human-reviewed co
 * Files: `DESIGN.md`, `scripts/check-design-md.mjs`, `scripts/check-scope.mjs`, `tests/design-md-v2.test.mjs` (new), `tests/fixtures/design-md-v1.md` (new: the format 1 file the existing design-md and brand-sync tests mutate), `tests/design-md.test.mjs`, `tests/design-md-effective.test.mjs`, `tests/brand-sync.test.mjs`.
 * Platform side (not in this repo): the AI edit service's brand sync must learn the format 2 front matter before it brand-syncs a site whose `DESIGN.md` is format 2; until then it refuses such a file (no write).
 
-Appointment booking, storefront side (folded into this unreleased section; human-reviewed core change, no version bump, tag or release by this entry): a new locked file `public/commerce/booking.js` adds `ShopCommerce.booking` (rules, services, staff, availability, create, lookup, cancel, reschedule, listMine, cancelMine, rescheduleMine, plus pure time and money helpers), listed in `public/commerce/public-api.json` and frozen in `checkout.js`; `member.js` exposes `C._internal.memberAuthed` for it; `scripts/check-layers.mjs` learns the `booking` namespace (design-surface check, sandbox load order, public-api equals exports, frozen) and requires `booking.js` after `member.js` and before `checkout.js` in `index.html`. The management credential is a path segment only, is never stored, never written by our code to the console or any message, never put in a query string (a browser may itself log the address of a failed request, e.g. a 404 on a lookup; code cannot prevent that), credential requests are sent `cache: 'no-store'`, and a write whose outcome is unknown is reported as `maybeSent` and never retried by the core. Everything is dark until the platform turns the booking module on: with the module off (404) the design layer shows no entry point.
+Appointment booking, storefront side (human-reviewed core change): a new locked file `public/commerce/booking.js` adds `ShopCommerce.booking` (rules, services, staff, availability, create, lookup, cancel, reschedule, listMine, cancelMine, rescheduleMine, plus pure time and money helpers), listed in `public/commerce/public-api.json` and frozen in `checkout.js`; `member.js` exposes `C._internal.memberAuthed` for it; `scripts/check-layers.mjs` learns the `booking` namespace (design-surface check, sandbox load order, public-api equals exports, frozen) and requires `booking.js` after `member.js` and before `checkout.js` in `index.html`. The management credential is a path segment only, is never stored, never written by our code to the console or any message, never put in a query string (a browser may itself log the address of a failed request, e.g. a 404 on a lookup; code cannot prevent that), credential requests are sent `cache: 'no-store'`, and a write whose outcome is unknown is reported as `maybeSent` and never retried by the core. Everything is dark until the platform turns the booking module on: with the module off (404) the design layer shows no entry point.
 
-Booking review round 2 (same unreleased section): `api.js` passes a request's `cache` option to `fetch` and returns the `Retry-After` header as `retryAfter`; `booking.js` maps 403 to reason `forbidden` (not `offline`), puts `retryAfter` (seconds, capped at 7 days, absent when unusable) on a 429 failure, returns `total` from `listMine` (the platform lists at most 50 and says how many exist), and cleans names harder (tabs and line breaks become one space, invisible format characters are removed, ZWNJ and ZWJ stay). Design-layer note: the template's storefront no longer sets a page-wide `no-referrer` policy (it changed the Origin of the payment-gateway form post), shows the booking entry only while the platform is accepting bookings, and reads the settings again on every visit to the booking page.
+Booking review round 2: `api.js` passes a request's `cache` option to `fetch` and returns the `Retry-After` header as `retryAfter`; `booking.js` maps 403 to reason `forbidden` (not `offline`), puts `retryAfter` (seconds, capped at 7 days, absent when unusable) on a 429 failure, returns `total` from `listMine` (the platform lists at most 50 and says how many exist), and cleans names harder (tabs and line breaks become one space, invisible format characters are removed, ZWNJ and ZWJ stay). Design-layer note: the template's storefront no longer sets a page-wide `no-referrer` policy (it changed the Origin of the payment-gateway form post), shows the booking entry only while the platform is accepting bookings, and reads the settings again on every visit to the booking page.
 
 Design-layer action: optional. A merchant design that wants booking screens adopts the `Commerce.booking.*` calls (the template's `public/app.js` shows the screens, routes `#/booking`, `#/booking/manage`, `#/account/bookings`); `public/index.html` must load `commerce/booking.js` between `member.js` and `content-allowlist.js`. A merchant design that never calls `Commerce.booking` keeps working unchanged, but `check-layers` warns (merchant repo; an error in the template repo) when `index.html` does not load `commerce/booking.js`, and errors on a wrong load order.
 
-Payment safety in the admin (folded into this unreleased section; human-reviewed core change, no version bump, tag or release by this entry). `lib/public-api.json` does not change. All of it works with an older platform, which has none of the new fields and never answers the new codes.
+Payment safety in the admin (human-reviewed core change). `lib/public-api.json` does not change. All of it works with an older platform, which has none of the new fields and never answers the new codes.
 - ECPay keys: when the platform answers a save with 409 `production_payments_pending` (customers are paying with the stored keys; nothing was stored), the core asks a second time, with the new confirmation id `replaceEcpayKeys` (core-owned title, buttons and fixed warning). After a yes it reads the settings again and sends the same values once more with `confirm_pending_payments: true`; when the settings changed meanwhile or can not be read, nothing is sent. A no keeps what was typed.
 - A refund that is waiting does not mean the order was cancelled. The default order screen tells four cases apart: paid once, paid more than once (`duplicate_payment`, the order goes on: only the extra money goes back), and paid more than once and cancelled, or returned.
 - `ctx.actions.markRefundHandled(id, { note?, shown? })`: `shown` is the order as the screen has it. The core compares it with a fresh read, reads once more after the confirmation, and sends nothing when the status, the fulfillment or the number of payments changed. The number goes along as `expected_succeeded_payments` when the platform tells it; 409 `succeeded_payments_changed` and any unknown 409 are kind `state` with their own text (an unknown 409 was shown as "no refund is needed").
 Design-layer action: change `refund.pending.text` in `admin/design/copy.js`: the old text says that the order was cancelled, which is wrong for an order that was returned or paid twice, and a merchant keeps its own copy. New copy keys: `refund.titleOnly`, `refund.pending.extra`, `refund.pending.extraCancelled`, `refund.pending.extraReturned`, `refund.err.countChanged`, `refund.err.changed` (without them the built-in text is used). A design with its own `views/order-detail.js` copies `refundCard` and `markHandledForm` from `admin/design-defaults/views/order-detail.js` and passes `shown`.
-
 
 ## v0.14.3 (2026-12-10)
 
