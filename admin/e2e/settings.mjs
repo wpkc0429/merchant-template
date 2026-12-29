@@ -235,7 +235,7 @@ const shot = (pg, name) => pg.screenshot({ path: join(SHOTS, name + ".png"), ful
 const dlg = (pg) => pg.locator("dialog[open]");
 const yes = (pg) => pg.locator('dialog[open] [data-testid="confirm-yes"]');
 const dlgText = (pg) => dlg(pg).first().innerText();
-const answer = async (pg, ok) => { await pg.waitForSelector("dialog[open]"); if (ok) await yes(pg).click(); else await dlg(pg).locator("button").first().click(); await pg.waitForFunction(() => !document.querySelector("[data-core=\"dialog\"]")); };
+const answer = async (pg, ok) => { await pg.waitForSelector("dialog[open]"); const asked = await pg.waitForSelector("[data-core=\"dialog\"]", { state: "attached" }); if (ok) await yes(pg).click(); else await dlg(pg).locator("button").first().click(); await pg.waitForFunction((el) => !el.isConnected, asked); }; // THIS dialog is gone: the next one may open at once, and "no dialog at all" would then never be seen
 const waitText = async (pg, sel, re) => { try { await pg.waitForFunction(([s, r]) => { const e = document.querySelector(s) || (window.__dq && window.__dq(s)); return e && new RegExp(r).test(e.innerText || e.textContent || ""); }, [sel, re.source], { timeout: 10000 }); } catch (e) { console.error('  waitText timeout for ' + sel + ' ' + re + ' -> page text: ' + (await pg.evaluate(() => document.body.innerText + ' || ' + (window.__dqa('[role=alert],[role=status],dialog').map((x) => x.innerText).join(' / ')) + ' secure=' + window.isSecureContext + ' clip=' + typeof navigator.clipboard)).slice(0, 600)); throw e; } };
 const apiWrites = () => reqLog.filter((r) => r.method !== "GET");
 
