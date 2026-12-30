@@ -185,13 +185,13 @@ try {
     check('Tab never reaches the page behind', inside.every(Boolean), String(inside));
     await page.keyboard.press('Escape'); await settle(page, 150);
     check('Esc closes, nothing sent, focus back on 取消訂單', !(await page.locator('dialog').count()) && !sent(/cancel$/).length && await page.evaluate(() => document.activeElement.hasAttribute('data-cancel-btn')));
-    S.cancelDelay = 700;
+    S.cancelDelay = 2500;   // a busy machine must still look at the dialog in time
     await page.click('[data-act="cancelOrder"]'); await page.waitForSelector('dialog.cancel-dialog[open]');
     await page.selectOption('#cancel-dialog-reason', 'changed_mind');
     await page.locator('.cancel-dialog__confirm').dblclick(); await settle(page, 150);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page, 100);
     check('while it is sent the dialog stays, whatever is pressed', await page.locator('dialog[open]').count() === 1); await shot(page, 'cancel-3-dialog-pending');
-    await settle(page, 1000);
+    await settle(page, 2800);
     check('one request; refund "to be handled", never "made"', sent(/cancel$/).length === 1 && (await txt(page)).includes('訂單已取消，退款將由本站處理。') && !(await txt(page)).includes('已退回'));
     check('focus on the result', await page.evaluate(() => document.activeElement.hasAttribute('data-cancel-note'))); await shot(page, 'cancel-4-done');
     S.cancelDelay = 0;

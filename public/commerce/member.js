@@ -5,7 +5,8 @@
      * access token: closure memory only, never stored, never returned;
      * refresh token: one-time (the platform rotates it on every refresh), persisted under
        'shopcommerce:member:<shopSuffix>' in localStorage ("remember me") or sessionStorage.
-   Nothing here returns, logs, broadcasts or exposes a token; status() is {signedIn, email}.
+   Nothing here returns, logs, broadcasts or exposes a token; status() is {signedIn, email}, plus needsVerification: true while the
+   platform refuses this member's data until the mailbox is verified. Member ids and token contents are never read or used.
    Passwords are only forwarded to the platform: never stored, never logged, never put in a URL.
    A capture-phase 'submit' guard on document stops every native form submit (Enter in a password
    field would otherwise navigate to ?password=... under 'form-action self'); the design layer
@@ -45,27 +46,39 @@
   var epoch = 0;            // bumped on every sign-in and sign-out: a refresh that started before it must not resurrect or overwrite a session
   var channel = null;
 
-  function status() { return { signedIn: signedIn, email: email }; }
+  // Some platforms show a member's data only after the mailbox was verified: every member route except /me then answers 403
+  // email_not_verified. The first such answer sets `unproved`; from then on those routes are answered here, without a request, until a
+  // sign-in, a finished verification or /me says otherwise. `proofs` counts those moments: an answer from before one changes nothing.
+  var unproved = false, proofs = 0;
+  var ME = '/api/v1/site/me', POINTS = '/api/v1/site/points';
+
+  function status() {
+    var s = { signedIn: signedIn, email: email };
+    if (signedIn && unproved) s.needsVerification = true;
+    return s;
+  }
+  function unverified(r) { return r.status === 403 && !!r.data && !!r.data.error && r.data.error.code === 'email_not_verified'; }
 
   function notify() {
     var s = status();
     listeners.slice().forEach(function (fn) { try { fn(s); } catch (e) { /* a listener must not break the session */ } });
   }
 
-  function setSession(a, expiresIn, mail, replaceEmail) {
-    var was = signedIn + '|' + email;
+  function setSession(a, expiresIn, mail, replaceEmail, proved) {
+    var was = signedIn + '|' + email + '|' + unproved;
+    if (proved) { unproved = false; proofs++; }
     access = a;
     accessExp = Date.now() + (typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 900) * 1000;
     signedIn = true;
     if (replaceEmail) email = typeof mail === 'string' ? mail : '';
     else if (typeof mail === 'string' && mail) email = mail;
-    if (was !== signedIn + '|' + email) notify();
+    if (was !== signedIn + '|' + email + '|' + unproved) notify();
   }
 
   function clearMemory() {
     var was = signedIn;
     epoch++;
-    access = ''; accessExp = 0; email = ''; signedIn = false;
+    access = ''; accessExp = 0; email = ''; signedIn = false; unproved = false; proofs++;
     if (was) notify();
   }
 
@@ -125,10 +138,11 @@
         var a = r.data.access_token, ex = r.data.expires_in;
         // The email always comes from the platform (tokens do not carry it and it is not kept in storage), so a session restored after another
         // tab switched user never keeps the previous user's email. A failure leaves it empty; loadProfile fills it later.
-        return apiFetch('/api/v1/site/me', { auth: a }).then(function (m) {
+        return apiFetch(ME, { auth: a }).then(function (m) {
           if (ep !== epoch) return 'auth';
           // if /me fails the same lineage keeps the email it had (the checkout lock must not vanish on a hiccup)
-          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : (switched ? '' : email), true);
+          setSession(a, ex, m.status === 200 && m.data && typeof m.data.email === 'string' ? m.data.email : (switched ? '' : email), true,
+            m.status === 200 && m.data ? m.data.email_verified !== false : switched);   // what /me says decides; without an answer another member starts afresh
           return 'ok';
         });
       }
@@ -163,11 +177,16 @@
   }
 
   // Authenticated request: refreshes first when needed, retries once on 401. -> { r } | { reason:'auth'|'offline' }
+  // opts.look: ask although the route is known to be closed (loadProfile({ again: true }) only).
   function authed(path, opts) {
     opts = opts || {};
+    if (unproved && path !== ME && !opts.look) return Promise.resolve({ r: { status: 403, data: { error: { code: 'email_not_verified' } } } });
     function call() {
-      var o = { method: opts.method, body: opts.body, auth: access };
-      return apiFetch(path, o);
+      var o = { method: opts.method, body: opts.body, auth: access }, at = proofs;
+      return apiFetch(path, o).then(function (r) {
+        if (unverified(r) && signedIn && at === proofs && !unproved) { unproved = true; notify(); }
+        return r;
+      });
     }
     return ensureAccess().then(function (ok) {
       if (!ok) {
@@ -192,6 +211,7 @@
   function fail(x) {   // x from authed() -> { ok:false, reason, error }
     if (x.reason) return { ok: false, reason: x.reason, error: x.reason === 'offline' ? C.describeApiError({ status: 0 }) : '' };
     if (x.r.status === 0) return { ok: false, reason: 'offline', error: C.describeApiError(x.r) };
+    if (unverified(x.r)) return { ok: false, reason: 'email_not_verified', error: '' };
     return { ok: false, reason: 'api', error: C.describeApiError(x.r) };
   }
 
@@ -203,8 +223,8 @@
     epoch++;
     writeStored(r.data.refresh_token, remember ? 'localStorage' : 'sessionStorage');
     // The token response carries no email: ask the platform (falls back to what was typed).
-    setSession(r.data.access_token, r.data.expires_in, mail);
-    return apiFetch('/api/v1/site/me', { auth: access }).then(function (m) {
+    setSession(r.data.access_token, r.data.expires_in, mail, false, true);
+    return apiFetch(ME, { auth: access }).then(function (m) {
       var e = m.status === 200 && m.data && typeof m.data.email === 'string' && m.data.email ? m.data.email : mail;
       email = e;
       notify();
@@ -311,18 +331,44 @@
   // -> { ok:true } | { ok:false, reason: 'no_token' | 'invalid_token' (expired, used or wrong: ask for a new mail) | 'unavailable' |
   //    'rate_limited' | 'offline' }. After the last two the token is kept, so calling again is a retry.
   // confirmEmail({ peek: true }) sends nothing: 'waiting' = a link's token is here, or 'no_token'.
+  // The session of the signed-in member goes along. A platform that wants more than the mailed link answers 'password_needed' when there is
+  // none (or it belongs to another account): ask for the password of the account and call confirmEmail({ password }). A missing password, a
+  // wrong one and an account that takes none for a while are the same answer, and the link stays usable after each of them. With a password
+  // the session stays out of it: the link may belong to another account than the one that is signed in, and only /me says what holds for that one.
   function confirmEmail(o) {
     var sent = verifyLink.token();
     if (o && o.peek === true) return Promise.resolve({ ok: false, reason: sent ? 'waiting' : 'no_token' });
     if (!sent) return Promise.resolve({ ok: false, reason: 'no_token' });
-    if (confirming && confirming.sent === sent) return confirming.promise;
-    var run = confirming = { sent: sent, promise: null };
-    run.promise = apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: { token: sent } }).then(function (r) {
+    var pw = str(o && o.password), body = pw ? { token: sent, password: pw } : { token: sent };
+    if (confirming && confirming.sent === sent && confirming.pw === !!pw) return confirming.promise;
+    var run = confirming = { sent: sent, pw: !!pw, promise: null };
+    // have: 'ok' = with the session, anything else = without. -> { r, used, have }
+    function send(have) {
+      var used = have === 'ok' && signedIn ? access : '';
+      return apiFetch('/api/v1/site/auth/email-verification/confirm', { method: 'POST', body: body, auth: used || undefined }).then(function (r) { return { r: r, used: used, have: have }; });
+    }
+    function session() { return !signedIn || pw ? Promise.resolve('none') : accessValid() ? Promise.resolve('ok') : refresh(); }
+    // Somebody is signed in, but the session cannot be renewed at the moment: "try again", not the question for the password.
+    function later(x) { return x.r.status === 403 && x.have === 'offline' ? { r: { status: 0 }, used: '' } : x; }
+    run.promise = readyPromise.then(session).then(send).then(function (x) {
+      if (x.r.status !== 403 || !x.used) return later(x);
+      // The access token may be older than the platform's rule (or than the last verification): one fresh one before the password is asked for.
+      if (access === x.used) { access = ''; accessExp = 0; }
+      return session().then(function (have) { return have === 'ok' ? send(have) : later({ r: x.r, used: '', have: have }); });
+    }).then(function (x) {
+      var r = x.r;
       if (confirming === run) confirming = null;
+      if (r.status === 403) return { ok: false, reason: 'password_needed' };
       if (r.status === 429) return { ok: false, reason: 'rate_limited' };
       if (r.status !== 404 && r.status !== 501 && (r.status === 0 || r.status >= 500)) return { ok: false, reason: 'offline' };
       if (verifyLink.token() === sent) verifyLink.drop();
-      if (r.status === 204 || r.status === 200) return { ok: true };
+      if (r.status === 204 || r.status === 200) {
+        if (signedIn) proofs++;   // refusals still on their way are older than this
+        // The session was the proof. Access tokens from before the verification stop working: the next member request fetches a new one first.
+        if (signedIn && unproved && x.used) { access = ''; accessExp = 0; unproved = false; notify(); }
+        else if (signedIn && unproved) return loadProfile().then(function () { return { ok: true }; });
+        return { ok: true };
+      }
       return { ok: false, reason: r.status === 404 || r.status === 501 ? 'unavailable' : 'invalid_token' };
     });
     return run.promise;
@@ -352,8 +398,21 @@
     return { page: page, size: size, qs: '?page=' + page + '&page_size=' + size };
   }
 
-  function loadProfile() {
-    return Promise.all([authed('/api/v1/site/me'), authed('/api/v1/site/points')]).then(function (res) {
+  // While the member still has to verify the mailbox this asks /me only: { ok:false, reason:'email_not_verified' }, or, once it is verified
+  // (also on another device), the member's data as usual. { again: true } = the customer asks to look again: then one of the closed routes
+  // itself decides, which also notices a platform that does not want the verification any more (/me goes on saying "not verified" there).
+  function loadProfile(o) {
+    if (!unproved) return profileNow();
+    var again = !!o && o.again === true;
+    return authed(again ? POINTS : ME, { look: again }).then(function (x) {
+      if (x.reason || x.r.status !== 200 || !x.r.data) return fail(x);
+      if (!again && x.r.data.email_verified === false) return { ok: false, reason: 'email_not_verified', error: '' };
+      if (unproved) { unproved = false; proofs++; notify(); }
+      return profileNow();
+    });
+  }
+  function profileNow() {
+    return Promise.all([authed(ME), authed(POINTS)]).then(function (res) {
       for (var i = 0; i < 2; i++) {
         if (res[i].reason || res[i].r.status !== 200 || !res[i].r.data) return fail(res[i]);
       }
@@ -466,13 +525,14 @@
   }
   var ADDR_FIELD = { '/label': 'label', '/recipient_name': 'name', '/phone': 'phone', '/line1': 'line1', '/line2': 'line2', '/city': 'city', '/postal_code': 'postalCode', '/country': 'country', '/is_default': 'isDefault' };
 
-  // -> { ok:false, reason: 'auth' | 'offline' | 'server' | 'not_found' | 'limit' | 'invalid' (fields) | 'rate_limited' | 'api', maybeSent? }
+  // -> { ok:false, reason: 'auth' | 'offline' | 'server' | 'not_found' | 'limit' | 'invalid' (fields) | 'rate_limited' | 'email_not_verified' | 'api', maybeSent? }
   // maybeSent: a write whose outcome is unknown (no answer or 5xx). There is no idempotency key here, so a repeat could store the address
   // twice: read the list again instead.
   function addrFail(x, write) {
     if (x.reason) return { ok: false, reason: x.reason };   // stopped before the request was sent
     var s = x.r.status, out = { ok: false, reason: 'api' };
-    if (s === 0 || s >= 500 || (write && s < 300)) { out.reason = s >= 500 ? 'server' : 'offline'; if (write) out.maybeSent = true; }   // < 300: the answer was cut off on the way
+    if (unverified(x.r)) out.reason = 'email_not_verified';
+    else if (s === 0 || s >= 500 || (write && s < 300)) { out.reason = s >= 500 ? 'server' : 'offline'; if (write) out.maybeSent = true; }   // < 300: the answer was cut off on the way
     else if (s === 404) out.reason = 'not_found';
     else if (s === 409) out.reason = 'limit';
     else if (s === 429) out.reason = 'rate_limited';

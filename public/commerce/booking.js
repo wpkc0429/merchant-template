@@ -178,7 +178,7 @@
     else if (s >= 500) { out.reason = 'server'; if (write) out.maybeSent = true; }
     else if (s === 404) out.reason = notFound;
     else if (s === 401) out.reason = 'auth';
-    else if (s === 403) out.reason = 'forbidden';
+    else if (s === 403) out.reason = err.code === 'email_not_verified' ? 'email_not_verified' : 'forbidden';   // a member who has to verify the mailbox first
     else if (s === 429) { out.reason = err.code === 'booking_limit_reached' ? 'limit_reached' : 'rate_limited'; var ra = retryAfterSeconds(r.retryAfter); if (ra > 0) out.retryAfter = ra; }
     else if (s === 409) out.reason = CONFLICT[detailCode(err)] || 'conflict';
     else if (s === 400 || s === 422) {

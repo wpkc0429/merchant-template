@@ -14,6 +14,16 @@ Format rules (the sync script parses them):
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 * A line starting with `Brochure design-layer action:` does the same for brochure sites (`--preset brochure`) and for them only.
 
+## Unreleased
+
+Verify the mailbox first (human-reviewed core change; no version bump, tag or release by this entry). A platform can be set to show a member's data only after the mailbox was verified: every member route except `/me` then answers `403 email_not_verified`, and the mailed link also wants the account's session or password. With that setting off nothing changes. No new function: `public/commerce/public-api.json` stays as it is.
+
+* `member.js`: `status()` gets `needsVerification: true` after the first such answer (the key is absent otherwise); from then on the closed routes are answered in the browser without a request, with the new reason `email_not_verified`. `loadProfile()` asks `/me` only and opens everything again once it is verified, also when that happened on another device. `loadProfile({ again: true })`, for a customer who asks to look again, lets a closed route decide instead: that also notices a platform that stopped asking for the verification.
+* `member.confirmEmail` sends the session of the signed-in member along (with one fresh access token when the first is refused) and accepts `{ password }`. New reason `password_needed`: the link was not used up. With a password the session is left out and nothing is opened for the signed-in member unless `/me` says so: the link may belong to another account. A session that cannot be renewed at the moment is `offline` (try again), not `password_needed`. Before, a 403 was reported as an expired link and the link was thrown away.
+* `booking.js`: `email_not_verified` instead of `forbidden` for that answer.
+
+Design-layer action: needed before the platform setting is turned on for the site. Copy from the template's `public/app.js`: the password step of `#/verify-email` (`verifyEmail`, `verifyView`), `resendBlock`, `mailboxView` (shown by `accountPanel` and `acctShell`) with `mailboxDone`, `mailboxCheck` and `mailboxArrived` (and the lines on `onTitle` in `render`), the notices in checkout and booking, and the two sentences about mails that are not sent again (`resendVerify`, `forgotView`). Also copy the line `a.btn-primary:not(.auth-btn--ghost):hover` from `public/styles.css`: without it the text of a link that looks like a button disappears under the mouse.
+
 ## v0.15.0 (2026-12-29)
 
 One release for everything merged after v0.14.3: the platform API names, DESIGN.md format 2, font packs, booking, the shopper features (discount code, address book, cancelling an order, e-mail verification), choices of any name, the content editor, payment safety in the admin, and brochure sites. Each part below has its own design-layer line.

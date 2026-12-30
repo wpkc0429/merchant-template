@@ -148,6 +148,7 @@ button { cursor: pointer; }
 
 .btn-primary { min-height: 50px; padding: 0 28px; border: 0; border-radius: var(--btn-r); background: var(--ink); color: var(--paper); font-size: var(--t-body); font-weight: 600; transition: background-color .2s ease-out; }
 .btn-primary:hover { background: var(--accent); }
+a.btn-primary:not(.auth-btn--ghost):hover { color: var(--paper); }   /* a link: a:hover would paint the text in the colour of the button */
 
 /* ---------- 6. Header ---------- */
 
