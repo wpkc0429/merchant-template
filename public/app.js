@@ -3561,6 +3561,13 @@
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
   }
 
+  // A message that was given the focus (tabindex -1 and a bare data-… name): any later redraw, e.g. a toast that goes away, keeps it there.
+  function noteMark(el) {
+    if (!el || !el.attributes || !el.getAttribute || el.getAttribute('tabindex') !== '-1') return '';
+    for (var i = 0; i < el.attributes.length; i++) { if (/^data-[a-z-]+$/.test(el.attributes[i].name) && el.attributes[i].value === '') return el.attributes[i].name; }
+    return '';
+  }
+
   function render() {
     if (!booted) return;
     // Preserve caret + scroll across the re-render.
@@ -3570,6 +3577,7 @@
     if (focusKey && 'selectionStart' in active) {
       try { selStart = active.selectionStart; selEnd = active.selectionEnd; } catch (e) { /* unsupported type */ }
     }
+    var noteKey = focusKey || onTitle ? '' : noteMark(active);
     var scroller = app.querySelector('[data-scroll="app-body"]');
     var scrollTop = scroller ? scroller.scrollTop : 0;
 
@@ -3582,6 +3590,7 @@
         if (selStart != null) { try { el.setSelectionRange(selStart, selEnd); } catch (e) { /* noop */ } }
       }
     }
+    if (noteKey) { var note = app.querySelector('[' + noteKey + ']'); if (note) note.focus({ preventScroll: true }); }
     if (onTitle) { var title = app.querySelector('h1'); if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); } }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top

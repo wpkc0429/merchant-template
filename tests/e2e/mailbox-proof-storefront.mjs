@@ -156,6 +156,8 @@ try {
     check('no closed route asked again', sent(CLOSED).length === asked, `${sent(CLOSED).length} instead of ${asked}`);
     await page.locator('[data-act="mailboxCheck"]').focus(); await page.keyboard.press('Enter'); await settle(page);
     check('not yet: said, and focused', /目前還沒有完成驗證/.test(await txt(page)) && await page.evaluate(() => document.activeElement.hasAttribute('data-mailbox-note')));
+    await page.setViewportSize({ width: size[0] < 700 ? 1280 : 390, height: size[1] }); await settle(page); await page.setViewportSize({ width: size[0], height: size[1] }); await settle(page);   // two full redraws
+    check('a later redraw keeps the focus on the message', await page.evaluate(() => document.activeElement.hasAttribute('data-mailbox-note')));
     await page.locator('form[data-submit="resendVerify"] button').click(); await settle(page); check('resend: which mail to use, and the button is still there', /請用已經收到的最後一封/.test(await txt(page)) && await page.locator('form[data-submit="resendVerify"] button').isVisible());
     await shot(page, 'mailbox-account-resent');
     section(`Checkout and back @${size[0]}`);
