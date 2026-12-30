@@ -43,6 +43,18 @@ Screens only: nothing in `public/commerce/` changes. For members (`#/account/ord
 
 Design-layer action: to show this, copy from the template's `public/app.js`: `refundOf`, `refundRows` (used in `orderStatusView` and `orderDetailView`, under the payment state), `refundText`, `refundBanner`, `timedOut`, `SHOP_AGAIN`, `cancelNote`, `orderNotes` (it replaces `cancelNote` and `refundBanner` at the top of both views), `PAY_GONE`, `showPayGone`, the two changed lines in `cancelCurrent`, `goneToken` with its lines in `loadOrderStatus`, and `payAgain` and `payOrder` in the actions. No change in `public/styles.css`. A site that copies nothing keeps working, but for an order that was refunded in part it can still say 「已取消，款項已退回」: copy at least `refundOf`, `refundText` and `refundBanner` before the platform starts to send `refund`.
 
+### Checkout: an order without an answer never becomes two
+
+Screens only: nothing in `public/commerce/` changes. When the answer to an order is lost (no connection, a timeout, 408, 5xx, `idempotency_key_in_progress`) the order may exist. Entering checkout again used to make a new `Idempotency-Key`, so sending the order again could make a second one. Now the attempt keeps its key until there is a clear answer: the same order sent again gives the first one back.
+
+* A made order, or a refusal that looked at the key (422, 409), closes the attempt. So does `idempotency_key_reused`: the way out in its message, back to a product and into checkout again, works as before.
+* Without an answer the checkout no longer says that sending failed: it says that nobody knows yet, and that sending the same again makes no second order. "Not sent" is said only when the platform turned the order away.
+* Leaving and coming back while the order is on its way: checkout waits for the answer.
+* The key is given up after 23 hours (the platform keeps one for 24 by default), and when the member signs out or another one signs in. A guest who signs in goes on with it: the same e-mail and content give the first order back, anything else is refused with the way out. "Still being processed" five minutes after the first try counts as broken off.
+* Not covered: a reload or a closed tab forgets the key. The design layer may not use the browser storage; it would take a change of `checkout.js`.
+
+Design-layer action: to get this, copy from the template's `public/app.js`: `openTry` and the constants with it, `resetCheckout`, `refused`, `settleTry`, `forgetOrder`, the first lines of `submitOrder`, `orderNotMade`, `handleCheckoutResponse`, and in `handleCheckoutError` the part for `idempotency_key_reused` and `idempotency_key_in_progress` and the last sentence. It builds on the parts of the policy pages listed above (`tell`, `orderNotMade`, `orderNews`, `orderLeft`, `orderFor`). A site that copies nothing keeps working as it does now.
+
 ## v0.15.0 (2026-12-29)
 
 One release for everything merged after v0.14.3: the platform API names, DESIGN.md format 2, font packs, booking, the shopper features (discount code, address book, cancelling an order, e-mail verification), choices of any name, the content editor, payment safety in the admin, and brochure sites. Each part below has its own design-layer line.

@@ -119,11 +119,11 @@ try {
     await hash(page, '#/checkout'); check('all three next to the button, no box to tick', (await links(page, '.summary__go')).join() === three && !(await page.locator('.checkout input[type=checkbox]').count())); await shot(page, 'legal-checkout');
     const typed = { name: '王小明', phone: '0912345678', email: 'g@example.test', addr: '台北市中正區測試路 1 號' };
     for (const [k, v] of Object.entries(typed)) await page.fill(`#f-${k}`, v);
-    await page.click('.summary__go button[type=submit]'); await settle(page, 600); check('an attempt that failed', /訂單送出失敗/.test(await txt(page)));
+    await page.click('.summary__go button[type=submit]'); await settle(page, 600); check('an attempt without an answer', /還不確定剛才的訂單有沒有成立/.test(await txt(page)));
     await page.locator('.summary__go [data-legal="delivery"]').click(); await settle(page); check('the page, with a way back', await title(page) === '配送說明' && await page.locator('.legal__back a[href="#/checkout"]').isVisible()); await shot(page, 'legal-from-checkout');
     await page.goBack(); await settle(page);
     const kept = async () => (await Promise.all(Object.entries(typed).map(async ([k, v]) => await page.inputValue(`#f-${k}`) === v))).every(Boolean);
-    check('Back: everything typed is there, and the message', await kept() && /訂單送出失敗/.test(await txt(page)));
+    check('Back: everything typed is there, and the message', await kept() && /還不確定剛才的訂單有沒有成立/.test(await txt(page)));
     check('Back: the focus is on the link that was used, in view', await focus(page) === 'delivery' && await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), await focus(page));
     await page.keyboard.press('Enter'); await settle(page); await page.click('.legal__back a'); await settle(page); check('回到結帳: the same', await kept());
     await page.click('.summary__go button[type=submit]'); await settle(page, 600); check('sent again as the same attempt', S.keys.length === 2 && S.keys[0] === S.keys[1], S.keys.join());
