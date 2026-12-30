@@ -165,9 +165,9 @@ try {
     check('nothing ran, nothing was fetched', await page.evaluate(() => window.__pwn === undefined) && !page.asked.some((x) => /evil\.example/.test(x)), page.asked.filter((x) => /evil/.test(x)).join());
     check('only text is left', await page.evaluate(() => { const b = document.querySelector('.legal__body'); return !b.querySelector('script, style, img, iframe, svg, math, form, input, button, [onclick], [style], [data-act], a[href]') && /安全文字/.test(b.textContent) && !/__pwn/.test(b.textContent); }), await page.innerHTML('.legal__body'));
     check('title and summary are text', await title(page) === '<img src=x onerror="window.__pwn=8">標題' && /<script>/.test(await txt(page, '.legal__lede')) && !(await page.locator('h1 img, footer img').count())); await shot(page, 'legal-hostile');
-    // Reading the text apart (nothing of it is on the page yet) makes the browser report the <style> the policy of the site refused. That report, and no other.
+    // Reading the text apart (nothing of it is on the page yet) makes some versions of the browser report the <style> the policy of the site refused, and newer ones report nothing. That report or none, and no other.
     const refused = await page.evaluate(() => window.__csp.splice(0)); page.errors = page.errors.filter((e) => !/^Applying inline style violates/.test(e));
-    check('the only thing the policy of the site had to refuse is the <style> element', refused.length > 0 && refused.every((r) => r === 'style-src-elem inline'), refused.join(' | ')); await finish(page, 'hostile');
+    check('the policy of the site had to refuse nothing but the <style> element', refused.every((r) => r === 'style-src-elem inline'), refused.join(' | ')); await finish(page, 'hostile');
 
     section(`Long words, wide tables, a long title @${w}`);
     const row = (t) => `<tr>${Array.from({ length: 8 }, (_, i) => `<${t}>欄位${i}內容</${t}>`).join('')}</tr>`, long = 'https://example.test/' + 'a'.repeat(300);
