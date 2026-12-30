@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Real-browser test of the shopper features added on top of the member storefront: discount code, address book, cancelling an order, refund
-// progress, e-mail verification. FAKE API only (no platform stack, no database). Template-only. Same set-up as member-storefront.mjs:
+// progress, an order without an answer, e-mail verification. FAKE API only (no platform stack, no database). Template-only. Same set-up as member-storefront.mjs:
 //   E2E_OUT=<screenshot dir> node tests/e2e/order-features-storefront.mjs
 // Every screen is opened at 390 and 1280 px (screenshot, no sideways scroll, no CSP violation, no page error); the parts a fake DOM cannot
 // prove are here: the native dialog (focus kept inside, Esc, focus returned), the address bar and the history, keyboard only operation.
@@ -30,7 +30,7 @@ const orderOf = (id, over) => ({ id, status: 0, payment_status: 0, fulfillment_s
   items: [{ id: id * 10, product_id: 2, product_title: '玫瑰花束', sku_id: 21, sku_code: 'R-M', options: { size: 'M' }, quantity: 1, price_amount: 1200, currency: 'TWD', line_total: 1200, gift_message: '', status: 0 }], ...over });
 const TIMEOUT = { status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', cancelled_by: null, cancel_reason_code: 'unpaid_timeout' };
 const fresh = () => ({
-  on: true, verified: false, log: [], next: 10, refresh: new Set(), cancelDelay: 0, cancelDrop: false,
+  on: true, verified: false, log: [], next: 10, refresh: new Set(), cancelDelay: 0, cancelDrop: false, tries: new Map(), lost: false, hold: 0,
   addresses: [{ id: 1, label: '家裡', recipient_name: '王小明', phone: '0912345678', line1: '台北市中正區測試路 1 號', line2: null, city: '', postal_code: '', country: '', is_default: true },
     { id: 2, label: '公司', recipient_name: '陳大文', phone: '0922333444', line1: '測試大道 200 號', line2: '3 樓之 2', city: '台中市西區', postal_code: '403', country: '', is_default: false }],
   orders: new Map([orderOf(1), orderOf(2, { payment_status: 1 }), orderOf(3, { payment_status: 1, fulfillment_status: 1, can_cancel: false, cancel_blocked_reason: 'shipped' }),
@@ -59,9 +59,16 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/auth/email-verification/resend') return S.on ? send(202, { status: 'received' }) : err(404, 'not_found');
   if (p === '/guest/checkout') {
     if (body.promo_code && S.on && body.promo_code.toUpperCase() !== 'SPRING100') return err(422, 'validation_failed', { details: [{ pointer: '/promo_code', message: 'promo code is not valid' }] });
+    // the platform's Idempotency-Key: the same key with the same body gives the first order back, with another body it is refused
+    const key = req.headers['idempotency-key'], seen = S.tries.get(key), answer = async (o) => {
+      if (S.hold) await new Promise((r) => setTimeout(r, S.hold));
+      if (!S.lost) return send(201, { order: o, order_access_token: 'tok_' + o.id, token_type: 'Bearer', expires_in: 86400 });
+      res.writeHead(201, { 'content-type': 'application/json', 'content-length': '500', ...CORS }); res.write('{"order":'); return setTimeout(() => res.destroy(), 50);   // cut off in the answer
+    };
+    if (seen) return seen.raw === raw ? answer(S.orders.get(seen.id)) : err(422, 'idempotency_key_reused');
     const o = orderOf(++S.next, body.promo_code && S.on ? { promo_code: 'SPRING100', promo_discount_amount: 100, discount_amount: 100, total_amount: 1200 } : {});
-    S.orders.set(o.id, o);
-    return send(201, { order: o, order_access_token: 'tok_' + o.id, token_type: 'Bearer', expires_in: 86400 });
+    S.orders.set(o.id, o); S.tries.set(key, { raw, id: o.id });
+    return answer(o);
   }
   // an order the platform cancelled between the page and the button: 409, and the next read shows it
   const late = (o) => { S.orders.set(o.id, { ...o, ...TIMEOUT }); return err(409, 'conflict', { details: { code: 'order_cancelled' } }); };
@@ -242,6 +249,30 @@ try {
       const link = pg.locator('.auth-notice a').filter({ hasText: '重新選購' }); check(`${who}: one link, high enough for a finger`, await link.count() === 1 && (await link.boundingBox()).height >= 44);
       await link.click(); await settle(pg); check(`${who}: it opens the products`, new URL(pg.url()).hash === '#/shop');
       await finish(pg, `refund ${who}`);
+    }
+
+    section(`An order without an answer @${narrow[0]}`);
+    for (const who of ['guest', 'member']) {
+      S = fresh(); S.addresses = []; page = await open(narrow); if (who === 'member') await login(page); else await page.goto(SITE + '/'); await settle(page, 700);
+      await addRose(page); await hash(page, '#/checkout');
+      await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); if (who === 'guest') await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+      const press = async (ms = 500) => { await page.locator('button[form="checkout-form"]').last().click(); await settle(page, ms); }, made = () => S.tries.size;
+      S.lost = true; await press(); check(`${who}: the answer was lost, the order exists`, made() === 1 && page.url().endsWith('#/checkout') && (await txt(page, '.submit-status')).includes('還不確定剛才的訂單有沒有成立。內容不變再送出一次，不會變成兩筆訂單') && !(await txt(page)).includes('失敗')); await shot(page, `open-0-${who}-lost`);
+      await hash(page, '#/shop'); await page.goBack(); await settle(page);
+      check(`${who}: back again: what is known, and the form as it was`, (await txt(page, '.submit-status')).includes('內容不變再送出一次，不會變成兩筆訂單') && await val(page, 'addr') === '台北市中正區測試路 1 號');
+      await page.locator('.submit-status').scrollIntoViewIfNeeded(); await shot(page, `open-1-${who}-back`);
+      S.hold = 1500; await press(200); await hash(page, '#/shop'); await settle(page, 1700); S.hold = 0;
+      check(`${who}: no answer while away: said there`, (await txt(page, '[data-page-note]')).includes('請回到結帳，內容不變再送出一次')); await shot(page, `open-2-${who}-note`);
+      await page.locator('[data-page-note] a').click(); await settle(page); S.lost = false; S.hold = 1200; await press(200); await hash(page, '#/shop'); await hash(page, '#/checkout');
+      check(`${who}: back while it is on its way: it waits, nothing can be sent`, await page.locator('button[form="checkout-form"]').last().isDisabled() && (await txt(page)).includes('送出中，請稍候')); await shot(page, `open-3-${who}-pending`);
+      await page.waitForURL(API + '/pay-ok'); check(`${who}: the first order is paid, there is no second`, made() === 1 && sent(/guest\/checkout$/).length === 3); S.hold = 0;
+      await page.context().close();
+      S = fresh(); S.addresses = []; page = await open(narrow); if (who === 'member') await login(page); else await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
+      await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); if (who === 'guest') await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+      S.lost = true; await press(); S.lost = false; await hash(page, '#/shop'); await hash(page, '#/checkout'); await page.fill('#f-name', '王大明'); await press();
+      check(`${who}: other content is refused, with the way on`, made() === 1 && (await txt(page, '.submit-status')).includes('請先回到商品頁，再進入結帳重新送出')); await shot(page, `open-4-${who}-changed`);
+      await hash(page, '#/shop'); await hash(page, '#/checkout'); check(`${who}: which works`, !(await page.locator('.submit-status').count())); await press(100); await page.waitForURL(API + '/pay-ok'); check(`${who}: a new order`, made() === 2);
+      await page.context().close();
     }
 
     section(`E-mail verification @${size[0]}`);

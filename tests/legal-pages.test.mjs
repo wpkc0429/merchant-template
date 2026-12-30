@@ -89,19 +89,20 @@ test('the text never enters the page as a string: only richText builds it, witho
   assert.equal(el.innerHTML, '<p>甲</p><a>乙</a><a>丙</a><a href="#/shop">丁</a><a href="https://a.example" target="_blank" rel="noopener noreferrer">戊</a>');
 });
 
-test('from the checkout and back: the form, the message and the key of the attempt are kept; wandering off still starts over', async () => {
+test('from the checkout and back: the form, the message and the key of the attempt are kept; wandering off keeps the key too, as long as nobody knows what became of it', async () => {
   let n = 0;
   const p = { docs: ALL }, t = await open(p, { hash: '#/', setup: (fx) => fx.handle(/^\/guest\/checkout$/, () => (++n < 3 ? errBody(500, 'x') : json(201, { order: order(), order_access_token: 'tok', token_type: 'Bearer', expires_in: 900 })))  });
   const keys = () => t.calls('POST', /^\/guest\/checkout$/).map((c) => c.headers['Idempotency-Key']);
   await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();
-  assert.match(t.ui.text(), /訂單送出失敗/);
+  assert.match(t.ui.text(), /還不確定剛才的訂單有沒有成立。內容不變再送出一次/);
   await t.go('#/legal/returns'); assert.match(t.ui.html(), /href="#\/checkout"[^>]*>回到結帳/); await t.go('#/legal/privacy');
   await t.go('#/checkout');
-  assert.match(t.ui.html(), /value="王小明"/); assert.match(t.ui.html(), /value="g@example\.com"/); assert.match(t.ui.text(), /訂單送出失敗/);
+  assert.match(t.ui.html(), /value="王小明"/); assert.match(t.ui.html(), /value="g@example\.com"/); assert.match(t.ui.text(), /還不確定剛才的訂單/);
   t.ui.submit('placeOrder'); await t.ui.flush(); assert.equal(keys().length, 2); assert.equal(keys()[0], keys()[1], 'the same attempt: no second order');
   await t.go('#/legal/returns'); await t.go('#/shop'); await t.go('#/legal/returns'); assert.doesNotMatch(t.ui.text(), /回到結帳/);
-  await t.go('#/checkout'); assert.doesNotMatch(t.ui.text(), /訂單送出失敗/); assert.match(t.ui.html(), /value="王小明"/);
-  t.ui.submit('placeOrder'); await t.ui.flush(); assert.notEqual(keys()[2], keys()[0]);
+  await t.go('#/checkout'); assert.match(t.ui.html(), /value="王小明"/);
+  assert.match(t.ui.text(), /還不確定剛才的訂單有沒有成立。內容不變再送出一次/);
+  t.ui.submit('placeOrder'); await t.ui.flush(); assert.equal(keys()[2], keys()[0]);
 });
 
 test('an order that is made while a policy page is open is there on the way back', async () => {
@@ -159,8 +160,8 @@ test('on the way to the payment page: said before leaving', async () => {
 
 test('an order that is refused, or without an answer: what is true, and the way back', async () => {
   const no = () => errBody(422, 'checkout_unavailable'), lost = () => errBody(500, 'x');
-  for (const [r, here, left] of [[no, /訂單沒有送出。/, /剛才的訂單沒有送出。/], [lost, /還不確定訂單有沒有成立。/, /還不確定剛才的訂單有沒有成立。/], [() => Promise.reject(new Error('offline')), /還不確定/, /還不確定/],
-    [() => errBody(422, 'idempotency_key_reused'), /可能已經成立訂單/, /還不確定/], [() => errBody(422, 'validation_failed', { details: [{ pointer: '/items/0', message: 'x' }] }), /訂單沒有送出/, /沒有送出/]]) {
+  for (const [r, here, left] of [[no, /訂單沒有送出。/, /剛才的訂單沒有送出。/], [lost, /請回到結帳，內容不變再送出一次，不會變成兩筆訂單。/, /請回到結帳，內容不變再送出一次，不會變成兩筆訂單。/], [() => Promise.reject(new Error('offline')), /還不確定/, /還不確定/],
+    [() => errBody(422, 'idempotency_key_reused'), /可能已經成立訂單/, /請先查看 email 信箱/], [() => errBody(422, 'validation_failed', { details: [{ pointer: '/items/0', message: 'x' }] }), /訂單沒有送出/, /沒有送出/]]) {
     const t = await inFlight(); await t.answer(r()); assert.match(news(t), here); assert.match(news(t), /href="#\/checkout"[^>]*>回到結帳/); assert.equal(t.scrolls, 0); assert.equal(t.location.hash, '#/legal/privacy');
     await t.go('#/shop'); assert.match(note(t), left);
     const away = await inFlight({ at: '#/story' }); await away.answer(r()); assert.match(note(away), left, 'left before the answer');

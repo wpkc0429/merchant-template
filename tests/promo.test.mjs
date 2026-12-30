@@ -135,9 +135,9 @@ test('same attempt with other content (422 idempotency_key_reused): said that an
   let n = 0;
   const t = await open(() => answers[n++]());
   t.type('promo', 'SAVE100'); t.ui.submit('placeOrder'); await t.ui.flush();
-  assert.match(t.ui.text(), /請檢查網路連線/);
+  assert.match(t.ui.text(), /還不確定剛才的訂單有沒有成立/);
   t.type('promo', ''); t.ui.submit('placeOrder'); await t.ui.flush();
-  assert.match(t.ui.text(), /可能已經成立訂單.*請先查看你的訂單或 email 信箱/); assert.doesNotMatch(t.ui.text(), /請檢查網路連線/);
+  assert.match(t.ui.text(), /可能已經成立訂單.*請先查看你的訂單或 email 信箱/); assert.doesNotMatch(t.ui.text(), /還不確定|沒有送出/);
   t.ui.submit('placeOrder'); await t.ui.flush();
   const keys = () => checkouts(t).map((c) => c.headers['Idempotency-Key']);
   assert.equal(new Set(keys()).size, 1, 'no new key behind the shopper\'s back');
