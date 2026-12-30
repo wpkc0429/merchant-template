@@ -77,7 +77,8 @@
     ship: null,
     done: false,
     toast: '',
-    pageNote: '',   // stays until it is closed: the outcome of a cancel whose page was left meanwhile
+    pageNote: '',   // stays until it is closed: the outcome of a cancel or an order whose page was left meanwhile
+    pageNoteTo: null,   // { href, label }: a link in it
     // Search page (v0.7.0): the criteria come from the hash (#/search?q=...); q is also the text being typed.
     search: { q: '', cat: '', sort: 'default', stock: false, min: '', max: '', opts: [], page: 1, status: 'idle', products: [], total: 0, error: '', fallback: false, waitCatalog: false, filtersOpen: false, minDraft: '', maxDraft: '', priceError: '', focus: false },
     email: '',
@@ -110,7 +111,8 @@
     addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
     addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
     legal: '',        // #/legal/<at>: which policy page
-    legalBack: '',    // reading one on the way through the checkout: the page that was opened there ('' = not from the checkout)
+    legalFrom: '',    // while one is open: the route it was opened from (see LEGAL_BACK), which goes on as if it had not been left
+    legalBack: '',    // and which page was opened first: its link in the checkout gets the focus on the way back
     legalBusy: false, // 重新載入 was pressed
     returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
     // The platform shows this member nothing before the mailbox is verified (status().needsVerification). Off on every other platform.
@@ -227,6 +229,13 @@
 
   function shopHref(cat) {
     return cat ? '#/shop/' + encodeURIComponent(cat) : '#/shop';
+  }
+
+  // A sentence that stays on every page until it is closed.
+  function tell(text, to) {
+    state.pageNote = text; state.pageNoteTo = to || null;
+    render();
+    bkAnnounce(text);
   }
 
   function flash(text) {
@@ -581,29 +590,35 @@
       state.pinfo = null;
       state.pImg = 0;
     }
-    // A policy page opened from the checkout is part of it: coming back finds the form, the messages and an order on its way as they were.
-    var fromLegal = state.route === 'checkout' && prevRoute === 'legal' && !!state.legalBack;
-    if (fromLegal) state.bk.focus = '.summary__go [data-legal="' + state.legalBack + '"]';
-    state.legalBack = state.route !== 'legal' ? '' : (prevRoute === 'checkout' ? (legalDef(state.legal) ? state.legal : 'none') : state.legalBack);
+    // Reading a policy page is no leaving: coming back finds the form, the messages and an order on its way as they were. What leaving a screen
+    // drops is dropped when the visitor goes somewhere else from there. (Passwords, tokens and booking credentials always go, see below.)
+    var reading = state.route === 'legal', from = prevRoute === 'legal' ? state.legalFrom : prevRoute;
+    var fromLegal = state.route === 'checkout' && prevRoute === 'legal' && from === 'checkout';
+    if (fromLegal) { state.submit.news = null; if (state.legalBack) state.bk.focus = '.summary__go [data-legal="' + state.legalBack + '"]'; }
+    state.legalFrom = reading ? from : '';
+    if (!reading) state.legalBack = '';
+    else if (prevRoute !== 'legal') state.legalBack = legalDef(state.legal) ? state.legal : '';
     if (state.route === 'legal' && app.innerHTML && (prevRoute !== 'legal' || prevLegal !== state.legal)) state.bk.focus = 'h1';
 
     // Entering checkout (button or direct URL — same code path either way)
     // always resets the flow. See resetCheckout().
     if (state.route === 'checkout' && prevRoute !== 'checkout' && !fromLegal) { state.toast = ''; resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
-    if (state.route !== 'checkout' && !state.legalBack) {
+    if (state.route !== 'checkout' && !(reading && from === 'checkout')) {
+      var news = state.submit.news;   // came in while a policy page was open, and may not have been seen there
+      if (news) { state.pageNote = news.left; state.pageNoteTo = news.leftTo; }
       state.done = false;
       state.errors = {};
       // key: '' is how an in-flight response recognises it's been abandoned.
       state.submit = { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '' };
     }
     if (state.route === 'order-status' && prevRoute !== 'order-status') loadOrderStatus();
-    if (state.bk.keepFlow && BK_AUTH_ROUTES.indexOf(state.route) < 0) state.bk.keepFlow = false;   // wandered off instead of signing in
-    if (state.route === 'booking') bkEnter(prevRoute);
+    if (state.bk.keepFlow && !reading && BK_AUTH_ROUTES.indexOf(state.route) < 0) state.bk.keepFlow = false;   // wandered off instead of signing in
+    if (state.route === 'booking') bkEnter(from);
     if (prevRoute === 'booking-manage' && state.route !== 'booking-manage') bkClearToken();
     if (state.route === 'booking-manage') { var ft = bkFrag; bkFrag = ''; if (prevRoute !== 'booking-manage' || ft) bkManageEnter(ft); }
-    if (prevRoute === 'account-bookings' && state.route !== 'account-bookings') { state.bk.act = null; state.bk.outcome = null; }
+    if (from === 'account-bookings' && state.route !== 'account-bookings' && !reading) { state.bk.act = null; state.bk.outcome = null; }
 
-    if (prevRoute === 'account-addresses' && state.route !== 'account-addresses') { state.addr.edit = null; state.addr.del = 0; state.addr.notice = ''; }
+    if (from === 'account-addresses' && state.route !== 'account-addresses' && !reading) { state.addr.edit = null; state.addr.del = 0; state.addr.notice = ''; }
 
     // Typed secrets never outlive their screen.
     if (prevRoute !== state.route) {
@@ -882,9 +897,12 @@
   }
 
   // The previous member's order leaves the screen with them; the core dropped its access token already.
+  // An answer still on its way (orderFor) is for them too.
+  var orderFor = 0;
   function forgetOrder() {
-    state.pageNote = '';
-    if ((state.route === 'checkout' || state.legalBack) && state.done) resetCheckout();
+    orderFor++;
+    state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
+    if ((state.route === 'checkout' || state.legalFrom === 'checkout') && (state.done || submitLocked())) resetCheckout();
     if (state.route === 'order-status') loadOrderStatus();
   }
 
@@ -1597,8 +1615,20 @@
     var list = LEGAL.map(legalPage).filter(Boolean);
     if (!list.length) return '';
     return '<nav class="legal-links" aria-label="網站政策">' + (lead ? '<span>' + esc(lead) + '</span>' : '') + list.map(function (p) {
-      return '<a href="#/legal/' + p.at + '" data-legal="' + p.at + '"' + (state.route === 'legal' && state.legal === p.at ? ' aria-current="page"' : '') + '>' + esc(p.title) + '</a>';
+      return '<a href="#/legal/' + p.at + '" data-legal="' + p.at + '" data-k="' + (lead ? 'pay-' : 'foot-') + p.at + '"' + (state.route === 'legal' && state.legal === p.at ? ' aria-current="page"' : '') + '>' + esc(p.title) + '</a>';
     }).join('') + '</nav>';
+  }
+
+  // Where the page was opened, if there is something to go on with.
+  var LEGAL_BACK = { checkout: ['#/checkout', '回到結帳'], booking: ['#/booking', '回到預約'], 'account-addresses': ['#/account/addresses', '回到收件地址'], 'account-bookings': ['#/account/bookings', '回到我的預約'] };
+
+  // What became of an order or booking that was sent just before this page was opened. It stays in sight while the text is read.
+  function legalNews() {
+    var st = state.submit, n = null;
+    if (state.legalFrom === 'checkout') n = st.news || (submitLocked() ? (st.order ? orderMade(st.order, 'paying') : { text: '訂單送出中，請不要關閉視窗。結果會顯示在這裡。' }) : null);
+    else if (state.legalFrom === 'booking' && state.bk.done) n = { text: '預約已送出。請回到預約，把管理憑證存下來。', to: { href: '#/booking', label: '回到預約' } };
+    if (!n) return '';
+    return '<div class="legal__news" role="status"><p>' + esc(n.text) + '</p>' + (n.to ? '<a href="' + n.to.href + '" data-k="legal-news">' + esc(n.to.label) + '</a>' : '') + '</div>';
   }
 
   // Not read is not the same as not there: only a list that was read can say that a page does not exist.
@@ -1617,27 +1647,56 @@
       title = '找不到這個頁面';
       body = '<p class="lede">這個網址目前沒有內容。</p>';
     }
-    return '<article class="simple-page legal"><h1 tabindex="-1">' + esc(title) + '</h1>' + body +
-      '<p class="legal__back">' + (state.legalBack
-        ? '<a class="rule-link" href="#/checkout">' + (state.done ? '訂單已經成立，查看這筆訂單' : '回到結帳') + '</a>'
-        : '<a class="rule-link" href="#/">回到首頁</a>') + '</p></article>';
+    var back = LEGAL_BACK[state.legalFrom] || ['#/', '回到首頁'];
+    if (state.legalFrom === 'checkout' && state.done) back = ['#/checkout', '訂單已經成立，查看這筆訂單'];
+    return '<article class="simple-page legal">' + legalNews() + '<h1 tabindex="-1">' + esc(title) + '</h1>' + body +
+      '<p class="legal__back"><a class="rule-link" href="' + back[0] + '" data-k="legal-back">' + back[1] + '</a>' +
+        (state.legalFrom !== 'checkout' && Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status" data-k="legal-order">查看剛才的訂單</a>' : '') + '</p></article>';
   }
 
-  // After every redraw: the text of the policy page. richText() builds it from the allowed elements only.
-  function fillLegal() {
+  // Before a redraw: the text on the screen, the link or table in it that has the focus, how far the tables are scrolled, and where it stands.
+  var legalText = null;   // { el, made }: the text as it was built last
+  function holdLegal() {
+    var el = legalText && app.querySelector('[data-legal-body]'), a = document.activeElement;
+    if (!el || el !== legalText.el) return null;
+    return { el: el, focus: a && a !== el && el.contains(a) ? a : null, left: wideBoxes(el).map(function (b) { return b.scrollLeft; }), top: el.getBoundingClientRect().top };
+  }
+  function wideBoxes(el) { return Array.prototype.slice.call(el.querySelectorAll('.legal__wide')); }
+
+  // After it: the text of the policy page. richText() builds it from the allowed elements only. The same text as before is put back as the
+  // very elements that were there, so nobody loses the place they were at.
+  function fillLegal(held) {
     var el = state.route === 'legal' ? app.querySelector('[data-legal-body]') : null, p = el && legalPage(legalDef(state.legal));
-    if (!p) return;
+    if (!p) { legalText = null; return; }
     Commerce.content.richText(el, p.body);
     // "#part" would leave the page: addresses with # are this site's own routes, and the parts have no names here.
     Array.prototype.forEach.call(el.querySelectorAll('a[href^="#"]'), function (a) { if (a.getAttribute('href').indexOf('#/') !== 0) a.removeAttribute('href'); });
+    var made = el.innerHTML, same = !!held && !state.toTop && legalText.made === made;
+    if (same) { el.parentNode.replaceChild(held.el, el); el = held.el; }
+    else {
+      Array.prototype.forEach.call(el.querySelectorAll('table'), function (t) {
+        var box = document.createElement('div');
+        box.className = 'legal__wide';
+        t.parentNode.insertBefore(box, t);
+        box.appendChild(t);
+      });
+    }
+    legalText = { el: el, made: made };
     // A table wider than the screen scrolls in a box of its own, also with the keyboard.
-    Array.prototype.forEach.call(el.querySelectorAll('table'), function (t) {
-      var box = document.createElement('div');
-      box.className = 'legal__wide';
-      t.parentNode.insertBefore(box, t);
-      box.appendChild(t);
-      if (box.scrollWidth > box.clientWidth) { box.setAttribute('tabindex', '0'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', '表格，可以左右捲動'); }
+    wideBoxes(el).forEach(function (box, i) {
+      var wide = box.scrollWidth > box.clientWidth;
+      [['tabindex', '0'], ['role', 'group'], ['aria-label', '表格，可以左右捲動']].forEach(function (a) { if (wide) box.setAttribute(a[0], a[1]); else box.removeAttribute(a[0]); });
+      if (same) box.scrollLeft = held.left[i];
     });
+    if (same && held.focus) held.focus.focus({ preventScroll: true });
+    return same;
+  }
+
+  // A notice that came in above the text must not push the line that is being read away.
+  function steadyLegal(held, scroller) {
+    var by = held.el.getBoundingClientRect().top - held.top;
+    if (held.top >= 0 || Math.abs(by) < 1) return;
+    if (scroller) scroller.scrollTop += by; else window.scrollBy(0, by);
   }
 
   function favouritesView() {
@@ -2302,7 +2361,7 @@
       if (r.order) d.order = Object.assign({}, d.order, r.order);
       if (d !== (member ? state.acct.order : state.orderStatus) || state.route !== (member ? 'account-order' : 'order-status')) {   // the visitor moved on
         if (r.kind === 'dismissed') return;
-        state.pageNote = '訂單 #' + id + '：' + cancelText(r);
+        state.pageNoteTo = null; state.pageNote = '訂單 #' + id + '：' + cancelText(r);
         state.bk.focus = '[data-page-note]';
         if (member && state.route === 'account-order' && state.orderId === id) loadOrderDetail(id);   // came back to it: it was read before this answer
         if (!member && state.route === 'order-status') loadOrderStatus();
@@ -3205,7 +3264,7 @@
         bkAnnounce('預約已送出，請保存管理憑證');
         return;
       }
-      if (n !== bkSeq.submit || state.route !== 'booking') { b.submit = { status: 'idle', error: '', unknown: false }; return; }
+      if (n !== bkSeq.submit || (state.route !== 'booking' && state.legalFrom !== 'booking')) { b.submit = { status: 'idle', error: '', unknown: false }; return; }
       b.submit = { status: 'error', error: bkErrText(r), unknown: false };
       if (r.maybeSent) {
         b.submit.unknown = true;
@@ -3637,7 +3696,7 @@
     var useMobile = state.mode === 'mobile';
     return (useMobile ? mobilePage() : desktopPage()) +
       (state.cartOpen ? cartDrawer() : '') +
-      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(state.pageNote) + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
+      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(state.pageNote) + (state.pageNoteTo ? ' <a href="' + state.pageNoteTo.href + '" data-act="closeNote" data-k="page-note">' + esc(state.pageNoteTo.label) + '</a>' : '') + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
   }
 
@@ -3661,13 +3720,14 @@
     var scroller = app.querySelector('[data-scroll="app-body"]');
     var scrollTop = scroller ? scroller.scrollTop : 0;
 
+    var held = holdLegal();
     app.innerHTML = view();
-    fillLegal();
+    var steady = fillLegal(held);
 
     if (focusKey) {
       var el = app.querySelector('[data-k="' + focusKey + '"]');
       if (el) {
-        el.focus();
+        if (el.tagName === 'A') el.focus({ preventScroll: true }); else el.focus();
         if (selStart != null) { try { el.setSelectionRange(selStart, selEnd); } catch (e) { /* noop */ } }
       }
     }
@@ -3675,6 +3735,7 @@
     if (onTitle) { var title = app.querySelector('h1'); if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); } }
     var newScroller = app.querySelector('[data-scroll="app-body"]');
     if (newScroller && scrollTop && !state.toTop) newScroller.scrollTop = scrollTop;   // the phone scrolls inside the frame: another page starts at its top
+    if (steady) steadyLegal(held, newScroller);
     state.toTop = false;
     markTop();
     if (state.bk && state.bk.focus) {   // any screen: the element that gets the focus after this redraw
@@ -3743,15 +3804,54 @@
       return;
     }
 
-    var key = state.submit.key;
+    var key = state.submit.key, mine = orderFor;
     state.submit.status = 'pending';
     state.submit.error = '';
     render();
 
     // No amounts are sent: the platform is sole authority for computing the price.
     Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship, promoCode: state.form.promo }).then(function (r) {
+      if (mine !== orderFor) {   // the member who sent it signed out meanwhile: no number, no amount and no payment for whoever is here now
+        if (r.kind === 'created' && !state.acct.signedIn) tell('登出前送出的訂單已經成立。請登入會員查看。', { href: '#/login', label: '登入' });
+        else render();
+        return;
+      }
       handleCheckoutResponse(key, r);
     });
+  }
+
+  // What to say about an order when the checkout is not on the screen: text (and to) on the policy page opened from it, left (and leftTo) on
+  // any other page afterwards.
+  function orderMade(o, how) {
+    var see = Commerce.checkout.getOrderToken() ? { href: '#/order-status', label: '查看這筆訂單' } : null, unpaid = how === 'review' ? '請確認金額後再付款。' : '還沒有付款。';
+    return { text: '訂單已經成立，訂單編號 ' + o.id + '。' + (how === 'paying' ? '正在前往付款頁，請不要關閉視窗。' : unpaid), to: how === 'paying' ? null : { href: '#/checkout', label: '查看這筆訂單' },
+      left: '訂單已送出 · 單號 ' + o.id + '。' + unpaid, leftTo: see };
+  }
+  // Refused is not the same as no answer: without one the order may exist. On the policy page the attempt is still open, so sending it again
+  // cannot make a second order; on any other page it is not.
+  function orderNotMade(r) {
+    var to = { href: '#/checkout', label: '回到結帳' }, maybe = '還不確定剛才的訂單有沒有成立。請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
+    if (/^idempotency_/.test(r.code)) return { text: '剛才那次送出可能已經成立訂單。請回到結帳查看說明。', to: to, left: maybe, leftTo: null, maybe: true };
+    if (r.status >= 400 && r.status < 500 && r.status !== 408) return { text: '訂單沒有送出。請回到結帳查看原因。', to: to, left: '剛才的訂單沒有送出。要購買的話，請回到結帳重新送出。', leftTo: to };
+    return { text: '還不確定訂單有沒有成立。請回到結帳再送出一次，不會變成兩筆訂單。', to: to, left: maybe, leftTo: null, maybe: true };
+  }
+  // Returns false on the checkout, which has a screen for everything.
+  function orderNews(n) {
+    if (state.route === 'checkout') return false;
+    state.submit.news = n;
+    render();
+    bkAnnounce(n.text);
+    return true;
+  }
+  // The order is done with: its screen, from the top.
+  function orderShown(issue) {
+    state.submit.paymentIssue = issue;
+    state.submit.status = 'idle';
+    state.done = true;
+    if (orderNews(orderMade(state.submit.order, issue))) return;
+    state.toTop = true;
+    render();
+    window.scrollTo(0, 0);
   }
 
   function handleCheckoutResponse(key, r) {
@@ -3763,62 +3863,42 @@
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
-      if (expired) {
-        flash('訂單已送出 · 單號 ' + r.order.id);
-        return;
-      }
+      if (expired) { orderLeft(orderMade(r.order, r.order.promo ? 'review' : '')); return; }
       state.submit.order = r.order; state.submit.token = r.token;
 
       // The access token can legitimately be absent even on success (docs §5):
       // saying "your order failed" here would be the actual lie.
-      if (!r.token) {
-        state.submit.paymentIssue = 'no-token';
-        state.submit.status = 'idle';
-        state.done = true;
-        state.toTop = true;
-        render();
-        window.scrollTo(0, 0);
-        return;
-      }
+      if (!r.token) { orderShown('no-token'); return; }
 
       // With a discount code the final amount is only known now: show it, and let the shopper go on to pay.
-      if (r.order.promo) {
-        state.submit.paymentIssue = 'review';
-        state.submit.status = 'idle';
-        state.done = true;
-        state.toTop = true;
-        render();
-        window.scrollTo(0, 0);
-        return;
-      }
+      if (r.order.promo) { orderShown('review'); return; }
 
+      orderNews(orderMade(r.order, 'paying'));
       initiatePayment(key, r.token);
       return;
     }
 
-    if (expired) return;
+    var bad = orderNotMade(r);
+    if (expired) { if (bad.maybe || state.route !== 'checkout') orderLeft(bad); return; }   // somebody at a new attempt has no use for "not sent"
     handleCheckoutError(r);
+    orderNews(bad);
   }
+  function orderLeft(n) { tell(n.left, n.leftTo); }
 
   function initiatePayment(key, token) {
+    var mine = orderFor, order = state.submit.order;
     Commerce.checkout.startPayment(token).then(function (res) {
-      var expired = key !== state.submit.key;
+      if (mine !== orderFor) { render(); return; }
+      if (key !== state.submit.key) { orderLeft(orderMade(order, '')); return; }
 
       if (res.kind !== 'failed') {
-        if (expired) { flash('訂單已送出，請至付款頁完成付款'); return; }
         state.submit.status = 'redirecting';
         render();
         Commerce.checkout.redirectToPayment(res);
         return;
       }
 
-      if (expired) return;
-      state.submit.paymentIssue = 'init-failed';
-      state.submit.status = 'idle';
-      state.done = true;
-      state.toTop = true;
-      render();
-      window.scrollTo(0, 0);
+      orderShown('init-failed');
     });
   }
 
@@ -3826,6 +3906,7 @@
   // (sold out, deactivated, unknown SKU). Re-read the catalogue, let the
   // cart store drop what can't be bought, and tell the visitor plainly.
   function recoverFromCartRejection() {
+    var key = state.submit.key;
     state.submit.status = 'idle';
     state.submit.error = '';
     Commerce.loadCatalog().then(function (r) {
@@ -3838,7 +3919,8 @@
         state.catalog.status = 'ready';
         rc = Commerce.cart.reconcile(r.products);
       }
-      if (Commerce.cart.isEmpty()) {
+      if (key !== state.submit.key) { render(); return; }   // gone to another page, or another attempt
+      if (Commerce.cart.isEmpty() && state.route === 'checkout') {
         flash('購物袋中的商品已售完或下架，請重新挑選');
         go('#/shop');
         return;
@@ -3890,7 +3972,7 @@
     if (code === 'idempotency_key_reused' || code === 'idempotency_key_in_progress') {
       state.submit.status = 'error';
       state.submit.error = code === 'idempotency_key_reused'
-        ? '剛才那次送出可能已經成立訂單，這次沒有再送一筆。請先查看你的訂單或 email 信箱；確定沒有成立的話，請離開結帳頁再回來重新送出。'
+        ? '剛才那次送出可能已經成立訂單，這次沒有再送一筆。請先查看你的訂單或 email 信箱；確定沒有成立的話，請先回到商品頁，再進入結帳重新送出。'
         : '剛才那次送出還在處理，請稍等一下再按一次。';
       render();
       return;
@@ -4040,7 +4122,9 @@
       if (!token) { state.paying = 'failed'; render(); return; }
       state.paying = 'busy';
       render();
+      var mine = orderFor;
       Commerce.checkout.startPayment(token).then(function (r) {
+        if (mine !== orderFor) return;   // that member signed out
         if (r.kind === 'failed') { state.paying = 'failed'; render(); return; }
         Commerce.checkout.redirectToPayment(r);   // leaves the page
       });
@@ -4153,7 +4237,9 @@
       if (d.busy) return;
       d.busy = true; d.notice = '';
       render();
+      var mine = orderFor;
       Commerce.member.startPayment(id).then(function (r) {
+        if (mine !== orderFor) return;   // that member signed out
         if (r.kind === 'failed') {
           d.busy = false; d.notice = ['暫時無法建立付款連結，請稍後再試，或與我們聯繫。'];
           render();
@@ -4175,7 +4261,7 @@
         render();
       });
     },
-    closeNote: function () { state.pageNote = ''; render(); },
+    closeNote: function () { state.pageNote = ''; state.pageNoteTo = null; render(); },
     resendVerify: function () { resendVerify(); },
     verifyNow: function () { verifyEmail(); },
     verifyPassword: function () { verifyEmail(true); },
@@ -4358,7 +4444,7 @@
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
     state.paying = '';
-    if (state.submit.status === 'redirecting') { state.submit.status = 'idle'; state.submit.paymentIssue = 'left'; state.done = true; }
+    if (state.submit.status === 'redirecting') { state.submit.status = 'idle'; state.submit.paymentIssue = 'left'; state.done = true; if (state.route === 'legal') state.submit.news = orderMade(state.submit.order, 'left'); }
     if (state.route === 'order-status') loadOrderStatus();
     render();
   });

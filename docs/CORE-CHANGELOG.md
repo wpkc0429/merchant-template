@@ -31,7 +31,7 @@ The platform's documents `legal-privacy`, `legal-returns` and `legal-delivery` (
 * `content.js`: new `status()`, `reload()` and `page(key)`, added to `public/commerce/public-api.json`. Everything that was there works as before.
 * `content.js`, preview: the documents the design layer asked for in `ready(keys)` are read first. Before, a site with 20 or more published documents never showed the draft of one that was not published yet.
 
-Design-layer action: to show the pages, copy from the template's `public/app.js`: `LEGAL` and the longer `CONTENT_KEYS`, the route `legal` with the lines on `legalBack` in `applyHash`, `legalDef`, `legalPage`, `legalLinks` (used in `footer` and `checkoutView`), `legalView`, `fillLegal` (called in `render`), `retryLegal` and `contentSettled`; and section 14b of `public/styles.css`. A site that copies nothing keeps working.
+Design-layer action: to show the pages, copy from the template's `public/app.js`: `LEGAL` and the longer `CONTENT_KEYS`, the route `legal` with the lines on `legalFrom` and `legalBack` in `applyHash`, everything under "Policy pages" (`legalLinks` is used in `footer` and `checkoutView`), the lines on `holdLegal`, `fillLegal` and `steadyLegal` in `render`, `retryLegal`, `contentSettled`, and the order answers that arrive while such a page is open (`tell`, `orderMade`, `orderNotMade`, `orderNews`, `orderShown`, `orderLeft` in the order submission part, `orderFor` in `forgetOrder`); and section 14b of `public/styles.css`. A site that copies nothing keeps working.
 
 ## v0.15.0 (2026-12-29)
 

@@ -31,7 +31,7 @@ const page_ = (key, body = TEXT, title = NAMES[key], summary = '') => ({ key, ty
 const ALL = Object.keys(NAMES).map((k) => page_(k));
 const PRODUCT = { id: 2, slug: 'rose', title: '玫瑰花束', subtitle: '', description: '', status: 1, images: [], categories: [], skus: [{ id: 21, sku_code: 'R-M', options: { size: 'M' }, price_amount: 1200, currency: 'TWD', stock_qty: 9, is_active: true }] };
 let S;
-const set = (o) => { S = { docs: [], drafts: {}, status: 200, delay: 0, log: [], keys: [], ...o }; };
+const set = (o) => { S = { docs: [], drafts: {}, status: 200, delay: 0, log: [], keys: [], order: null, ...o }; };
 set({});
 const fake = http.createServer(async (req, res) => {
   const u = new URL(req.url, API), p = u.pathname.replace('/api/v1/site', '');
@@ -41,7 +41,7 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/products') return send(200, { products: [PRODUCT], total: 1 });
   if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }] });
   if (p === '/categories') return send(200, { categories: [] });
-  if (p === '/guest/checkout') { S.keys.push(req.headers['idempotency-key']); return send(500, { error: { code: 'internal', message: 'x' } }); }
+  if (p === '/guest/checkout') { S.keys.push(req.headers['idempotency-key']); if (S.order) { await S.order; return send(201, { order: { id: 5, subtotal_amount: 1200, shipping_fee: 100, total_amount: 1300 }, order_access_token: 'tok_5' }); } return send(500, { error: { code: 'internal', message: 'x' } }); }
   const d = /^\/content\/([a-z0-9-]+)\/preview$/.exec(p);
   if (d) return req.headers['x-preview-token'] !== TOKEN ? send(403, { error: 'forbidden' }) : S.drafts[d[1]] ? send(200, S.drafts[d[1]], { 'cache-control': 'no-store' }) : send(404, { error: 'not_found' });
   if (p === '/content') {
@@ -118,6 +118,20 @@ try {
     await page.click('.summary__go button[type=submit]'); await settle(page, 600); check('sent again as the same attempt', S.keys.length === 2 && S.keys[0] === S.keys[1], S.keys.join());
     await finish(page, 'checkout');
 
+    section(`An order that is made while the page is read @${w}`);
+    let answer; set({ docs: ALL }); S.order = new Promise((r) => { answer = r; }); page = await open(w); await hash(page, '#/product/rose'); await page.locator('[data-act="addCurrent"]:visible').first().click(); await settle(page);
+    await hash(page, '#/checkout'); for (const [k, v] of Object.entries(typed)) await page.fill(`#f-${k}`, v);
+    await page.click('.summary__go button[type=submit]'); await settle(page, 200); await page.locator('.summary__go [data-legal="privacy"]').click(); await settle(page);
+    check('sent, no answer yet: said', /訂單送出中/.test(await txt(page, '.legal__news')));
+    const place = () => page.evaluate(() => { const b = document.querySelector('.app-body'); return { at: b ? b.scrollTop : window.scrollY, line: document.querySelectorAll('.legal__body p')[12].getBoundingClientRect().top }; });
+    await page.evaluate(() => { const b = document.querySelector('.app-body'); if (b) b.scrollTop = 500; else window.scrollTo(0, 500); }); await page.locator('.legal__body a[href]').first().evaluate((a) => a.focus({ preventScroll: true })); await settle(page, 100);
+    const was = await place(); answer(); await settle(page, 700); const is = await place();
+    check('made: its number, in sight, with the way to it', /訂單編號 5。還沒有付款。/.test(await txt(page, '.legal__news')) && await page.evaluate(() => { const r = document.querySelector('.legal__news').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return r.top >= 0 && r.bottom <= innerHeight && !!e.closest('.legal__news'); }) && await page.locator('.legal__news a[href="#/checkout"]').isVisible());
+    check('the line that is read stays where it was, and so does the focus', was.at > 300 && Math.abs(is.line - was.line) < 3 && await page.evaluate(() => !!document.activeElement.closest('.legal__body')), JSON.stringify([was, is])); await shot(page, 'legal-order-made');
+    await hash(page, '#/shop'); await settle(page, 2600); check('still told on another page, after a toast would be gone', /單號 5/.test(await txt(page, '[data-page-note]')) && await page.locator('[data-page-note] a').isVisible()); await shot(page, 'legal-order-left');
+    await page.locator('[data-page-note] a').click(); await settle(page); check('its link goes to the order and closes it', new URL(page.url()).hash === '#/order-status' && !(await page.locator('[data-page-note]').count()));
+    await finish(page, 'order made');
+
     section(`One of three, and none @${w}`);
     set({ docs: [page_('legal-returns'), page_('legal-privacy', '  ', '隱私權政策', '只有摘要')] }); page = await open(w); check('only the published one', (await links(page, 'footer')).join() === '退換貨政策');
     await hash(page, '#/legal/privacy'); check('a page without a body is not found', await title(page) === '找不到這個頁面' && !/讀取|只有摘要/.test(await txt(page, '.legal'))); await shot(page, 'legal-missing'); await finish(page, 'one');
@@ -143,7 +157,9 @@ try {
     page = await open(w, '/#/legal/delivery'); await shot(page, 'legal-long');
     const box = await page.evaluate(() => [...document.querySelectorAll('.legal__wide')].map((e) => ({ over: e.scrollWidth > e.clientWidth, tab: e.getAttribute('tabindex'), name: e.getAttribute('aria-label') })));
     check('a table is in a box of its own, reachable with the keyboard exactly when it scrolls', box.length === 2 && box.every((b) => b.over === (b.tab === '0') && b.over === !!b.name) && box[0].over === (w === 360) && !box[1].over, JSON.stringify(box));
-    if (w === 360) { await page.locator('.legal__wide').first().focus(); await page.keyboard.press('ArrowRight'); await settle(page); check('the arrow keys scroll it', await page.evaluate(() => document.querySelector('.legal__wide').scrollLeft > 0)); }
+    if (w === 360) { await page.locator('.legal__wide').first().focus(); await page.keyboard.press('ArrowRight'); await settle(page); check('the arrow keys scroll it', await page.evaluate(() => document.querySelector('.legal__wide').scrollLeft > 0));
+      const left = await page.evaluate(() => { const b = document.querySelector('.legal__wide'); b.scrollLeft = 60; window.__box = b; return b.scrollLeft; });
+      await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); }); await settle(page); check('a late redraw keeps its place and its focus', await page.evaluate((x) => { const b = document.querySelector('.legal__wide'); return b === window.__box && b.scrollLeft === x && document.activeElement === b; }, left)); }
     check('the changed title is in the footer too', /^配送與運費X/.test((await links(page, 'footer'))[0])); await finish(page, 'long');
 
     section(`Preview @${w}`);
