@@ -223,6 +223,7 @@ describe('loader: ETag, cache, failure', () => {
     const again = load({ session: { [key]: store.get(key) }, apiFetch: () => ({ status: 503, data: null }) });
     await again.C.ready(); await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(again.C.get('global'), { brand: { name: 'Shop' } });
+    assert.equal(again.C.status(), 'ready', 'the session copy is a list that was read');
     assert.ok(win);
   });
   test('documents with an invalid key or a non-object content are ignored', async () => {
@@ -284,6 +285,21 @@ describe('preview mode', () => {
     assert.equal(C.isPreview(), false);
     assert.ok(!calls.some((c) => c.path.endsWith('/preview')));
     assert.equal(doc.getElementById('shop-preview-banner'), null);
+  });
+  test('a draft nobody published yet, asked for by the design layer, is read also on a site with many documents', async () => {
+    const many = { documents: Array.from({ length: 30 }, (_, i) => ({ key: `article-${i}`, content: {} })) };
+    const draft = (p) => (p.endsWith('/legal-privacy/preview') ? { status: 200, data: { title: '草稿標題', content: { body: '<p>x</p>' } } } : { status: 404, data: null });
+    const { C, calls } = load({ href: 'http://localhost:8788/?content_preview=tok-preview-1', apiFetch: (p) => (p.includes('?include=') ? ok(many) : draft(p)) });
+    await C.ready(['global', 'legal-privacy']);
+    assert.equal(JSON.stringify(C.page('legal-privacy')), '{"title":"草稿標題","content":{"body":"<p>x</p>"}}');
+    assert.equal(C.status(), 'ready'); assert.equal(calls.filter((c) => c.path.endsWith('/preview')).length, 20);
+  });
+  test('status() in preview: loading until the drafts are there; a draft that could not be read is failed, one that does not exist is not', async () => {
+    const run = (r) => load({ href: 'http://localhost:8788/?content_preview=tok-preview-1', apiFetch: (p) => (p.includes('?include=') ? ok({ documents: [] }) : r()) }).C;
+    for (const [status, want] of [[500, 'failed'], [429, 'failed'], [0, 'failed'], [404, 'ready'], [403, 'ready']]) { const C = run(() => ({ status, data: null })); await C.ready(['legal-privacy']); assert.equal(C.status(), want, String(status)); }
+    let go; const C = run(() => new Promise((r) => { go = r; })), wait = C.ready(['legal-privacy']);
+    await new Promise((r) => setTimeout(r, 10)); assert.equal(C.status(), 'loading');
+    go({ status: 404, data: null }); await wait; assert.equal(C.status(), 'ready');
   });
   test('without a token there is no preview, no banner and the URL is untouched', async () => {
     const { C, calls, win } = load({ href: 'http://localhost:8788/?a=1', apiFetch });

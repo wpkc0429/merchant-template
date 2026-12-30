@@ -15,7 +15,8 @@
    DEFAULT copy: a field with no published platform value renders the content.js value. First paint waits at most
    CONTENT_BUDGET_MS for the content request (a repeat visit within 5 minutes has it from the session cache at once), so
    there is normally no flash of the defaults; a slow network renders the defaults and swaps when the content arrives.
-   Content values only ever enter the page through esc() (text), never as HTML.
+   Content values only ever enter the page through esc() (text), never as HTML. The one exception is the text of the policy pages
+   (legal-privacy, legal-returns, legal-delivery): formatted text, put on the page by ShopCommerce.content.richText().
 
    Product/SKU/shipping/category/image data comes from the `ecommerce`
    platform's public storefront API at runtime — a network dependency, not a
@@ -108,6 +109,9 @@
     addr: null,       // address book, see resetAddr()
     addrPick: '',     // checkout: id of the saved address in the form ('' = typed by hand)
     addrFilled: false,   // a saved address was put in the checkout form: it goes when the member signs out
+    legal: '',        // #/legal/<at>: which policy page
+    legalBack: '',    // reading one on the way through the checkout: the page that was opened there ('' = not from the checkout)
+    legalBusy: false, // 重新載入 was pressed
     returnTo: '',     // where to go after signing in (only #/account... or #/checkout)
     // The platform shows this member nothing before the mailbox is verified (status().needsVerification). Off on every other platform.
     // from: the page to go back to afterwards, when the customer left it to verify.
@@ -141,7 +145,8 @@
   /* ---------- Platform content (ShopCommerce.content) over the defaults ---------- */
 
   // Content document key -> what it feeds. Keys are the ones declared in content.schema.json "documents".
-  var CONTENT_KEYS = ['global', 'home', 'story', 'faq', 'product-info'];
+  // The last three are the policy pages (LEGAL): documents of the platform's `page` type, not in the schema and without a default.
+  var CONTENT_KEYS = ['global', 'home', 'story', 'faq', 'product-info', 'legal-privacy', 'legal-returns', 'legal-delivery'];
   var CONTENT_BUDGET_MS = 600;     // longest first paint waits for the content request
   var booted = false;              // render() does nothing before the first paint decision
 
@@ -524,7 +529,7 @@
       try { return decodeURIComponent(s); } catch (e) { return s; }
     });
     var seg = parts[0] || 'home';
-    var prevRoute = state.route, prevSlug = state.pslug, asked = state.verify.status === 'password';
+    var prevRoute = state.route, prevSlug = state.pslug, prevLegal = state.legal, asked = state.verify.status === 'password';
 
     if (seg === 'shop') {
       state.route = 'shop';
@@ -534,6 +539,9 @@
       state.pslug = parts[1] || '';
     } else if (['checkout', 'story', 'store', 'cart', 'favourites', 'order-status'].indexOf(seg) >= 0) {
       state.route = seg;
+    } else if (seg === 'legal') {
+      state.route = 'legal';
+      state.legal = parts[1] || '';
     } else if (seg === 'search') {
       state.route = 'search';
       parseSearch(query);
@@ -573,10 +581,16 @@
       state.pinfo = null;
       state.pImg = 0;
     }
+    // A policy page opened from the checkout is part of it: coming back finds the form, the messages and an order on its way as they were.
+    var fromLegal = state.route === 'checkout' && prevRoute === 'legal' && !!state.legalBack;
+    if (fromLegal) state.bk.focus = '.summary__go [data-legal="' + state.legalBack + '"]';
+    state.legalBack = state.route !== 'legal' ? '' : (prevRoute === 'checkout' ? (legalDef(state.legal) ? state.legal : 'none') : state.legalBack);
+    if (state.route === 'legal' && app.innerHTML && (prevRoute !== 'legal' || prevLegal !== state.legal)) state.bk.focus = 'h1';
+
     // Entering checkout (button or direct URL — same code path either way)
     // always resets the flow. See resetCheckout().
-    if (state.route === 'checkout' && prevRoute !== 'checkout') { state.toast = ''; resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
-    if (state.route !== 'checkout') {
+    if (state.route === 'checkout' && prevRoute !== 'checkout' && !fromLegal) { state.toast = ''; resetCheckout(); if (state.acct.signedIn) state.form.email = state.acct.email; }
+    if (state.route !== 'checkout' && !state.legalBack) {
       state.done = false;
       state.errors = {};
       // key: '' is how an in-flight response recognises it's been abandoned.
@@ -618,7 +632,7 @@
 
     state.cartOpen = false;
     if (prevRoute !== state.route) state.paying = '';
-    if (prevRoute !== state.route || prevSlug !== state.pslug) { state.toTop = true; window.scrollTo(0, 0); }
+    if (prevRoute !== state.route || prevSlug !== state.pslug || prevLegal !== state.legal) { state.toTop = true; window.scrollTo(0, 0); }
   }
 
   function go(hash) {
@@ -870,7 +884,7 @@
   // The previous member's order leaves the screen with them; the core dropped its access token already.
   function forgetOrder() {
     state.pageNote = '';
-    if (state.route === 'checkout' && state.done) resetCheckout();
+    if ((state.route === 'checkout' || state.legalBack) && state.done) resetCheckout();
     if (state.route === 'order-status') loadOrderStatus();
   }
 
@@ -1531,7 +1545,7 @@
           (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
           '<button class="btn-primary" type="submit" form="checkout-form"' + (locked ? ' disabled' : '') + '>' +
             (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出，' : '送出訂單，') + esc(money(total))) + '</button>' +
-          '<p>按下後訂單就成立，接著到付款頁付款。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p></div>') +
+          '<p>按下後訂單就成立，接著到付款頁付款。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p>' + legalLinks('送出前可以先看：') + '</div>') +
       '</div>' +
     '</div>';
   }
@@ -1559,6 +1573,71 @@
         '<section><h2>常見問題</h2>' + accordion(CONTENT.faq, state.faq, 'toggleFaq') + '</section>' +
       '</div>' +
     '</div>';
+  }
+
+  /* ---------- Policy pages: privacy, returns, delivery ---------- */
+
+  // The keys are fixed by the platform, the titles are the owner's (`name` is the fallback). No default copy: a page nobody published does not exist here.
+  var LEGAL = [
+    { at: 'privacy', key: 'legal-privacy', name: '隱私權政策' },
+    { at: 'returns', key: 'legal-returns', name: '退換貨政策' },
+    { at: 'delivery', key: 'legal-delivery', name: '配送說明' }
+  ];
+
+  function legalDef(at) { return find(LEGAL, function (l) { return l.at === at; }); }
+
+  // The published page { at, title, summary, body }, or null. Published means there is something to read in the body.
+  function legalPage(l) {
+    var p = l && Commerce.content.page(l.key), body = p && str(p.content.body, '');
+    if (!body || !(/<img\b/i.test(body) || body.replace(/<[^<>]*>|&nbsp;|&#160;|&#xa0;/gi, '').trim())) return null;
+    return { at: l.at, title: p.title.trim() || l.name, summary: str(p.content.summary, '').trim(), body: body };
+  }
+
+  function legalLinks(lead) {
+    var list = LEGAL.map(legalPage).filter(Boolean);
+    if (!list.length) return '';
+    return '<nav class="legal-links" aria-label="網站政策">' + (lead ? '<span>' + esc(lead) + '</span>' : '') + list.map(function (p) {
+      return '<a href="#/legal/' + p.at + '" data-legal="' + p.at + '"' + (state.route === 'legal' && state.legal === p.at ? ' aria-current="page"' : '') + '>' + esc(p.title) + '</a>';
+    }).join('') + '</nav>';
+  }
+
+  // Not read is not the same as not there: only a list that was read can say that a page does not exist.
+  function legalView() {
+    var l = legalDef(state.legal), p = legalPage(l), how = Commerce.content.status(), title, body;
+    if (p) {
+      title = p.title;
+      body = (p.summary ? '<p class="lede legal__lede">' + esc(p.summary) + '</p>' : '') + '<div class="legal__body" data-legal-body></div>';
+    } else if (l && (state.legalBusy || how === 'loading')) {
+      title = l.name;
+      body = '<p class="lede" role="status">讀取中…</p>';
+    } else if (l && how === 'failed') {
+      title = '目前無法讀取';
+      body = '<p class="lede">「' + esc(l.name) + '」現在讀不到，可能是網路或系統暫時有狀況。請稍後再試一次。</p><button type="button" class="rule-link" data-act="retryLegal">重新載入</button>';
+    } else {
+      title = '找不到這個頁面';
+      body = '<p class="lede">這個網址目前沒有內容。</p>';
+    }
+    return '<article class="simple-page legal"><h1 tabindex="-1">' + esc(title) + '</h1>' + body +
+      '<p class="legal__back">' + (state.legalBack
+        ? '<a class="rule-link" href="#/checkout">' + (state.done ? '訂單已經成立，查看這筆訂單' : '回到結帳') + '</a>'
+        : '<a class="rule-link" href="#/">回到首頁</a>') + '</p></article>';
+  }
+
+  // After every redraw: the text of the policy page. richText() builds it from the allowed elements only.
+  function fillLegal() {
+    var el = state.route === 'legal' ? app.querySelector('[data-legal-body]') : null, p = el && legalPage(legalDef(state.legal));
+    if (!p) return;
+    Commerce.content.richText(el, p.body);
+    // "#part" would leave the page: addresses with # are this site's own routes, and the parts have no names here.
+    Array.prototype.forEach.call(el.querySelectorAll('a[href^="#"]'), function (a) { if (a.getAttribute('href').indexOf('#/') !== 0) a.removeAttribute('href'); });
+    // A table wider than the screen scrolls in a box of its own, also with the keyboard.
+    Array.prototype.forEach.call(el.querySelectorAll('table'), function (t) {
+      var box = document.createElement('div');
+      box.className = 'legal__wide';
+      t.parentNode.insertBefore(box, t);
+      box.appendChild(t);
+      if (box.scrollWidth > box.clientWidth) { box.setAttribute('tabindex', '0'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', '表格，可以左右捲動'); }
+    });
   }
 
   function favouritesView() {
@@ -3334,7 +3413,7 @@
 
   function footer() {
     return '<footer class="site-footer"><div class="site-footer__inner">' +
-      '<span>' + esc(CONTENT.brand.footer) + '</span><span>© ' + new Date().getFullYear() + '</span>' +
+      '<span>' + esc(CONTENT.brand.footer) + '</span><span>© ' + new Date().getFullYear() + '</span>' + legalLinks() +
     '</div></footer>';
   }
 
@@ -3346,6 +3425,7 @@
       case 'checkout': main = checkoutView(); break;
       case 'story': main = storyView(); break;
       case 'store': main = storeView(); break;
+      case 'legal': main = legalView(); break;
       case 'favourites': main = favouritesView(); break;
       case 'search': main = searchView(); break;
       case 'account': main = accountView(); break;
@@ -3455,7 +3535,7 @@
     activeTab = { shop: 'shop', product: 'shop', search: 'shop', favourites: 'fav', home: 'home', booking: 'booking', 'booking-manage': 'booking' }[route] ||
       (/^(account|login|register|forgot|reset|verify|order-status)/.test(route) ? 'me' : '');
     var back = { product: '#/shop', shop: '#/', cart: '#/shop', story: '#/', store: '#/', search: '#/shop', checkout: '#/cart', login: '#/account', register: '#/account', forgot: '#/login', 'order-status': '#/',
-      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-addresses': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking' }[route];
+      'account-orders': '#/account', 'account-order': '#/account/orders', 'account-points': '#/account', 'account-addresses': '#/account', 'account-bookings': '#/account', 'booking-manage': '#/booking', legal: state.legalBack ? '#/checkout' : '#/' }[route];
 
     return '<div class="phone">' +
       '<div class="app-header">' +
@@ -3582,6 +3662,7 @@
     var scrollTop = scroller ? scroller.scrollTop : 0;
 
     app.innerHTML = view();
+    fillLegal();
 
     if (focusKey) {
       var el = app.querySelector('[data-k="' + focusKey + '"]');
@@ -4083,6 +4164,17 @@
     },
 
     cancelOrder: function () { cancelCurrent(); },
+    retryLegal: function () {
+      state.legalBusy = true;
+      state.bk.focus = 'h1';
+      render();
+      Commerce.content.reload().then(function () {
+        state.legalBusy = false;
+        applyPlatformContent();
+        if (state.route === 'legal') state.bk.focus = 'h1';
+        render();
+      });
+    },
     closeNote: function () { state.pageNote = ''; render(); },
     resendVerify: function () { resendVerify(); },
     verifyNow: function () { verifyEmail(); },
@@ -4302,6 +4394,8 @@
 
   // Content changes after boot (a slow first response, a revalidation, a preview) swap the copy and repaint.
   Commerce.content.onChange(function () { applyPlatformContent(); render(); });
+  // A request that failed after the first paint changes no content: only a policy page that is still waiting has to say so.
+  function contentSettled() { if (state.route === 'legal') render(); }
 
   // First paint: wait for the content request, but at most CONTENT_BUDGET_MS, so the defaults are not shown and then
   // replaced when the network is healthy, and a dead API never blocks the page.
@@ -4320,4 +4414,5 @@
     Commerce.content.ready(CONTENT_KEYS),
     new Promise(function (resolve) { setTimeout(resolve, CONTENT_BUDGET_MS); })
   ]).then(boot, boot);
+  Commerce.content.ready().then(contentSettled);
 })();

@@ -8,6 +8,8 @@
              ETag, 6 s timeout) and resolves, never rejects, when it settled or failed. Failure (network, 5xx, 429,
              timeout, bad shape) keeps the last good content, or nothing: the design layer then falls back to its own
              defaults (public/content.js). A missing key is not an error: get(key) is simply null.
+             Whether null means "not published" or "could not be read" is what status() says: 'loading', 'ready' (the list
+             was read) or 'failed' (nothing could be read so far); reload() asks again. page(key) is { title, content }.
    Cache     in memory, plus a 5 minute sessionStorage copy of the PUBLISHED response (shape-validated on read, per shop,
              key "shopcommerce:content:<shop hash>"). Preview responses are never cached, persisted or revalidated.
    Preview   ?content_preview=<token> is removed from the URL at once (history.replaceState), kept in memory only, and sent
@@ -55,7 +57,8 @@
   var docs = {};            // key -> { key, type_key, title, content }  (a preview doc replaces the published one)
   var listEtag = '';        // ETag of the last published response we hold (never set from preview)
   var lastCheck = 0;
-  var started = false, startPromise = null, wantKeys = [];
+  var started = false, startPromise = null, reloading = null, wantKeys = [];
+  var loadState = 'loading';   // loading | ready | failed. A later failure does not undo 'ready': the last good content is kept
   var listeners = [];
   var previewToken = takePreviewToken();
   var previewState = previewToken ? 'pending' : 'off';   // off | pending | active | failed
@@ -225,16 +228,18 @@
     if (listEtag && previewState === 'off') headers['If-None-Match'] = listEtag;
     return apiFetch('/api/v1/site/content?include=content', { headers: headers, timeoutMs: FETCH_TIMEOUT_MS }).then(function (r) {
       if (r.status === 304) return 'same';
-      if (r.status !== 200) return 'failed';                // 404 (unknown key), 429, 5xx, network (0): keep what we have
+      if (r.status !== 200) return unread();                // 404 (unknown key), 429, 5xx, network (0): keep what we have
       var next = validDocs(r.data);
-      if (!next) return 'failed';
-      var changed = !sameDocs(next, docs) || listEtag !== (r.etag || '');
+      if (!next) return unread();
+      var changed = loadState === 'failed' || !sameDocs(next, docs) || listEtag !== (r.etag || '');
+      loadState = 'ready';
       docs = next;
       listEtag = r.etag || '';
       writeCache();
       return changed ? 'updated' : 'same';
-    }).catch(function () { return 'failed'; });
+    }).catch(unread);
   }
+  function unread() { if (loadState !== 'ready') loadState = 'failed'; return 'failed'; }
 
   function showBanner() {
     var d = root.document;
@@ -253,10 +258,11 @@
       : '預覽中：目前顯示的是尚未發佈的草稿內容';
   }
 
-  // Preview: the published documents first (for the key list and as the fallback), then each draft with the token.
+  // Preview: the published documents first (for the key list and as the fallback), then each draft with the token. The keys the
+  // design layer asked for come first: on a site with many documents they must not fall off the end of the list.
   function fetchPreview() {
     return fetchPublished().then(function () {
-      var keys = Object.keys(docs).concat(wantKeys).filter(function (k, i, a) { return KEY_RE.test(k) && a.indexOf(k) === i; }).slice(0, MAX_PREVIEW_KEYS);
+      var keys = wantKeys.concat(Object.keys(docs)).filter(function (k, i, a) { return KEY_RE.test(k) && a.indexOf(k) === i; }).slice(0, MAX_PREVIEW_KEYS);
       return Promise.all(keys.map(function (k) {
         return apiFetch('/api/v1/site/content/' + encodeURIComponent(k) + '/preview', { headers: { 'X-Preview-Token': previewToken }, timeoutMs: FETCH_TIMEOUT_MS })
           .then(function (r) { return { k: k, r: r }; });
@@ -267,12 +273,13 @@
             docs[x.k] = { key: x.k, type_key: String(x.r.data.type_key || ''), title: String(x.r.data.title || ''), content: x.r.data.content };
             ok++;
           } else if (x.r.status === 401 || x.r.status === 403) denied++;
+          else if (x.r.status !== 404) loadState = 'failed';   // there may be a draft: not the same as "there is none"
         });
         previewState = ok > 0 || !denied ? 'active' : 'failed';
         showBanner();
         return 'updated';
       });
-    }).catch(function () { previewState = 'failed'; showBanner(); return 'failed'; });
+    }).catch(function () { previewState = 'failed'; loadState = 'failed'; showBanner(); return 'failed'; });
   }
 
   function start() {
@@ -282,7 +289,7 @@
     }
     var cached = readCache();
     if (cached) {
-      docs = cached.docs; listEtag = cached.etag;
+      docs = cached.docs; listEtag = cached.etag; loadState = 'ready';
       // A fresh copy is used at once (no wait, no flash) and revalidated in the background.
       fetchPublished().then(function (s) { if (s === 'updated') notify(); });
       return Promise.resolve();
@@ -311,6 +318,23 @@
     return startPromise;
   }
 
+  function status() { return previewState === 'pending' ? 'loading' : loadState; }
+
+  // Ask again after a failure. Resolves with status(), never rejects; listeners hear of new content first.
+  function reload() {
+    if (!started || status() === 'loading') return ready().then(status);
+    if (!reloading) {
+      reloading = (previewToken ? fetchPreview() : fetchPublished()).then(function (s) {
+        reloading = null;
+        if (s === 'updated') notify();
+        return status();
+      });
+    }
+    return reloading;
+  }
+
+  // A document as a page of its own: the title its owner gave it, and its fields.
+  function page(key) { return typeof key === 'string' && has(docs, key) ? { title: docs[key].title, content: docs[key].content } : null; }
   function get(key) { return typeof key === 'string' && has(docs, key) ? docs[key].content : null; }
   function all() { var o = {}; Object.keys(docs).forEach(function (k) { o[k] = docs[k].content; }); return o; }
   function onChange(fn) {
@@ -321,7 +345,7 @@
   function isPreview() { return previewState === 'active' || previewState === 'pending'; }
 
   C.content = {
-    ready: ready, all: all, get: get, onChange: onChange, isPreview: isPreview,
+    ready: ready, status: status, reload: reload, all: all, get: get, page: page, onChange: onChange, isPreview: isPreview,
     text: text, richText: richText, link: link, image: image,
     safeHref: safeHref, safeImageSrc: safeImageSrc
   };

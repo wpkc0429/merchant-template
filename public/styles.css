@@ -552,6 +552,31 @@ a.btn-primary:not(.auth-btn--ghost):hover { color: var(--paper); }   /* a link: 
   color: var(--muted);
 }
 
+/* ---------- 14b. Policy pages and the links to them ---------- */
+
+.site-footer__inner { flex-wrap: wrap; }
+.legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; font-size: var(--t-note); }
+.legal-links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--ink-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .35em; overflow-wrap: anywhere; }
+.legal-links a:hover, .legal-links a[aria-current] { color: var(--ink); }
+.site-footer .legal-links { flex-basis: 100%; }
+.summary__go .legal-links { margin-top: 8px; color: var(--ink-soft); }
+.legal h1 { max-width: 800px; overflow-wrap: anywhere; }
+.legal__lede { max-width: 800px; margin-bottom: 28px; white-space: pre-line; overflow-wrap: anywhere; }
+.legal__body { max-width: 800px; font-size: var(--t-body); line-height: 1.9; overflow-wrap: anywhere; }
+.legal__body > :first-child { margin-top: 0; }
+.legal__body :is(p, ul, ol, blockquote, hr) { margin: 0 0 1.1em; }
+.legal__body :is(ul, ol) { padding-left: 1.5em; } .legal__body ul { list-style: disc; } .legal__body ol { list-style: decimal; }
+.legal__body li > :is(ul, ol) { margin: .3em 0 0; }
+.legal__body blockquote { padding-left: 16px; border-left: 3px solid var(--line-7); }
+.legal__body h2 { margin: 1.8em 0 .6em; font-size: var(--t-sub); line-height: 1.4; } .legal__body :is(h3, h4) { margin: 1.5em 0 .5em; font-size: var(--t-lead); line-height: 1.5; }
+.legal__body a[href] { text-decoration: underline; text-underline-offset: .25em; }
+.legal__body img { max-width: 100%; height: auto; }
+.legal__wide { max-width: 100%; margin: 0 0 1.1em; overflow-x: auto; }
+.legal__wide table { min-width: 100%; border-collapse: collapse; }
+.legal__wide :is(th, td) { min-width: 7em; padding: 10px 12px; border: 1px solid var(--line-5); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.legal__wide caption { padding-bottom: 8px; text-align: left; }
+.legal__back { margin: 32px 0 0; }
+
 /* ---------- 15. Cart drawer ---------- */
 
 .drawer-root {

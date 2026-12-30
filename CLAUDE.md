@@ -119,7 +119,7 @@ catalog/   目錄資料（import-catalog.mjs 的輸入；範本附佔位範例�
 
 hash 路由。`applyHash()` 從 `location.hash` 推導 `state.route` / `state.cat` / `state.pslug`，`hashchange` 觸發重繪。導航用 `go(hash)` 或直接給 `<a href>`，**不要直接改 `state.route`**。商品路由用平台的 `slug`（`#/product/<slug>`），不是數字 id——本站不再擁有商品身份，平台在不同環境（mock／正式）會給同一個商品不同的數字 id，只有 `slug` 是穩定的。
 
-副作用寫在 `applyHash()` 裡，改動時要留意：進入 `product` 路由（或換 `pslug`）會重設商品設定器（`qty` / `size` / `msg` / `pinfo` / `pImg`）；離開 `checkout` 會清掉 `done`、`errors` 與 `submit`；進入 `order-status` 會觸發 `loadOrderStatus()`。
+副作用寫在 `applyHash()` 裡，改動時要留意：進入 `product` 路由（或換 `pslug`）會重設商品設定器（`qty` / `size` / `msg` / `pinfo` / `pImg`）；離開 `checkout` 會清掉 `done`、`errors` 與 `submit`（從結帳頁點開政策頁 `#/legal/...` 例外：`state.legalBack`，返回時表單與送出狀態都還在）；進入 `order-status` 會觸發 `loadOrderStatus()`。
 
 排序與搜尋是暫時狀態，刻意不進網址。
 
