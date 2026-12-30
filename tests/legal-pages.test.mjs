@@ -230,6 +230,39 @@ test('address book: an address half filled in is kept, and dropped when going so
   await t.go('#/legal/privacy'); await t.go('#/shop'); await t.go('#/account/addresses'); assert.doesNotMatch(t.ui.html(), /陳大文|id="ad-name"/);
 });
 
+test('my bookings: a change or cancel that was begun is kept, its outcome too, and dropped when going somewhere else', async () => {
+  let done; const day = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10), future = appt({ starts_at: `${day}T02:00:00Z`, ends_at: `${day}T03:00:00Z` });
+  const t = await open({ docs: ALL }, { hash: '#/', signedIn: true, setup: (fx) => {
+    healthy(fx); fx.handle(/^\/booking\/availability/, () => json(200, { slots: [], truncated: false, next_after: null }));
+    fx.handle(/^\/me\/booking\/appointments$/, () => json(200, { appointments: [future] })); fx.handle(/^\/me\/booking\/appointments\/5\/cancel$/, () => new Promise((r) => { done = r; }));
+  } });
+  const mine = () => t.go('#/account/bookings'), read = async () => { await t.go('#/legal/returns'); assert.match(t.ui.text(), /回到我的預約/); };
+  const begun = () => /data-act="actOpen" data-a="m:5\|resched"/.test(t.ui.html()) === false;   // the buttons give way to the step that is open
+  for (const kind of ['resched', 'cancel']) {
+    await mine(); assert.equal(begun(), false); t.ui.click('actOpen', 'm:5|' + kind); await t.ui.flush(); assert.equal(begun(), true, kind);
+    await read(); await mine(); assert.equal(begun(), true, kind + ' is still open');
+    await read(); await t.go('#/shop'); await mine(); assert.equal(begun(), false, kind + ' is dropped');
+  }
+  t.ui.click('actOpen', 'm:5|cancel'); await t.ui.flush(); t.ui.click('actConfirm'); await t.ui.flush(); await read();
+  done(json(200, { ...future, status: 'cancelled', cancelled_by: 'customer', deposit_refundable: false })); await t.ui.flush();
+  await mine(); assert.match(t.ui.text(), /這筆預約已取消/);
+});
+
+test('signing out after 前往付款 was pressed: nobody is taken to the payment page of that member', async () => {
+  for (const [at, act, arg, path] of [['#/order-status', 'payAgain', undefined, /^\/guest\/order\/payments$/], ['#/account/orders/5', 'payOrder', 5, /^\/orders\/5\/payments$/]]) for (const out of [true, false]) {
+    let pay; const t = await open({ docs: ALL }, { hash: '#/', signedIn: true, setup: (fx) => {
+      fx.handle(/^\/guest\/checkout$/, () => made()); fx.handle(/^\/guest\/order$/, () => json(200, order())); fx.handle(/^\/orders\/5$/, () => json(200, order())); fx.handle(/^\/orders\/5\/shipments/, () => json(200, { shipments: [] }));
+      fx.handle(/^\/auth\/logout$/, () => json(204, null));
+    } });
+    await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();   // its payment page cannot be opened: the order is there to be paid
+    t.fx.handle(path, () => new Promise((r) => { pay = r; })); await t.go(at); assert.match(t.ui.html(), new RegExp(`data-act="${act}"`)); const url = t.location.href;
+    t.ui.click(act, arg); await t.ui.flush(); assert.ok(pay, 'asked');
+    if (out) { await t.C.member.logout(); await t.ui.flush(); }
+    pay(json(201, { redirect_url: 'https://pay.example.test/' })); await t.ui.flush();
+    assert.equal(t.location.href, out ? url : 'https://pay.example.test/', `${act} ${out ? 'signed out' : 'still signed in'}`);
+  }
+});
+
 /* ---------- a late redraw ---------- */
 
 test('a late redraw keeps the text, the focus, the scrolled table and the line that is read; a changed text is drawn anew', async () => {

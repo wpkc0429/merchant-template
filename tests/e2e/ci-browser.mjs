@@ -26,7 +26,7 @@ export const SUITES = [
   ['tests/e2e/search-storefront.mjs', 70],       // v0.7.0 (D32): storefront search against a fake API, 88 checks when written
   ['tests/e2e/order-features-storefront.mjs', 60],   // discount code, address book, order cancel, e-mail verification against a fake API
   ['tests/e2e/mailbox-proof-storefront.mjs', 92],    // a platform that wants the mailbox verified first, against a fake API, 115 checks when written
-  ['tests/e2e/legal-pages-storefront.mjs', 80],     // policy pages against a fake API; the count is an estimate until the first run
+  ['tests/e2e/legal-pages-storefront.mjs', 128],    // policy pages (privacy, returns, delivery) against a fake API, 160 checks when written
   ['tests/e2e/link-contrast-storefront.mjs', 170],   // text of every link and button against its background, hover and focus too, 214 checks when written
   ['tests/e2e/html-scan-differential.mjs', 1],   // D24: the index.html tokenizer against the real browser (prints one ok line; a mismatch exits non-zero)
 ];

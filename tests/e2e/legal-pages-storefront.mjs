@@ -77,6 +77,13 @@ async function shot(page, name) {
   const small = await page.evaluate(() => [...document.querySelectorAll('[data-legal], .legal button, .legal__back a')].filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)).map((e) => e.outerHTML.slice(0, 80)));
   check(`${name} @${page.width}: links and buttons are at least 44px`, !small.length, small.join(' | '));
   await page.screenshot({ path: resolve(OUT, `${name}-${page.width}.png`), fullPage: true });
+  // the phone layout scrolls inside its frame: what is further down gets a picture of its own
+  for (const [part, sel] of [['table', '.legal__wide'], ['pay', '.summary__go'], ['end', '.site-footer']]) {
+    const el = page.locator(sel).first(); if (page.width > 700 || !(await el.count())) continue;
+    const was = await page.evaluate(() => document.querySelector('.app-body').scrollTop);
+    await el.evaluate((e) => e.scrollIntoView({ block: 'center' })); await page.screenshot({ path: resolve(OUT, `${name}-${page.width}-${part}.png`) });
+    await page.evaluate((y) => { document.querySelector('.app-body').scrollTop = y; }, was);
+  }
 }
 async function finish(page, name) {
   const csp = await page.evaluate(() => window.__csp);
@@ -98,6 +105,10 @@ try {
     check('a new tab gets no way back to this page; "#part" is no link', await page.getAttribute('.legal__body a[target]', 'rel') === 'noopener noreferrer' && await page.locator('.legal__body a[href^="#"]').count() === 0);
     check('the page that is open is marked', await page.getAttribute('footer [data-legal="returns"]', 'aria-current') === 'page');
     await shot(page, 'legal-page');
+    const at = () => page.evaluate(() => { const b = document.querySelector('.app-body'); return b ? b.scrollTop : window.scrollY; });
+    await page.evaluate(() => { const b = document.querySelector('.app-body'); if (b) b.scrollTop = 400; else window.scrollTo(0, 400); }); const y = await at();
+    await page.evaluate(() => { window.__h1 = document.querySelector('h1'); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); }); await settle(page, 100);
+    check('a redraw stays where the reader is', y > 300 && await at() === y && await page.evaluate(() => window.__h1 !== document.querySelector('h1')), `${y} -> ${await at()}`);
     await page.setViewportSize({ width: w === 360 ? 1280 : 360, height: 800 }); await settle(page); check('a redraw keeps the text and the focus', /測試內文/.test(await txt(page, '.legal__body')) && await focus(page) === 'H1');
     await page.setViewportSize({ width: w, height: 800 }); await settle(page);
     await page.goBack(); await settle(page); check('Back is the home page', new URL(page.url()).hash === '#/' && !(await page.locator('.legal').count()));
@@ -128,7 +139,11 @@ try {
     const was = await place(); answer(); await settle(page, 700); const is = await place();
     check('made: its number, in sight, with the way to it', /訂單編號 5。還沒有付款。/.test(await txt(page, '.legal__news')) && await page.evaluate(() => { const r = document.querySelector('.legal__news').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return r.top >= 0 && r.bottom <= innerHeight && !!e.closest('.legal__news'); }) && await page.locator('.legal__news a[href="#/checkout"]').isVisible());
     check('the line that is read stays where it was, and so does the focus', was.at > 300 && Math.abs(is.line - was.line) < 3 && await page.evaluate(() => !!document.activeElement.closest('.legal__body')), JSON.stringify([was, is])); await shot(page, 'legal-order-made');
+    const lit = async (sel) => { await page.hover(sel); await settle(page, 300); return page.evaluate((s) => getComputedStyle(document.querySelector(s)).color === getComputedStyle(document.querySelector(s).closest('div')).color, sel); };
+    check('its link stays readable under the mouse', await lit('.legal__news a'));
     await hash(page, '#/shop'); await settle(page, 2600); check('still told on another page, after a toast would be gone', /單號 5/.test(await txt(page, '[data-page-note]')) && await page.locator('[data-page-note] a').isVisible()); await shot(page, 'legal-order-left');
+    check('the footer can be scrolled out from under the message', await page.evaluate(() => { const b = document.querySelector('.app-body'), a = document.querySelector('footer [data-legal]'); if (b) b.scrollTop = 1e6; else window.scrollTo(0, 1e6); const r = a.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a; }));
+    check('its link stays readable under the mouse there too', await lit('[data-page-note] a'));
     await page.locator('[data-page-note] a').click(); await settle(page); check('its link goes to the order and closes it', new URL(page.url()).hash === '#/order-status' && !(await page.locator('[data-page-note]').count()));
     await finish(page, 'order made');
 
@@ -149,14 +164,17 @@ try {
     set({ docs: [page_('legal-privacy', evil, '<img src=x onerror="window.__pwn=8">標題', '<script>window.__pwn=9</script>摘要')] }); page = await open(w, '/#/legal/privacy');
     check('nothing ran, nothing was fetched', await page.evaluate(() => window.__pwn === undefined) && !page.asked.some((x) => /evil\.example/.test(x)), page.asked.filter((x) => /evil/.test(x)).join());
     check('only text is left', await page.evaluate(() => { const b = document.querySelector('.legal__body'); return !b.querySelector('script, style, img, iframe, svg, math, form, input, button, [onclick], [style], [data-act], a[href]') && /安全文字/.test(b.textContent) && !/__pwn/.test(b.textContent); }), await page.innerHTML('.legal__body'));
-    check('title and summary are text', await title(page) === '<img src=x onerror="window.__pwn=8">標題' && /<script>/.test(await txt(page, '.legal__lede')) && !(await page.locator('h1 img, footer img').count())); await shot(page, 'legal-hostile'); await finish(page, 'hostile');
+    check('title and summary are text', await title(page) === '<img src=x onerror="window.__pwn=8">標題' && /<script>/.test(await txt(page, '.legal__lede')) && !(await page.locator('h1 img, footer img').count())); await shot(page, 'legal-hostile');
+    // Reading the text apart (nothing of it is on the page yet) makes the browser report the <style> the policy of the site refused. That report, and no other.
+    const refused = await page.evaluate(() => window.__csp.splice(0)); page.errors = page.errors.filter((e) => !/^Applying inline style violates/.test(e));
+    check('the only thing the policy of the site had to refuse is the <style> element', refused.length > 0 && refused.every((r) => r === 'style-src-elem inline'), refused.join(' | ')); await finish(page, 'hostile');
 
     section(`Long words, wide tables, a long title @${w}`);
     const row = (t) => `<tr>${Array.from({ length: 8 }, (_, i) => `<${t}>欄位${i}內容</${t}>`).join('')}</tr>`, long = 'https://example.test/' + 'a'.repeat(300);
     set({ docs: [page_('legal-delivery', `${DRAFT}<p>${long}</p><p>${'【請填寫：'.repeat(3)}${'字'.repeat(400)}】</p><h2>${'W'.repeat(120)}</h2><table><caption>運費表</caption><thead>${row('th')}</thead><tbody>${row('td').repeat(3)}<tr><td colspan="8">${long}</td></tr></tbody></table><pre>${'p'.repeat(200)}</pre><table><tbody><tr><td>小</td></tr></tbody></table>`, '配送與運費' + 'X'.repeat(80), '摘要' + 'y'.repeat(200))] });
     page = await open(w, '/#/legal/delivery'); await shot(page, 'legal-long');
     const box = await page.evaluate(() => [...document.querySelectorAll('.legal__wide')].map((e) => ({ over: e.scrollWidth > e.clientWidth, tab: e.getAttribute('tabindex'), name: e.getAttribute('aria-label') })));
-    check('a table is in a box of its own, reachable with the keyboard exactly when it scrolls', box.length === 2 && box.every((b) => b.over === (b.tab === '0') && b.over === !!b.name) && box[0].over === (w === 360) && !box[1].over, JSON.stringify(box));
+    check('a table is in a box of its own, reachable with the keyboard exactly when it scrolls', box.length === 2 && box.every((b) => b.over === (b.tab === '0') && b.over === !!b.name) && box[0].over === (w === 360) && !box[1].over && await page.evaluate(() => document.querySelector('.legal__wide').scrollWidth < 1000), JSON.stringify(box));
     if (w === 360) { await page.locator('.legal__wide').first().focus(); await page.keyboard.press('ArrowRight'); await settle(page); check('the arrow keys scroll it', await page.evaluate(() => document.querySelector('.legal__wide').scrollLeft > 0));
       const left = await page.evaluate(() => { const b = document.querySelector('.legal__wide'); b.scrollLeft = 60; window.__box = b; return b.scrollLeft; });
       await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); }); await settle(page); check('a late redraw keeps its place and its focus', await page.evaluate((x) => { const b = document.querySelector('.legal__wide'); return b === window.__box && b.scrollLeft === x && document.activeElement === b; }, left)); }
