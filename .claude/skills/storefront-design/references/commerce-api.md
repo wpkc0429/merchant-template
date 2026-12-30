@@ -96,6 +96,9 @@ The platform's published documents (`global`, `home`, `story`, `faq`, `product-i
 | Function | Notes |
 | --- | --- |
 | `ready(keys?)` | Promise, never rejects; starts the single request (`keys` only matters in preview mode) |
+| `status()` | `'loading'`, `'ready'` (the list was read) or `'failed'` (nothing could be read so far). Tells "not published" from "could not be read" when `get()` is `null` |
+| `reload()` | asks again; resolves with `status()`, never rejects |
+| `page(key)` | `{ title, content }`: a document as a page of its own, with the title its owner gave it; `null` when missing |
 | `all()`, `get(key)` | published content by key, `null` when missing (not an error) |
 | `onChange(fn)` | returns unsubscribe; fires only on real change (not on 304) |
 | `isPreview()` | true while a `?content_preview=` token is active (the core shows the banner) |
@@ -105,6 +108,8 @@ The platform's published documents (`global`, `home`, `story`, `faq`, `product-i
 | `image(el, v)`, `safeImageSrc(v)` | src only from a known image origin (catalogue image origins or optional `SHOP_CONFIG.imageOrigin`) |
 
 Render content values only through `esc()` as text or these helpers. Failure, 429, a missing key or an unpublished document means the `content.js` default shows. `app.js` of the template does the overlay in `applyPlatformContent()` and waits at most 600 ms before the first paint.
+
+Policy pages: `legal-privacy`, `legal-returns`, `legal-delivery` (platform type `page`: `summary`, `body`) are not in `content.schema.json` and have no default copy. `app.js` links them (footer, checkout) and shows them at `#/legal/privacy`, `#/legal/returns`, `#/legal/delivery` only while they are published. Never write the text of one into the design layer.
 
 ## Config readable from design code
 

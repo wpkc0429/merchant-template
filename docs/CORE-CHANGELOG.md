@@ -24,6 +24,15 @@ Verify the mailbox first (human-reviewed core change; no version bump, tag or re
 
 Design-layer action: needed before the platform setting is turned on for the site. Copy from the template's `public/app.js`: the password step of `#/verify-email` (`verifyEmail`, `verifyView`), `resendBlock`, `mailboxView` (shown by `accountPanel` and `acctShell`) with `mailboxDone`, `mailboxCheck` and `mailboxArrived` (and the lines on `onTitle` in `render`), the notices in checkout and booking, and the two sentences about mails that are not sent again (`resendVerify`, `forgotView`). Also copy the line `a.btn-primary:not(.auth-btn--ghost):hover` from `public/styles.css`: without it the text of a link that looks like a button disappears under the mouse.
 
+### Policy pages: privacy, returns, delivery
+
+The platform's documents `legal-privacy`, `legal-returns` and `legal-delivery` (type `page`) on the storefront. A page appears once its body is published in the admin; before that there is no link and no page, and a site that never publishes one looks as before.
+
+* `content.js`: new `status()`, `reload()` and `page(key)`, added to `public/commerce/public-api.json`. Everything that was there works as before.
+* `content.js`, preview: the documents the design layer asked for in `ready(keys)` are read first. Before, a site with 20 or more published documents never showed the draft of one that was not published yet.
+
+Design-layer action: to show the pages, copy from the template's `public/app.js`: `LEGAL` and the longer `CONTENT_KEYS`, the route `legal` with the lines on `legalFrom` and `legalBack` in `applyHash`, everything under "Policy pages" (`legalLinks` is used in `footer` and `checkoutView`), the lines on `holdLegal`, `fillLegal` and `steadyLegal` in `render`, `retryLegal`, `contentSettled`, and the order answers that arrive while such a page is open (`tell`, `orderMade`, `orderNotMade`, `orderNews`, `orderShown`, `orderLeft` in the order submission part, `orderFor` in `forgetOrder`); and section 14b of `public/styles.css`. A site that copies nothing keeps working.
+
 ## v0.15.0 (2026-12-29)
 
 One release for everything merged after v0.14.3: the platform API names, DESIGN.md format 2, font packs, booking, the shopper features (discount code, address book, cancelling an order, e-mail verification), choices of any name, the content editor, payment safety in the admin, and brochure sites. Each part below has its own design-layer line.

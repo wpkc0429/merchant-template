@@ -85,7 +85,7 @@ test('check-layers: index.html must load content-allowlist.js and content.js, in
 test('check-layers: public-api.json must list exactly what ShopCommerce.content exports', () => {
   const m = fresh(); const d = m.dir;
   const api = JSON.parse(read(d, 'public/commerce/public-api.json'));
-  assert.deepEqual(api['ShopCommerce.content'].slice().sort(), ['all', 'get', 'image', 'isPreview', 'link', 'onChange', 'ready', 'richText', 'safeHref', 'safeImageSrc', 'text']);
+  assert.deepEqual(api['ShopCommerce.content'].slice().sort(), ['all', 'get', 'image', 'isPreview', 'link', 'onChange', 'page', 'ready', 'reload', 'richText', 'safeHref', 'safeImageSrc', 'status', 'text']);
   api['ShopCommerce.content'].push('hidden');
   write(d, 'public/commerce/public-api.json', JSON.stringify(api, null, 2));
   const r = layers(d);

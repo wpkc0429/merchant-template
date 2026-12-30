@@ -552,6 +552,36 @@ a.btn-primary:not(.auth-btn--ghost):hover { color: var(--paper); }   /* a link: 
   color: var(--muted);
 }
 
+/* ---------- 14b. Policy pages and the links to them ---------- */
+
+.site-footer__inner { flex-wrap: wrap; }
+.legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; font-size: var(--t-note); }
+.legal-links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--ink-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .35em; overflow-wrap: anywhere; }
+.legal-links a:hover, .legal-links a[aria-current] { color: var(--ink); }
+.site-footer .legal-links, .legal-links span { flex-basis: 100%; }
+.summary__go .legal-links { margin-top: 8px; color: var(--ink-soft); }
+.legal h1 { max-width: 800px; overflow-wrap: anywhere; }
+.legal button.rule-link { padding-inline: 0; }
+.legal__lede { max-width: 800px; margin-bottom: 28px; white-space: pre-line; overflow-wrap: anywhere; }
+.legal__body { max-width: 800px; font-size: var(--t-body); line-height: 1.9; overflow-wrap: anywhere; }
+.legal__body > :first-child { margin-top: 0; }
+.legal__body :is(p, ul, ol, blockquote, hr) { margin: 0 0 1.1em; }
+.legal__body :is(ul, ol) { padding-left: 1.5em; } .legal__body ul { list-style: disc; } .legal__body ol { list-style: decimal; }
+.legal__body li > :is(ul, ol) { margin: .3em 0 0; }
+.legal__body blockquote { padding-left: 16px; border-left: 3px solid var(--line-7); }
+.legal__body h2 { margin: 1.8em 0 .6em; font-size: var(--t-sub); line-height: 1.4; } .legal__body :is(h3, h4) { margin: 1.5em 0 .5em; font-size: var(--t-lead); line-height: 1.5; }
+.legal__body a[href] { text-decoration: underline; text-underline-offset: .25em; }
+.legal__body img { max-width: 100%; height: auto; }
+.legal__wide { max-width: 100%; margin: 0 0 1.1em; overflow-x: auto; }
+.legal__wide table { min-width: 100%; border-collapse: collapse; }
+.legal__wide :is(th, td) { min-width: 5em; padding: 10px 12px; border: 1px solid var(--line-5); text-align: left; vertical-align: top; }
+.legal__wide caption { padding-bottom: 8px; text-align: left; }
+.legal__back { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 32px 0 0; }
+.legal__news { position: sticky; z-index: 2; top: 84px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; max-width: 800px; margin: 0 0 24px; padding: 10px 18px; border-radius: 16px; background: var(--ink); color: var(--paper); line-height: 1.6; overflow-wrap: anywhere; }
+.legal__news p { flex: 1 1 14em; margin: 6px 0; }
+.legal__news a, .page-note a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: inherit; text-decoration: underline; text-underline-offset: .3em; }
+.phone .legal__news { top: 8px; }
+
 /* ---------- 15. Cart drawer ---------- */
 
 .drawer-root {
@@ -1026,6 +1056,8 @@ select.field-input { appearance: auto; text-overflow: ellipsis; }
 .page-note { position: fixed; right: 0; bottom: 34px; left: 0; z-index: 69; display: flex; align-items: center; gap: 16px; width: fit-content; max-width: min(560px, calc(100vw - 32px)); margin-inline: auto; padding: 14px 14px 14px 22px; border-radius: 16px; background: var(--ink); color: var(--paper); line-height: 1.6; }
 .page-note p { margin: 0; }
 .page-note button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--btn-r); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* room to scroll the policy links at the end of the page out from under it */
+.page:has(.legal-links):has(~ .page-note), .phone:has(.legal-links):has(~ .page-note) .app-body { padding-bottom: 130px; }
 .phone ~ .page-note { bottom: calc(var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
 .phone:has(.m-buybar) ~ .page-note { bottom: calc(var(--buybar-h) + var(--tabbar-h) + max(8px, env(safe-area-inset-bottom)) + 12px); }
 

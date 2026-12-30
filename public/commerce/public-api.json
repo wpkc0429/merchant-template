@@ -36,7 +36,7 @@
     "dateTime", "range", "dayLabel", "dayLabelLong", "addDays", "diffDays"
   ],
   "ShopCommerce.content": [
-    "ready", "all", "get", "onChange", "isPreview",
+    "ready", "status", "reload", "all", "get", "page", "onChange", "isPreview",
     "text", "richText", "link", "image", "safeHref", "safeImageSrc"
   ],
   "config": ["showPrices", "featuredCategory"]
