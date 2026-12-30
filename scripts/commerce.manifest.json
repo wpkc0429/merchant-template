@@ -5,10 +5,10 @@
   "public/commerce/checkout.js": "115a447980dab9f1c3f1efbf72969a729eb1024fa2c2b45675cc83b4be08e190",
   "public/commerce/content-allowlist.js": "c23ab8736a8ecc30301035827890a73bc654b805fb6457498c2cbca8e449fc4d",
   "public/commerce/content-allowlist.json": "61b53075c279364f7d1382f877c6a8d0d3d23e50b837e5c3c80d337e1c528541",
-  "public/commerce/content.js": "cffcb7b1c6385ec93a25749ae5bcdbfafc30592a73e55a9b7b085d3e21ff6fce",
+  "public/commerce/content.js": "3d112f8e739e20fe868987153f4238584313a2991d97343159f86726dcd772aa",
   "public/commerce/local-config.js": "d248837ecb68d3e9156609e479868971fe9a63a40640afbf805007e4191904a5",
   "public/commerce/member.js": "c674fb8bcef3cfcc509bdd76a0e9f6cfa32f90af3df3495a0bf7f6327099dcaa",
-  "public/commerce/public-api.json": "4ddfe430990d252bb5b1a5d3901af3a56eba708a7f3bcafc40876d9f05b26618",
+  "public/commerce/public-api.json": "28975c2046adbeaecff77da5b80b01d9bdd4110e9b48edf3c766a4701702750d",
   "public/commerce/variants.js": "c713feb359f7c700c2f364e7cbfab5420def4c27156c2023c20d88f027e2bfbb",
   "public/config.js": "108165659b2539663ed89e188b3d1077a5475404429d682348b806eff4e7915d"
 }
