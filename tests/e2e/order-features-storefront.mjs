@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Real-browser test of the shopper features added on top of the member storefront: discount code, address book, cancelling an order, e-mail
-// verification. FAKE API only (no platform stack, no database). Template-only. Same set-up as member-storefront.mjs:
+// Real-browser test of the shopper features added on top of the member storefront: discount code, address book, cancelling an order, refund
+// progress, e-mail verification. FAKE API only (no platform stack, no database). Template-only. Same set-up as member-storefront.mjs:
 //   E2E_OUT=<screenshot dir> node tests/e2e/order-features-storefront.mjs
 // Every screen is opened at 390 and 1280 px (screenshot, no sideways scroll, no CSP violation, no page error); the parts a fake DOM cannot
 // prove are here: the native dialog (focus kept inside, Esc, focus returned), the address bar and the history, keyboard only operation.
@@ -28,6 +28,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const PRODUCT = { id: 2, slug: 'rose', title: '玫瑰花束', subtitle: '', description: '', status: 1, images: [], categories: [], skus: [{ id: 21, sku_code: 'R-M', options: { size: 'M' }, price_amount: 1200, currency: 'TWD', stock_qty: 5, is_active: true }] };
 const orderOf = (id, over) => ({ id, status: 0, payment_status: 0, fulfillment_status: 0, currency: 'TWD', subtotal_amount: 1200, discount_amount: 0, member_tier_name: null, shipping_fee: 100, total_amount: 1300, created_at: '2027-01-05T08:00:00Z', can_cancel: true, cancel_blocked_reason: null, cancelled_by: null, refund_state: 0,
   items: [{ id: id * 10, product_id: 2, product_title: '玫瑰花束', sku_id: 21, sku_code: 'R-M', options: { size: 'M' }, quantity: 1, price_amount: 1200, currency: 'TWD', line_total: 1200, gift_message: '', status: 0 }], ...over });
+const TIMEOUT = { status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', cancelled_by: null, cancel_reason_code: 'unpaid_timeout' };
 const fresh = () => ({
   on: true, verified: false, log: [], next: 10, refresh: new Set(), cancelDelay: 0, cancelDrop: false,
   addresses: [{ id: 1, label: '家裡', recipient_name: '王小明', phone: '0912345678', line1: '台北市中正區測試路 1 號', line2: null, city: '', postal_code: '', country: '', is_default: true },
@@ -62,6 +63,9 @@ const fake = http.createServer(async (req, res) => {
     S.orders.set(o.id, o);
     return send(201, { order: o, order_access_token: 'tok_' + o.id, token_type: 'Bearer', expires_in: 86400 });
   }
+  // an order the platform cancelled between the page and the button: 409, and the next read shows it
+  const late = (o) => { S.orders.set(o.id, { ...o, ...TIMEOUT }); return err(409, 'conflict', { details: { code: 'order_cancelled' } }); };
+  if (p === '/guest/order/payments' && S.late) return late(S.orders.get(+bearer.slice(4)));
   if (p === '/guest/order/payments') return send(201, { redirect_url: API + '/pay-ok' });
   const g = /^tok_(\d+)$/.exec(bearer);
   const cancel = async (o) => {
@@ -90,9 +94,10 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/me') return send(200, { id: 7, email: 'ann@example.test', ...(S.on ? { email_verified: S.verified } : {}) });
   if (p === '/points') return send(200, { points: 34, level: null });
   if (p === '/orders') return send(200, { orders: [...S.orders.values()], page: 1, page_size: 10, total: S.orders.size });
-  const m = /^\/orders\/(\d+)(\/shipments|\/cancel)?$/.exec(p), o = m && S.orders.get(+m[1]);
+  const m = /^\/orders\/(\d+)(\/shipments|\/cancel|\/payments)?$/.exec(p), o = m && S.orders.get(+m[1]);
   if (!o) return err(404, 'not_found');
   if (m[2] === '/shipments') return send(200, { shipments: [] });
+  if (m[2] === '/payments') return S.late ? late(o) : send(201, { redirect_url: API + '/pay-ok' });
   return m[2] === '/cancel' ? cancel(o) : send(200, o);
 });
 await new Promise((r) => fake.listen(API_PORT, '127.0.0.1', r));
@@ -211,6 +216,33 @@ try {
     check('left while it was sent: told on the other page, still there after a toast is gone, focused', (await txt(page, '[data-page-note]')).includes('訂單 #78：訂單已取消。') && await page.evaluate(() => document.activeElement.hasAttribute('data-page-note')));
     await shot(page, 'cancel-10-note'); await page.click('[data-act="closeNote"]'); check('closed', !(await page.locator('[data-page-note]').count()));
     await finish(page, 'cancel guest');
+
+    const narrow = size[0] === 390 ? [360, 740] : size;   // the smallest phone
+    section(`Refund progress, cancelled for not being paid @${narrow[0]}`);
+    S = fresh(); page = await open(narrow); await login(page);
+    const REFUNDS = [[11, { payment_status: 1, status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', refund_state: 1, refund: { status: 'processing', refunded_amount: null, refunded_on: null } }],
+      [12, { payment_status: 1, refund_state: 1, can_cancel: false, cancel_blocked_reason: 'refunding', refund: { status: 'processing', refunded_amount: 300, refunded_on: '2027-01-09' } }],
+      [13, { payment_status: 1, status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled', refund_state: 2, refund: { status: 'refunded', refunded_amount: 1300, refunded_on: '2027-01-10' } }]];
+    for (const [id, over] of REFUNDS) S.orders.set(id, orderOf(id, over));
+    S.orders.set(14, orderOf(14, TIMEOUT)); S.orders.set(15, orderOf(15));
+    const guestPage = await open(narrow); await guestPage.goto(SITE + '/');
+    // the same order, as a member and as a guest
+    for (const [who, pg] of [['member', page], ['guest', guestPage]]) {
+      const show = async (id) => { if (who === 'member') return hash(pg, '#/account/orders/' + id); await hash(pg, '#/'); await pg.evaluate((x) => sessionStorage.setItem('shopcommerce:orderAccessToken', 'tok_' + x), id); return hash(pg, '#/order-status'); };
+      const row = (label) => pg.evaluate((l) => { const r = [...document.querySelectorAll('.account-row')].find((e) => e.firstElementChild.textContent === l); return r ? r.lastElementChild.textContent : null; }, label);
+      const rows = async () => [await row('退款狀態'), await row('目前已退金額'), await row('已退金額'), await row('最近退款日期')].join('|');
+      await show(11); check(`${who}: refund running, nothing recorded: only the state, once`, await rows() === '退款處理中|||' && (await txt(pg)).split('退款處理中').length === 2, await rows()); await shot(pg, `refund-1-${who}-processing`);
+      await show(12); check(`${who}: a part is returned: still running, "so far"`, await rows() === '退款處理中|NT$300||2027-01-09' && !(await txt(pg)).includes('已退款'), await rows()); await shot(pg, `refund-2-${who}-part`);
+      await show(13); check(`${who}: returned, with amount and date`, await rows() === '已退款||NT$1,300|2027-01-10', await rows()); await shot(pg, `refund-3-${who}-done`);
+      await show(14); check(`${who}: not paid in time: the reason and the way back`, (await txt(pg)).includes('超過付款期限，系統已自動取消') && await pg.locator('main a[href="#/shop"], .simple-page a[href="#/shop"], .auth-notice a[href="#/shop"]').filter({ hasText: '重新選購' }).count() === 1); await shot(pg, `timeout-1-${who}`);
+      S.orders.set(15, orderOf(15)); S.late = true; await show(15);
+      await pg.focus('[data-act="payOrder"], [data-act="payAgain"]'); await pg.keyboard.press('Enter'); await settle(pg, 500); S.late = false;
+      check(`${who}: paid too late: said and focused, the order is shown cancelled, no button to pay`, (await txt(pg, '[data-cancel-note]')).includes('這張訂單已取消，請重新下單。') && await pg.evaluate(() => document.activeElement.hasAttribute('data-cancel-note')) &&
+        await row('訂單狀態') === '已取消' && !(await pg.locator('[data-act="payOrder"], [data-act="payAgain"]').count())); await shot(pg, `timeout-2-${who}-pay`);
+      const link = pg.locator('.auth-notice a').filter({ hasText: '重新選購' }); check(`${who}: one link, high enough for a finger`, await link.count() === 1 && (await link.boundingBox()).height >= 44);
+      await link.click(); await settle(pg); check(`${who}: it opens the products`, new URL(pg.url()).hash === '#/shop');
+      await finish(pg, `refund ${who}`);
+    }
 
     section(`E-mail verification @${size[0]}`);
     S = fresh(); page = await open(size); const from = urls.length;

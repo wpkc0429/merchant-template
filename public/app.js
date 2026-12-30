@@ -1748,11 +1748,12 @@
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '<h1>訂單 #' + esc(o.id) + '</h1>' + cancelNote(s) + (s.cancelNote ? '' : refundBanner(o)) +
+      '<h1>訂單 #' + esc(o.id) + '</h1>' + orderNotes(s) +
       '<div class="account-card">' +
         '<div class="account-rows">' +
           (o.status === 1 ? '<div class="account-row"><span>訂單狀態</span><span>已取消</span></div>' : '') +
           '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
+          refundRows(o) +
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
           (o.promo_code ? promoRow(o) : '') +
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
@@ -2326,12 +2327,41 @@
     if (reason === 'order_changed') return '訂單狀態剛剛有變動，請重新整理後再試。';
     return reason && reason !== 'already_cancelled' ? CANCEL_BLOCKED : '';
   }
-  function refundText(o) { return o.status !== 1 ? '' : (o.refund_state === 1 ? '已取消，退款處理中' : (o.refund_state === 2 ? '已取消，款項已退回' : '')); }
+  // How far a refund is (`refund` of a single order). null = the platform says nothing about it: the older refund_state is used, as before.
+  // The amount is what was returned so far, never "all of it"; amount and date are missing when the site did not record them.
+  function refundOf(o) {
+    var r = o.refund;
+    if (!r || (r.status !== 'processing' && r.status !== 'refunded')) return null;
+    return { done: r.status === 'refunded', amount: Number.isSafeInteger(r.refunded_amount) && r.refunded_amount > 0 ? r.refunded_amount : 0,
+      on: /^\d{4}-\d{2}-\d{2}$/.test(r.refunded_on) ? r.refunded_on : '' };
+  }
+  function refundRows(o) {
+    var r = refundOf(o);
+    function row(k, v) { return '<div class="account-row"><span>' + k + '</span><span>' + esc(v) + '</span></div>'; }
+    return !r ? '' : row('退款狀態', r.done ? '已退款' : '退款處理中') +
+      (r.amount ? row(r.done ? '已退金額' : '目前已退金額', money(r.amount)) : '') + (r.on ? row('最近退款日期', r.on) : '');
+  }
+  function refundText(o) {
+    var r = refundOf(o);
+    if (r) return o.status === 1 && !r.done ? '已取消，退款處理中' : '';
+    return o.status !== 1 ? '' : (o.refund_state === 1 ? '已取消，退款處理中' : (o.refund_state === 2 ? '已取消，款項已退回' : ''));
+  }
   function refundBanner(o) {
-    var t = refundText(o);
+    var t = refundOf(o) ? '' : refundText(o);   // the rows of the order say it
     return t ? '<div class="auth-notice">' + t + '</div>' : '';
   }
-  function cancelNote(d) { return d.cancelNote ? '<div class="auth-notice" role="status" tabindex="-1" data-cancel-note>' + esc(d.cancelNote) + '</div>' : ''; }
+  // Nobody paid in time and the platform cancelled the order by itself. Only this code means it: without it nothing is guessed.
+  function timedOut(o) { return o.status === 1 && o.cancel_reason_code === 'unpaid_timeout'; }
+  var SHOP_AGAIN = '<div><a class="rule-link" href="#/shop">重新選購</a></div>';
+  function cancelNote(d) { return d.cancelNote ? '<div class="auth-notice" role="status" tabindex="-1" data-cancel-note>' + esc(d.cancelNote) + (d.payGone && !timedOut(d.order) ? SHOP_AGAIN : '') + '</div>' : ''; }
+  // Above the order: what just happened, why it was cancelled, and the refund (unless the first one says that already).
+  function orderNotes(d) {
+    return cancelNote(d) + (timedOut(d.order) ? '<div class="auth-notice">超過付款期限，系統已自動取消' + SHOP_AGAIN + '</div>' : '') + (d.cancelNote && !d.payGone ? '' : refundBanner(d.order));
+  }
+  // The payment page could not be opened. The platform refuses an order that was cancelled meanwhile, so the order is read again: when it is
+  // cancelled, the page shows it as it is now.
+  var PAY_GONE = '這張訂單已取消，請重新下單。';
+  function showPayGone(d, order) { d.order = order; d.cancelNote = PAY_GONE; d.payGone = true; d.notice = ''; state.bk.focus = '[data-cancel-note]'; }
   function cancelBlock(d) {
     var o = d.order;
     if (o.status === 1) return '';
@@ -2353,12 +2383,12 @@
   function cancelCurrent() {
     var member = state.route === 'account-order', d = member ? state.acct.order : state.orderStatus;
     if (d.status !== 'ready' || d.cancelling || d.busy || (!member && state.paying === 'busy')) return;
-    d.cancelling = true; d.cancelNote = '';
+    d.cancelling = true; d.cancelNote = ''; d.payGone = false;
     render();
     var id = String(d.order.id);
     Commerce.checkout.confirmCancel(id, { guest: !member }).then(function (r) {
       d.cancelling = false;
-      if (r.order) d.order = Object.assign({}, d.order, r.order);
+      if (r.order) d.order = Object.assign({}, d.order, { refund: null }, r.order);   // the answer of a cancel has no `refund`: what was read before it is out of date
       if (d !== (member ? state.acct.order : state.orderStatus) || state.route !== (member ? 'account-order' : 'order-status')) {   // the visitor moved on
         if (r.kind === 'dismissed') return;
         state.pageNoteTo = null; state.pageNote = '訂單 #' + id + '：' + cancelText(r);
@@ -2383,6 +2413,7 @@
       '<div class="account-row"><span>下單日期</span><span>' + esc(dateOf(o.created_at)) + '</span></div>' +
       '<div class="account-row"><span>訂單狀態</span><span>' + esc(o.status === 1 ? '已取消' : '進行中') + '</span></div>' +
       '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
+      refundRows(o) +
       '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
       (typeof o.subtotal_amount === 'number' ? '<div class="account-row"><span>商品小計</span><span>' + esc(money(o.subtotal_amount)) + '</span></div>' : '') +
       discountRows(o) +
@@ -2395,7 +2426,7 @@
       '<button class="btn-primary auth-btn' + (unpaid ? ' auth-btn--ghost' : '') + '" data-act="rebuy">再買一次</button>' +
       cancelBlock(d) +
     '</div>';
-    return acctShell('ORDER', '訂單 #' + o.id, cancelNote(d) + (d.cancelNote ? '' : refundBanner(o)) +
+    return acctShell('ORDER', '訂單 #' + o.id, orderNotes(d) +
       '<div class="account-card">' + rows + orderItemsHtml(o) + shipmentsHtml(d.ships) + '</div>' + notice + buttons,
       '#/account/orders');
   }
@@ -3992,6 +4023,7 @@
     render();
   }
 
+  var goneToken = '';   // the order the confirm screen could not pay any more: its page says why
   // note: a sentence to show above the order once it is loaded.
   function loadOrderStatus(note) {
     var d = state.orderStatus = { status: 'loading', order: null, error: '' };
@@ -4000,6 +4032,8 @@
       if (r.ok) {
         state.orderStatus = { status: 'ready', order: r.order, token: r.token, error: '', cancelNote: note || '' };
         if (note) state.bk.focus = '[data-cancel-note]';
+        if (goneToken && goneToken === r.token && r.order.status === 1) showPayGone(state.orderStatus, r.order);
+        goneToken = '';
       } else if (r.reason === 'no_token') {
         state.orderStatus = {
           status: 'error', order: null,
@@ -4122,10 +4156,21 @@
       if (!token) { state.paying = 'failed'; render(); return; }
       state.paying = 'busy';
       render();
-      var mine = orderFor;
+      var mine = orderFor, route = state.route, d = state.orderStatus, st = state.submit;
+      function gone() { return mine !== orderFor || route !== state.route || d !== state.orderStatus || st !== state.submit; }
       Commerce.checkout.startPayment(token).then(function (r) {
         if (mine !== orderFor) return;   // that member signed out
-        if (r.kind === 'failed') { state.paying = 'failed'; render(); return; }
+        if (r.kind === 'failed') {
+          if (gone()) return;
+          return Commerce.checkout.loadOrderStatus().then(function (x) {
+            if (gone()) return;
+            var cancelled = x.ok && x.token === token && x.order.status === 1;   // another token was stored meanwhile: that is another order
+            state.paying = cancelled ? '' : 'failed';
+            if (cancelled && route === 'checkout') { goneToken = token; location.hash = '#/order-status'; return; }
+            if (cancelled) showPayGone(d, x.order);
+            render();
+          });
+        }
         Commerce.checkout.redirectToPayment(r);   // leaves the page
       });
     },
@@ -4241,9 +4286,15 @@
       Commerce.member.startPayment(id).then(function (r) {
         if (mine !== orderFor) return;   // that member signed out
         if (r.kind === 'failed') {
-          d.busy = false; d.notice = ['暫時無法建立付款連結，請稍後再試，或與我們聯繫。'];
-          render();
-          return;
+          return Commerce.member.loadOrder(id).then(function (x) {
+            if (mine !== orderFor) return;
+            d.busy = false;
+            if (x.ok && String(x.order.id) === String(id) && x.order.status === 1) {
+              if (d !== state.acct.order || state.route !== 'account-order') return;   // the visitor moved on
+              showPayGone(d, x.order);
+            } else d.notice = ['暫時無法建立付款連結，請稍後再試，或與我們聯繫。'];
+            render();
+          });
         }
         Commerce.checkout.redirectToPayment(r);   // leaves the page
       });
