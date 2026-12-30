@@ -33,6 +33,16 @@ The platform's documents `legal-privacy`, `legal-returns` and `legal-delivery` (
 
 Design-layer action: to show the pages, copy from the template's `public/app.js`: `LEGAL` and the longer `CONTENT_KEYS`, the route `legal` with the lines on `legalFrom` and `legalBack` in `applyHash`, everything under "Policy pages" (`legalLinks` is used in `footer` and `checkoutView`), the lines on `holdLegal`, `fillLegal` and `steadyLegal` in `render`, `retryLegal`, `contentSettled`, and the order answers that arrive while such a page is open (`tell`, `orderMade`, `orderNotMade`, `orderNews`, `orderShown`, `orderLeft` in the order submission part, `orderFor` in `forgetOrder`); and section 14b of `public/styles.css`. A site that copies nothing keeps working.
 
+### The single order: refund progress, cancelled for not being paid
+
+Screens only: nothing in `public/commerce/` changes. For members (`#/account/orders/{id}`) and guests (`#/order-status`). A platform that sends none of the keys below shows the page as before.
+
+* `refund` (`status`, `refunded_amount`, `refunded_on`): rows with the state, the amount returned so far and the latest date. Amount and date are left out when they are `null`. No key, or `null`: nothing new, and the older sentence from `refund_state` stays.
+* `cancel_reason_code: "unpaid_timeout"`: why the order was cancelled, with a link back to the products. No other cancelled order says this.
+* Paying an order that was cancelled meanwhile: `startPayment` only answers `failed`, so the page reads the order again and, when it is cancelled, says so and shows it as it is now. Any other failure keeps its sentence. One extra read after a failed payment start.
+
+Design-layer action: to show this, copy from the template's `public/app.js`: `refundOf`, `refundRows` (used in `orderStatusView` and `orderDetailView`, under the payment state), `refundText`, `refundBanner`, `timedOut`, `SHOP_AGAIN`, `cancelNote`, `orderNotes` (it replaces `cancelNote` and `refundBanner` at the top of both views), `PAY_GONE`, `showPayGone`, the two changed lines in `cancelCurrent`, `goneToken` with its lines in `loadOrderStatus`, and `payAgain` and `payOrder` in the actions. No change in `public/styles.css`. A site that copies nothing keeps working, but for an order that was refunded in part it can still say 「已取消，款項已退回」: copy at least `refundOf`, `refundText` and `refundBanner` before the platform starts to send `refund`.
+
 ## v0.15.0 (2026-12-29)
 
 One release for everything merged after v0.14.3: the platform API names, DESIGN.md format 2, font packs, booking, the shopper features (discount code, address book, cancelling an order, e-mail verification), choices of any name, the content editor, payment safety in the admin, and brochure sites. Each part below has its own design-layer line.
