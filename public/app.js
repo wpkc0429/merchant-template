@@ -533,7 +533,7 @@
     state.done = false;
     state.errors = {};
     state.submit = { status: t.busy ? 'pending' : 'idle', key: t.key,
-      error: t.maybe && !t.busy ? UNSURE + SAME_AGAIN : '', order: null, token: '', paymentIssue: '' };
+      error: t.maybe && !t.busy ? UNSURE + SAME_AGAIN : '', order: null, token: '', paymentIssue: '', unsure: t.maybe && !t.busy };   // unsure: what this page knows of has no clear answer
     if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }   // the page says it now
   }
 
@@ -3864,7 +3864,7 @@
 
     var t = Commerce.checkout.attempt(state.submit.key), key = state.submit.key = t.key, mine = orderFor;   // another tab may have sent one since checkout was entered
     state.submit.status = 'pending';
-    state.submit.closed = false;
+    state.submit.closed = '';
     state.submit.error = '';
     render();
 
@@ -3925,7 +3925,8 @@
     // response never touches the screen or the route — except a created order,
     // whose cart the commerce layer has already cleared.
     var expired = key !== state.submit.key, open = r.open, mine = orderFor;
-    if (!expired) state.submit.closed = !open;   // this key is done with, whatever the storage says
+    // closed: the answer settled the attempt. 'free': the key may be used by another tab now. 'stay': the way out leads over a new entry into checkout, never a new key here.
+    if (!expired) { state.submit.unsure = !!open; state.submit.closed = open ? '' : /^idempotency_key_/.test(r.code || '') ? 'stay' : 'free'; }
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
@@ -4571,9 +4572,14 @@
     state.paying = '';
     if (state.submit.status === 'redirecting') { state.submit.status = 'idle'; state.submit.paymentIssue = 'left'; state.done = true; if (state.route === 'legal') state.submit.news = orderMade(state.submit.order, 'left'); }
     // Frozen while another tab went on with the key: a page that hears nothing may not send with it.
-    if ((state.route === 'checkout' || state.legalFrom === 'checkout') && !submitLocked() && !state.done && !state.submit.closed && Commerce.checkout.attempt().key !== state.submit.key) {
-      resetCheckout();
-      if (!state.submit.error) state.submit.error = '你可能已經在另一個分頁送出訂單。' + NEW_HERE;
+    if ((state.route === 'checkout' || state.legalFrom === 'checkout') && !submitLocked() && !state.done && state.submit.closed !== 'stay') {
+      var now = Commerce.checkout.attempt().key, unsure = state.submit.unsure;
+      if (state.submit.closed) state.submit.key = now;   // refused before: what the form says about it stays
+      else if (now !== state.submit.key) {
+        resetCheckout();
+        if (unsure) state.submit.error = LOOK_FIRST;   // sent from here, and nobody knows what became of it
+        else if (!state.submit.error) state.submit.error = '你可能已經在另一個分頁送出訂單。' + NEW_HERE;
+      }
     }
     if (state.route === 'order-status') loadOrderStatus();
     render();

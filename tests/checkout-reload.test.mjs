@@ -161,12 +161,31 @@ test('a frozen page (back/forward cache) that comes back asks again: not a used 
   const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); }, MAY = '你可能已經在另一個分頁送出訂單。在這裡送出，會是另一筆新訂單。';
   for (const sent of [false, true]) {   // the frozen page had sent it itself, or only shared the key
     const t = await open(); if (sent) await t.send('lost'); t.close(); const u = await tab(t); await u.send(); await back(t);
-    t.has(MAY); t.hasNot('還不確定'); await t.send(); assert.ok(!u.keys().includes(t.keys().at(-1)), 'a key of its own'); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
+    t.has(sent ? LOOK : MAY); t.hasNot(sent ? MAY : '還不確定'); await t.send(); assert.ok(!u.keys().includes(t.keys().at(-1)), 'a key of its own'); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
   }
   const t = await open(); t.close(); await back(t); t.hasNot(MAY); await t.send('lost'); t.close(); await back(t); t.has(OPEN); t.hasNot(MAY);
   const u = await open(); u.close(); const v = await tab(u); await v.send(() => errBody(422, 'checkout_unavailable')); await v.again(); await v.send('lost'); await back(u); u.has(OPEN);   // another attempt is open: that one
   const w = await open(); await w.send('lost'); w.type('name', '王大明'); await w.send(); await back(w); w.has(WAY_OUT); w.hasNot(MAY);
   for (const send of [false, true]) { const x = await open({ enter: false }); x.store.fail = 'all'; await x.go('#/checkout'); x.fill(); if (send) await x.send('lost'); await back(x); x.hasNot(MAY, 'blocked storage'); if (send) x.has(OPEN); await x.send(); assert.equal(new Set(x.keys()).size, 1); }
+});
+
+test('frozen without an answer, and another tab closed the attempt with other content: the own order is what is uncertain', async () => {
+  for (const reload1 of [false, true]) {   // sent by this page, or by this one before a reload
+    let t = await open(); await t.send('lost'); if (reload1) t = await reload(t); t.close(); const u = await tab(t); u.type('name', '王大明'); await u.send(); u.has(WAY_OUT); u.close();
+    t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); t.has(LOOK); t.hasNot('另一個分頁'); t.hasNot('不會變成兩筆訂單');
+  }
+});
+
+test('refused, then frozen while another tab used the key: a new key, and the form still says what was wrong', async () => {
+  const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); };
+  for (const [refusal, say] of [[() => errBody(422, 'checkout_unavailable'), '目前無法為此帳號完成結帳'], [() => errBody(422, 'validation_failed', { details: [{ pointer: '/shipping_address/phone', message: 'x' }] }), '']]) {
+    const t = await open(), u = await tab(t); await t.send(refusal); const text = t.ui.text(), wrong = (t.ui.html().match(/aria-invalid="true"/g) || []).length; if (say) t.has(say); else assert.equal(wrong, 1);
+    t.close(); await u.send(); u.close(); assert.equal(u.keys()[0], t.keys()[0], 'the same key'); await back(t);
+    assert.equal(t.ui.text(), text); assert.equal((t.ui.html().match(/aria-invalid="true"/g) || []).length, wrong); t.hasNot('另一個分頁');
+    await t.send(); assert.notEqual(t.keys().at(-1), u.keys()[0]); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
+  }
+  // the way out of a used key goes over a new entry: coming back makes no new key, so pressing again makes no second order
+  const w = await open(); await w.send('lost'); w.type('name', '王大明'); await w.send(); w.has(WAY_OUT); await back(w); await w.send(); w.has(WAY_OUT); assert.equal(new Set(w.keys()).size, 1); assert.equal(w.p.orders.length, 1);
 });
 
 test('the news of the order comes after this tab wrote the attempt down again: the record goes', async () => {
