@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { json, errBody, conflict, sandbox, platform, memberRoutes } from './booking-helpers.mjs';
 import { plain, PRODUCT, SKU, order } from './shop-helpers.mjs';
-import { open, OPEN, LOOK, offline } from './checkout-helpers.mjs';
+import { open, OPEN, BACK, LOOK, offline } from './checkout-helpers.mjs';
 
 const HOUR = 3600e3, MADE = '你在另一個分頁送出的訂單已經成立。', WAY_OUT = '請先回到商品頁，再進入結帳重新送出。';
 const KEY = /^shopcommerce:checkoutTry:/;
@@ -174,6 +174,54 @@ test('frozen without an answer, and another tab closed the attempt with other co
     let t = await open(); await t.send('lost'); if (reload1) t = await reload(t); t.close(); const u = await tab(t); u.type('name', '王大明'); await u.send(); u.has(WAY_OUT); u.close();
     t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); t.has(LOOK); t.hasNot('另一個分頁'); t.hasNot('不會變成兩筆訂單');
   }
+});
+
+// A page without an answer that is frozen somewhere, and another tab that ends the attempt meanwhile: with other content (the record goes, nobody knows), or by getting the order.
+const thaw = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); };
+const ends = async (t, how = 'other') => { t.close(); const u = await tab(t); if (how === 'other') u.type('name', '王大明'); await u.send(); u.has(how === 'other' ? WAY_OUT : '訂單成立了'); u.close(); };
+
+test('no answer, left the checkout, frozen: wherever the page was, the next entry says once that the order may exist', async () => {
+  for (const at of ['#/shop', '#/product/rose', '#/order-status', '#/legal/privacy', '#/story', '#/booking', '#/login']) for (const how of ['other', 'same']) {
+    const t = await open(); await t.send('lost'); await t.go('#/shop'); await t.go(at); await ends(t, how); await thaw(t); t.hasNot('不會變成兩筆訂單', at);
+    await t.go('#/checkout'); t.has(LOOK, at + how); assert.equal(t.ui.text().split('還不確定').length, 2, 'said once on the screen'); await t.again(); t.hasNot('還不確定', at + how);
+  }
+  const t = await open(); await t.send('lost'); await t.go('#/shop'); await ends(t); await thaw(t); await t.go('#/checkout'); t.has(LOOK); await t.send(); t.hasNot('還不確定'); assert.equal(new Set(t.keys()).size, 2); assert.equal(t.p.orders.length, 2, 'the customer went on after reading it');
+  const u = await open(); await u.send('lost'); await u.go('#/shop'); await thaw(u); await u.go('#/checkout'); u.has(OPEN, 'nothing happened: the attempt goes on'); u.hasNot('請先查看'); await u.send(); assert.equal(u.p.orders.length, 1);
+});
+
+test('frozen on a policy page opened from checkout: said in checkout, and also when the visitor goes somewhere else first', async () => {
+  const t = await open(); await t.send('lost'); await t.go('#/legal/privacy'); await ends(t); await thaw(t); await t.go('#/checkout'); t.has(LOOK); await t.again(); t.hasNot('還不確定');
+  const u = await open(); await u.send('lost'); await u.go('#/legal/privacy'); await ends(u); await thaw(u); await u.go('#/shop'); await u.go('#/checkout'); u.has(LOOK); await u.again(); u.hasNot('還不確定');
+});
+
+test('left while the order was on its way: the note on the page does not promise one order any more', async () => {
+  const t = await open(); await t.send('hold'); await t.go('#/shop'); await t.release('lost'); t.has(BACK); await ends(t); await thaw(t);
+  t.has(LOOK); t.hasNot('不會變成兩筆訂單'); await t.go('#/checkout'); t.has(LOOK); assert.equal(t.ui.text().split('還不確定').length, 2); await t.again(); t.hasNot('還不確定');
+});
+
+test('a third attempt that is open by then does not hide the own one; the last piece is gone: said over the empty bag', async () => {
+  const t = await open(); await t.send('lost'); await t.go('#/shop'); t.close(); const u = await tab(t); u.type('name', '王大明'); await u.send(); await u.again(); await u.send('lost'); u.close();
+  await thaw(t); await t.go('#/checkout'); t.has(LOOK); await t.again(); t.has(OPEN);
+  const v = await open(); await v.send('lost'); await v.go('#/shop'); await ends(v); await thaw(v); v.C.cart.clear(); await v.go('#/checkout'); v.has('購物袋是空的'); v.has(LOOK);
+});
+
+test('what became of the order is known: nothing uncertain is said on the next entry', async () => {
+  const none = async (t, why) => { await thaw(t); await t.again(); t.hasNot('還不確定', why); };
+  const t = await open(); await t.send('lost'); await t.send(); await t.go('#/shop'); assert.equal(t.C.cart.add(PRODUCT, SKU, 'M', 1, '', null).ok, true); await none(t, 'made here');
+  const u = await open(); await u.send('lost'); await u.send(() => errBody(422, 'checkout_unavailable')); await none(u, 'refused with a look at the key');
+  const v = await open(); await v.send('lost'); await v.go('#/shop'); const w = await tab(v); await w.send(); await none(v, 'made elsewhere, and heard');
+  const x = await open(); await x.send('lost'); await x.go('#/shop'); await ends(x); await thaw(x); const y = await tab(x); await y.send(); await x.go('#/checkout'); x.has(LOOK, 'the news of a later order is not the news of this one');
+});
+
+test('sign-out or another member: the next person is told nothing about it', async () => {
+  for (const next of ['nobody', 'bob']) for (const lost of [false, true]) {
+    const mail = { now: 'amy@example.com' }, setup = (fx) => fx.handle(/^\/me$/, () => json(200, { id: 7, email: mail.now }));
+    const t = await open({ enter: false, setup }); await login(t); await t.go('#/checkout'); t.fill(); await t.send('lost'); await t.go('#/shop');
+    if (lost) { t.close(); t.store.delete(recordKey(t)); await thaw(t); }
+    if (next === 'nobody') await t.C.member.logout(); else { mail.now = 'bob@example.com'; await login(t, 'bob@example.com'); }
+    await t.ui.flush(); await t.go('#/checkout'); t.hasNot('還不確定', next + lost);
+  }
+  const g = await open(); await g.send('lost'); await g.go('#/shop'); await ends(g); await thaw(g); await login(g); await g.go('#/checkout'); g.has(LOOK, 'a guest who signs in is the same person');
 });
 
 test('refused, then frozen while another tab used the key: a new key, and the form still says what was wrong', async () => {
