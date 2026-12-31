@@ -525,20 +525,29 @@
   var LOOK_FIRST = UNSURE + '請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
   var MADE_THERE = '你在另一個分頁送出的訂單已經成立。', NEW_HERE = '在這裡送出，會是另一筆新訂單。';
 
+  // The key of an order that has no clear answer, as far as this page knows. The core can end that attempt without telling what became of the
+  // order: this page was frozen (back/forward cache) while another tab got its answer. Checkout then has another key, and says once where to look.
+  var unsureKey = '', unsureLost = false;   // lost: the core does not know it any more
+  function forgetUnsure() { unsureKey = ''; unsureLost = false; }
+
   // Entering checkout starts clean: no leftover submit/done/error state, and a
   // fresh idempotency key unless an order is still open (see above). Contact
   // fields are NOT touched here — see applyHash().
   function resetCheckout() {
-    var t = Commerce.checkout.attempt();
+    var t = Commerce.checkout.attempt(), open = t.maybe && !t.busy, look = unsureKey && unsureKey !== t.key;
     state.done = false;
     state.errors = {};
     state.submit = { status: t.busy ? 'pending' : 'idle', key: t.key,
-      error: t.maybe && !t.busy ? UNSURE + SAME_AGAIN : '', order: null, token: '', paymentIssue: '', unsure: t.maybe && !t.busy };   // unsure: what this page knows of has no clear answer
-    if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }   // the page says it now
+      error: look ? LOOK_FIRST : open ? UNSURE + SAME_AGAIN : '', order: null, token: '', paymentIssue: '' };
+    if (look && state.route !== 'checkout') return;   // on a policy page nobody has read it yet
+    if (open) { unsureKey = t.key; unsureLost = false; }
+    else if (!t.busy) forgetUnsure();
+    if (state.pageNote === TRY_LEFT || (look && state.pageNote === LOOK_FIRST)) { state.pageNote = ''; state.pageNoteTo = null; }   // the page says it now
   }
 
   // The order without an answer was made after all, in another tab: nothing here may go on with its key, or call it uncertain.
   function madeElsewhere() {
+    if (unsureKey && !unsureLost && !Commerce.checkout.attempt(unsureKey).maybe) forgetUnsure();   // that order is known now
     if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }
     if (state.submit.key && !state.done && !submitLocked() && !Commerce.checkout.attempt(state.submit.key).maybe) {
       resetCheckout();
@@ -613,7 +622,7 @@
     // drops is dropped when the visitor goes somewhere else from there. (Passwords, tokens and booking credentials always go, see below.)
     var reading = state.route === 'legal', from = prevRoute === 'legal' ? state.legalFrom : prevRoute;
     var fromLegal = state.route === 'checkout' && prevRoute === 'legal' && from === 'checkout';
-    if (fromLegal) { state.submit.news = null; if (state.legalBack) state.bk.focus = '.summary__go [data-legal="' + state.legalBack + '"]'; }
+    if (fromLegal) { state.submit.news = null; if (state.submit.error === LOOK_FIRST) forgetUnsure(); if (state.legalBack) state.bk.focus = '.summary__go [data-legal="' + state.legalBack + '"]'; }
     state.legalFrom = reading ? from : '';
     if (!reading) state.legalBack = '';
     else if (prevRoute !== 'legal') state.legalBack = legalDef(state.legal) ? state.legal : '';
@@ -920,6 +929,7 @@
   var orderFor = 0;
   function forgetOrder() {
     orderFor++;
+    forgetUnsure();
     state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
     if (state.route === 'checkout' || state.legalFrom === 'checkout') resetCheckout();   // whoever is here now never gets that order back
     if (state.route === 'order-status') loadOrderStatus();
@@ -1544,7 +1554,7 @@
         : notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。' + (st.paymentIssue === 'left' ? '如果還沒付款，可以從這裡回到付款頁。' : st.paymentIssue === 'unsure' ? '剛才沒能打開付款頁。如果還沒付款，可以再試一次。' : '這筆訂單還沒付款，剛才沒能打開付款頁。'), payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
     }
     if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1>結帳</h1><div class="empty-state">購物袋是空的。<br>' +
-      (st.key && !locked && Commerce.checkout.attempt(st.key).maybe ? '<p role="status">' + LOOK_FIRST + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
+      (st.error === LOOK_FIRST || (st.key && !locked && Commerce.checkout.attempt(st.key).maybe) ? '<p role="status">' + LOOK_FIRST + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
 
     var methods = state.catalog.shippingMethods, sub = subtotal(), disc = discountEstimate(sub);
     var total = sub - (disc ? disc.amount : 0) + shipFee();
@@ -3865,6 +3875,7 @@
     var t = Commerce.checkout.attempt(state.submit.key), key = state.submit.key = t.key, mine = orderFor;   // another tab may have sent one since checkout was entered
     state.submit.status = 'pending';
     state.submit.closed = '';
+    forgetUnsure();   // the answer to this one tells
     state.submit.error = '';
     render();
 
@@ -3926,7 +3937,8 @@
     // whose cart the commerce layer has already cleared.
     var expired = key !== state.submit.key, open = r.open, mine = orderFor;
     // closed: the answer settled the attempt. 'free': the key may be used by another tab now. 'stay': the way out leads over a new entry into checkout, never a new key here.
-    if (!expired) { state.submit.unsure = !!open; state.submit.closed = open ? '' : /^idempotency_key_/.test(r.code || '') ? 'stay' : 'free'; }
+    if (open) { unsureKey = key; unsureLost = false; }
+    if (!expired) { state.submit.closed = open ? '' : /^idempotency_key_/.test(r.code || '') ? 'stay' : 'free'; }
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
@@ -4571,14 +4583,18 @@
     if (!e.persisted) return;
     state.paying = '';
     if (state.submit.status === 'redirecting') { state.submit.status = 'idle'; state.submit.paymentIssue = 'left'; state.done = true; if (state.route === 'legal') state.submit.news = orderMade(state.submit.order, 'left'); }
+    if (unsureKey && !submitLocked()) {
+      var t = Commerce.checkout.attempt(unsureKey);
+      unsureLost = t.key !== unsureKey || !t.maybe;
+      if (unsureLost && state.pageNote === TRY_LEFT) { state.pageNote = LOOK_FIRST; state.pageNoteTo = null; }   // sending it again would make a second one
+    }
     // Frozen while another tab went on with the key: a page that hears nothing may not send with it.
     if ((state.route === 'checkout' || state.legalFrom === 'checkout') && !submitLocked() && !state.done && state.submit.closed !== 'stay') {
-      var now = Commerce.checkout.attempt().key, unsure = state.submit.unsure;
+      var now = Commerce.checkout.attempt().key;
       if (state.submit.closed) state.submit.key = now;   // refused before: what the form says about it stays
       else if (now !== state.submit.key) {
         resetCheckout();
-        if (unsure) state.submit.error = LOOK_FIRST;   // sent from here, and nobody knows what became of it
-        else if (!state.submit.error) state.submit.error = '你可能已經在另一個分頁送出訂單。' + NEW_HERE;
+        if (!state.submit.error) state.submit.error = '你可能已經在另一個分頁送出訂單。' + NEW_HERE;
       }
     }
     if (state.route === 'order-status') loadOrderStatus();
