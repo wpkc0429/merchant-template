@@ -260,7 +260,8 @@ try {
       S.lost = true; await press(); check(`${who}: the answer was lost, the order exists`, made() === 1 && page.url().endsWith('#/checkout') && (await txt(page, '.submit-status')).includes('還不確定剛才的訂單有沒有成立。內容不變再送出一次，不會變成兩筆訂單') && !(await txt(page)).includes('失敗')); await shot(page, `open-0-${who}-lost`);
       await hash(page, '#/shop'); await page.goBack(); await settle(page);
       check(`${who}: back again: what is known, and the form as it was`, (await txt(page, '.submit-status')).includes('內容不變再送出一次，不會變成兩筆訂單') && await val(page, 'addr') === '台北市中正區測試路 1 號');
-      await page.locator('.submit-status').scrollIntoViewIfNeeded(); await shot(page, `open-1-${who}-back`);
+      await page.locator('.submit-status').evaluate((e) => e.scrollIntoView({ block: 'center' }));   // at once: the page is drawn again when the message about the bag goes, 2.2 s after it came
+      await shot(page, `open-1-${who}-back`);
       S.hold = 1500; await press(200); await hash(page, '#/shop'); await settle(page, 1700); S.hold = 0;
       check(`${who}: no answer while away: said there`, (await txt(page, '[data-page-note]')).includes('請回到結帳，內容不變再送出一次')); await shot(page, `open-2-${who}-note`);
       await page.locator('[data-page-note] a').click(); await settle(page); S.lost = false; S.hold = 1200; await press(200); await hash(page, '#/shop'); await hash(page, '#/checkout');
