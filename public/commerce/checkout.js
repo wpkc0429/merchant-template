@@ -10,7 +10,7 @@
   'use strict';
   var C = root.ShopCommerce;
   var apiFetch = C._internal.apiFetch;
-  var takeOrdered = C._internal.takeOrdered;
+  var takeOrdered = C._internal.takeOrdered, orderLines = C._internal.orderLines;
   var CONFIG = C._internal.config;
 
   var ORDER_TOKEN_KEY = 'shopcommerce:orderAccessToken';
@@ -359,7 +359,7 @@
       };
       var code = CONFIG.promoCodes === true && typeof opts.promoCode === 'string' ? opts.promoCode.trim() : '';
       if (code) body.promo_code = code;
-      var buyer = member, sent = C.cart.lines().map(function (l) { return { key: l.key, qty: l.qty }; });
+      var buyer = member, sent = orderLines();
       beginTry(opts.key);   // before the request leaves
       return apiFetch('/api/v1/site/guest/checkout', {
         method: 'POST', headers: { 'Idempotency-Key': opts.key }, body: body

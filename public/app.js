@@ -238,7 +238,7 @@
   function tell(text, to) {
     state.pageNote = text; state.pageNoteTo = to || null;
     render();
-    bkAnnounce(text);
+    bkAnnounce(unsureSay(text));
   }
 
   function flash(text) {
@@ -507,7 +507,8 @@
   function bagNoteTexts() {
     return state.bagNotes.reduce(function (out, n) {
       var name = '「' + n.name + '」';
-      if (n.other) return out.concat('購物袋剛才在另一個分頁改過，請再確認內容與金額。');
+      if (n.draft) return out.concat('「' + n.draft + '」剛才在另一個分頁改過或移除，你還沒儲存的' + CONTENT.noteLabel + '沒有保留。');
+      if (n.other) return submitLocked() ? out : out.concat('購物袋剛才在另一個分頁改過，請再確認內容與金額。');
       if (n.removed) return out.concat(name + '已售完或下架，已從購物袋移除。');
       if (n.price && n.price.from !== n.price.to && CONFIG.showPrices) out.push(name + '的價格從 ' + money(n.price.from) + ' 改為 ' + money(n.price.to) + '。');
       if (n.qty && n.qty.from !== n.qty.to) out.push(name + '庫存不足，數量從 ' + n.qty.from + ' 改為 ' + n.qty.to + '。');
@@ -519,13 +520,27 @@
     return !list.length ? '' : '<div class="auth-notice bag-note" tabindex="-1" data-bag-note><strong>購物袋有變動</strong><ul>' +
       list.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul><button type="button" class="rule-link" data-act="bagNoteOk">知道了</button></div>';
   }
-  // Another tab changed the bag. Only the checkout says so: there somebody may be about to send what they read a minute ago.
+  // The bag as text, to see whether it is another one: what an order is made of, and with prices also what the visitor reads.
+  function bagSig(prices) {
+    return JSON.stringify(Commerce.cart.lines().map(function (l) { return [l.skuId, l.msg, l.qty].concat(prices ? l.unitPrice : []); }));
+  }
+  var drawnBag = null;   // the bag on the screen, see render()
+  // Another tab changed the bag. Only the checkout says so: there somebody may be about to send what they read a minute ago. While an order
+  // is on its way it is said with the answer. Other news about a line (its stock) is only drawn.
   function bagElsewhere() {
-    if (state.route === 'checkout' && !state.done && !submitLocked() && !Commerce.cart.isEmpty() && !find(state.bagNotes, function (n) { return n.other; })) {
-      state.bagNotes = state.bagNotes.concat({ other: true });
-      bkAnnounce(bagNoteTexts().join(''));
-    }
+    var other = (state.route === 'checkout' || (state.route === 'legal' && state.legalFrom === 'checkout')) && !state.done && !Commerce.cart.isEmpty() &&
+      drawnBag !== null && drawnBag !== bagSig(true) && !find(state.bagNotes, function (n) { return n.other; });
+    if (other) state.bagNotes = state.bagNotes.concat({ other: true });
+    if (dropLostEdit() || (other && !submitLocked())) bkAnnounce(bagNoteTexts().join(''));
     render();
+  }
+  // The line whose note is being changed is not in the bag any more: the text goes with it, or it would open again on a later line like it.
+  function dropLostEdit() {
+    var e = state.noteEdit;
+    if (!e || find(Commerce.cart.lines(), function (l) { return l.key === e.key; })) return false;
+    state.noteEdit = null;
+    if (!find(state.bagNotes, function (n) { return n.key === e.key && n.removed; })) state.bagNotes = state.bagNotes.concat({ draft: e.name });
+    return true;
   }
 
   // The note of a line in the bag: the text with a way to change it, or the field to do so. i = its place in the bag.
@@ -533,7 +548,7 @@
     var e = state.noteEdit;
     if (!e || e.key !== l.key) {
       return !l.note ? '' : '<div class="' + css + '">' + esc(l.note) + '</div>' +
-        '<button type="button" class="rule-link line-note__edit" data-act="noteEdit" data-a="' + esc(l.key) + '" data-k="line-note-' + i + '" aria-label="修改 ' + esc(l.name) + ' 的' + esc(CONTENT.noteLabel) + '">修改' + esc(CONTENT.noteLabel) + '</button>';
+        '<button type="button" class="rule-link line-note__edit" data-act="noteEdit" data-a="' + esc(l.key) + '" data-k="line-note-' + i + '"' + (orderOnWay() ? ' disabled' : '') + ' aria-label="修改 ' + esc(l.name) + ' 的' + esc(CONTENT.noteLabel) + '">修改' + esc(CONTENT.noteLabel) + '</button>';
     }
     return '<div class="line-note"><textarea class="card-msg" data-k="line-note" data-act="input:linenote" maxlength="' + NOTE_MAX + '" aria-label="' + esc(l.name) + ' 的' + esc(CONTENT.noteLabel) + '"' +
         (e.error ? ' aria-invalid="true" aria-describedby="line-note-error"' : '') + '>' + esc(e.text) + '</textarea>' +
@@ -602,6 +617,12 @@
   // tabs. Entering checkout again goes on with its key, so sending the same order again gets the first one back and never makes a second.
   var UNSURE = '還不確定剛才的訂單有沒有成立。', SAME_AGAIN = '內容不變再送出一次，不會變成兩筆訂單。', TRY_LEFT = UNSURE + '請回到結帳，' + SAME_AGAIN;
   var LOOK_FIRST = UNSURE + '請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
+  // What the order without an answer was made of, by its key: "send the same again" is no advice once the bag is another one.
+  var MOVED = UNSURE + '購物袋的內容和剛才送出的不一樣了，請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
+  var sentBag = { key: '', sig: '' };
+  function unsureSay(text) { return (text === TRY_LEFT || text === UNSURE + SAME_AGAIN) && sentBag.key && sentBag.key === unsureKey && sentBag.sig !== bagSig() ? MOVED : text; }
+  var sending = 0;   // orders on their way, also when the checkout was left meanwhile
+  function orderOnWay() { return submitLocked() || sending > 0; }
   var MADE_THERE = '你在另一個分頁送出的訂單已經成立。', NEW_HERE = '在這裡送出，會是另一筆新訂單。', MAYBE_THERE = '你可能已經在另一個分頁送出訂單。';
 
   // The key of an order that has no clear answer, as far as this page knows. The core can end that attempt without telling what became of the
@@ -754,6 +775,7 @@
     }
 
     state.cartOpen = false;
+    if (state.route === 'checkout' && prevRoute !== 'checkout' && saveNote() === false) state.cartOpen = true;   // any way in: a note that cannot be saved is looked at first
     if (prevRoute !== state.route) state.paying = '';
     if (prevRoute !== state.route || prevSlug !== state.pslug || prevLegal !== state.legal) { state.toTop = true; window.scrollTo(0, 0); }
   }
@@ -1010,6 +1032,8 @@
   function forgetOrder() {
     orderFor++;
     forgetUnsure();
+    sentBag = { key: '', sig: '' };
+    state.noteEdit = null; state.bagNotes = []; state.msg = '';
     state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
     if (state.route === 'checkout' || state.legalFrom === 'checkout') resetCheckout();   // whoever is here now never gets that order back
     if (state.route === 'order-status') loadOrderStatus();
@@ -1695,7 +1719,7 @@
             : '') +
         '</form>' +
         orderSummary('<div class="summary__go">' +
-          (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
+          (st.error ? '<div class="submit-status is-error" role="alert">' + esc(unsureSay(st.error)) + '</div>' : '') +
           '<button class="btn-primary" type="submit" form="checkout-form"' + (locked || !ready ? ' disabled' : '') + '>' +
             (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出' : '送出訂單') + (feeKnown() ? '，' + esc(money(shownTotal())) : '')) + '</button>' +
           '<p>按下後訂單就成立，接著到付款頁付款。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p>' + legalLinks('送出前可以先看：') + '</div>') +
@@ -1763,7 +1787,7 @@
     if (state.legalFrom === 'checkout') n = st.news || (submitLocked() ? (st.order ? orderMade(st.order, 'paying') : { text: '訂單送出中，請不要關閉視窗。結果會顯示在這裡。' }) : null);
     else if (state.legalFrom === 'booking' && state.bk.done) n = { text: '預約已送出。請回到預約，把管理憑證存下來。', to: { href: '#/booking', label: '回到預約' } };
     if (!n) return '';
-    return '<div class="legal__news" role="status"><p>' + esc(n.text) + '</p>' + (n.to ? '<a href="' + n.to.href + '" data-k="legal-news">' + esc(n.to.label) + '</a>' : '') + '</div>';
+    return '<div class="legal__news" role="status"><p>' + esc(unsureSay(n.text)) + '</p>' + (n.to ? '<a href="' + n.to.href + '" data-k="legal-news">' + esc(n.to.label) + '</a>' : '') + '</div>';
   }
 
   // Not read is not the same as not there: only a list that was read can say that a page does not exist.
@@ -3876,7 +3900,7 @@
     var useMobile = state.mode === 'mobile';
     return (useMobile ? mobilePage() : desktopPage()) +
       (state.cartOpen ? cartDrawer() : '') +
-      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(state.pageNote) + (state.pageNoteTo ? ' <a href="' + state.pageNoteTo.href + '" data-act="closeNote" data-k="page-note">' + esc(state.pageNoteTo.label) + '</a>' : '') + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
+      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(unsureSay(state.pageNote)) + (state.pageNoteTo ? ' <a href="' + state.pageNoteTo.href + '" data-act="closeNote" data-k="page-note">' + esc(state.pageNoteTo.label) + '</a>' : '') + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
   }
 
@@ -3900,8 +3924,10 @@
     var scroller = app.querySelector('[data-scroll="app-body"]');
     var scrollTop = scroller ? scroller.scrollTop : 0;
 
+    dropLostEdit();
     var held = holdLegal();
     app.innerHTML = view();
+    drawnBag = bagSig(true);
     var steady = fillLegal(held);
 
     if (focusKey) {
@@ -4005,11 +4031,14 @@
     state.submit.status = 'pending';
     state.submit.closed = '';
     forgetUnsure();   // the answer to this one tells
+    if (sentBag.key !== key) sentBag = { key: key, sig: bagSig() };   // sent again: the first one may be the order
+    sending++;
     state.submit.error = '';
     render();
 
     // No amounts are sent: the platform is sole authority for computing the price.
     Commerce.checkout.placeOrder({ key: key, form: state.form, shipId: state.ship, promoCode: state.form.promo }).then(function (r) {
+      sending--;
       if (mine !== orderFor) {   // the member who sent it signed out meanwhile: no number, no amount and no payment for whoever is here now
         if (r.kind === 'created' && !state.acct.signedIn) tell('登出前送出的訂單已經成立。請登入會員查看。', { href: '#/login', label: '登入' });
         else render();
@@ -4044,7 +4073,7 @@
     if (state.route === 'checkout') return false;
     state.submit.news = n;
     render();
-    bkAnnounce(n.text);
+    bkAnnounce(unsureSay(n.text));
     return true;
   }
   // The order is done with: its screen, from the top.
@@ -4072,7 +4101,7 @@
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
-      state.bagNotes = []; state.noteEdit = null;   // they were about the bag that was ordered
+      state.bagNotes = [];   // they were about the bag that was ordered (a note being changed was saved before it was sent)
       var look = !!r.order.promo || totalDiffers({ order: r.order, shown: shown });
       if (expired) { orderLeft(orderMade(r.order, again ? 'unsure' : look ? 'review' : '')); return; }
       state.submit.order = r.order; state.submit.token = r.token; state.submit.shown = shown;
@@ -4100,7 +4129,7 @@
     }
 
     var bad = orderNotMade(r, open);
-    if (expired) { if (bad.maybe || state.route !== 'checkout') orderLeft(bad); return; }   // somebody at a new attempt has no use for "not sent"
+    if (expired) { if (bad.maybe || state.route !== 'checkout') orderLeft(bad); else render(); return; }   // somebody at a new attempt has no use for "not sent"
     handleCheckoutError(r, open);
     orderNews(bad);
   }
@@ -4282,6 +4311,31 @@
     render();
   }
 
+  // The note that is being changed goes into the bag. -> false when it cannot: the field stays, and says why. Otherwise the line's key, if any.
+  function saveNote() {
+    var e = state.noteEdit, text = e ? e.text.trim() : '', key = e && e.key, r;
+    if (!e) return '';
+    e.error = Array.from(text).length > NOTE_MAX ? '最多 ' + NOTE_MAX + ' 字。' : '';
+    if (!e.error) {
+      r = Commerce.cart.setNote(key, text);
+      if (r.reason === 'stock_limit') e.error = '購物袋裡已有相同內容的商品，合併後會超過庫存，請先調整數量。';
+    }
+    if (e.error) { state.bk.focus = '[data-k="line-note"]'; return false; }
+    if (r.ok) state.noteEdit = null; else dropLostEdit();
+    return r.key || '';
+  }
+  // The same before an order is sent. Saving reads the stored bag: what another tab put there and is not on the screen yet is shown first.
+  function noteIn() {
+    var e = state.noteEdit, l = e && find(Commerce.cart.lines(), function (x) { return x.key === e.key; });
+    if (!e) return true;
+    if (l) Commerce.cart.setNote(l.key, l.msg);
+    if (drawnBag !== bagSig(true)) { bagElsewhere(); return false; }
+    if (saveNote() !== false) return true;
+    state.cartOpen = true;
+    render();
+    return false;
+  }
+
   var actions = {
     // Search page (v0.7.0). Every change builds the new address from the current criteria and navigates there; applyHash() reads it back.
     searchSubmit: function () { navSearch(function () {}); },
@@ -4356,14 +4410,14 @@
 
     lineInc: function (key) { Commerce.cart.inc(key); render(); },
     lineDec: function (key) { Commerce.cart.dec(key); render(); },
-    lineRemove: function (key) { Commerce.cart.remove(key); render(); },
+    lineRemove: function (key) { if (state.noteEdit && state.noteEdit.key === key) state.noteEdit = null; Commerce.cart.remove(key); render(); },
 
     bagNoteOk: function () { state.bagNotes = []; state.bk.focus = state.cartOpen ? '.drawer__title' : 'h1'; render(); },
 
     noteEdit: function (key) {
       var l = find(Commerce.cart.lines(), function (x) { return x.key === key; });
-      if (!l) { render(); return; }
-      state.noteEdit = { key: key, text: l.msg, error: '' };
+      if (!l || orderOnWay()) { render(); return; }
+      state.noteEdit = { key: key, name: l.name, text: l.msg, error: '' };
       state.bk.focus = '[data-k="line-note"]';
       render();
     },
@@ -4371,16 +4425,13 @@
     noteSave: function () {
       var e = state.noteEdit;
       if (!e) return;
-      var text = e.text.trim();
-      if (Array.from(text).length > NOTE_MAX) { e.error = '最多 ' + NOTE_MAX + ' 字。'; state.bk.focus = '[data-k="line-note"]'; render(); return; }
-      var r = Commerce.cart.setNote(e.key, text);
-      if (r.reason === 'stock_limit') { e.error = '購物袋裡已有相同內容的商品，合併後會超過庫存，請先調整數量。'; state.bk.focus = '[data-k="line-note"]'; render(); return; }
-      if (!r.ok) flash('這項商品已經不在購物袋裡。');
-      closeNoteEdit(r.key);
+      var key = saveNote();
+      if (key === false) render(); else closeNoteEdit(key);
     },
 
     goCheckout: function () {
       if (Commerce.cart.isEmpty()) { flash('購物袋是空的'); return; }
+      if (saveNote() === false) { render(); return; }
       // applyHash() resets the flow on entering checkout — same path as a
       // direct #/checkout URL, so both starts land in the same state.
       go('#/checkout');
@@ -4388,6 +4439,7 @@
 
     placeOrder: function () {
       if (submitLocked()) return;
+      if (!noteIn()) return;
       if (state.catalog.status !== 'ready') { submitOrder(); return; }   // it says why nothing is sent
       var f = state.form, er = {};
       if (!f.name.trim()) er.name = FIELD_MESSAGES.name;

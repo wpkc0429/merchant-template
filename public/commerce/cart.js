@@ -97,8 +97,10 @@
     catch (e) { /* storage full / private mode: cart still works in memory */ }
   }
 
+  // Only for a design that listens, and so draws the bag again. For any other one the bag in memory stays what is on its screen: an order must
+  // never carry what the customer has not seen. Its next change reads the stored bag, and is drawn.
   function followAndTell() {
-    if (follow()) listeners.slice().forEach(function (fn) { try { fn(); } catch (e) { /* a listener must not break the shop */ } });
+    if (listeners.length && follow()) listeners.slice().forEach(function (fn) { try { fn(); } catch (e) { /* a listener must not break the shop */ } });
   }
   if (typeof root.addEventListener === 'function') {
     root.addEventListener('storage', function (e) { if (e && (e.key === KEY || e.key === null)) followAndTell(); });   // null = everything was cleared
@@ -109,6 +111,10 @@
     for (var i = 0; i < lines.length; i++) if (lines[i].key === key) return lines[i];
     return null;
   }
+
+  // ids: which additions to the bag a line is made of. The key changes with the note; this does not, so an order finds its own lines again.
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  function idsOf(l) { return Array.isArray(l.ids) ? l.ids : []; }
 
   function capFor(sku) { return typeof sku.stock_qty === 'number' ? sku.stock_qty : null; }
 
@@ -131,7 +137,7 @@
       lines.push({
         key: key, skuId: sku.id, productId: product.id, slug: product.slug,
         name: product.title, img: img || null, size: variant, options: options, variant: variant,
-        unitPrice: sku.price_amount, qty: qty, msg: msg, max: cap
+        unitPrice: sku.price_amount, qty: qty, msg: msg, max: cap, ids: [newId()]
       });
     }
     persist();
@@ -221,6 +227,7 @@
       if (other) {
         if (typeof l.max === 'number' && other.qty + l.qty > l.max) return { ok: false, reason: 'stock_limit' };
         l.qty += other.qty;
+        l.ids = idsOf(l).concat(idsOf(other));
         lines = lines.filter(function (x) { return x !== other; });
       }
       l.key = next; l.msg = text;
@@ -228,7 +235,7 @@
       return { ok: true, key: next };
     },
 
-    // fn() after the bag changed in another tab: draw it again. -> stop()
+    // fn() after the bag changed in another tab: draw it again. Without a listener such a change waits for the next one made here. -> stop()
     onChange: function (fn) {
       if (typeof fn !== 'function') return function () {};
       listeners.push(fn);
@@ -259,6 +266,7 @@
         var qty = l.qty, price = l.unitPrice;
         l.unitPrice = hit.sku.price_amount;
         l.max = capFor(hit.sku);
+        if (!idsOf(l).length) l.ids = [newId()];   // saved by an earlier version
         if (typeof l.max === 'number' && l.qty > l.max) l.qty = l.max;
         l.name = hit.product.title;
         // v0.6.0: the options / variant follow the catalogue (an old line gains them; an edited SKU is shown as it is now).
@@ -277,10 +285,15 @@
     }
   };
 
-  // For checkout.js: the lines of an order that was made leave the bag. What another tab put in while the order was on its way stays.
+  // For checkout.js: the lines of an order that was made leave the bag, also under another note. What was put in while the order was on its way
+  // stays: a line that is gone is never made up for by another one of the same SKU, which the customer may have added on purpose.
+  C._internal.orderLines = function () { return lines.map(function (l) { return { key: l.key, ids: idsOf(l).slice(), qty: l.qty }; }); };
   C._internal.takeOrdered = function (sent) {
     follow();
-    sent.forEach(function (x) { var l = find(x.key); if (l) l.qty -= x.qty; });
+    sent.forEach(function (x) {
+      var l = x.ids.length ? lines.filter(function (y) { return idsOf(y).some(function (id) { return x.ids.indexOf(id) >= 0; }); })[0] : find(x.key);
+      if (l) l.qty -= x.qty;
+    });
     lines = lines.filter(function (l) { return l.qty >= 1; });
     persist();
   };

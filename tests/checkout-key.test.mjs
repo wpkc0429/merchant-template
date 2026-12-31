@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { json, errBody } from './shop-helpers.mjs';
-import { open, OPEN, BACK, LOOK } from './checkout-helpers.mjs';
+import { open, OPEN, BACK, LOOK, MOVED } from './checkout-helpers.mjs';
 
 const both = (name, fn) => { for (const signedIn of [false, true]) test(`${signedIn ? 'member' : 'guest'}: ${name}`, () => fn({ signedIn })); };
 
@@ -108,7 +108,7 @@ test('guest signs in with an open attempt, other e-mail or other bag: refused, a
   const more = (t) => t.C.cart.add({ id: 1, slug: 'rose', title: '玫瑰', images: [] }, { id: 11, options: { size: 'M' }, price_amount: 1000, stock_qty: 9, is_active: true }, '', 1, '', null);
   for (const [mail, change] of [['g@example.com', () => {}], ['amy@example.com', more]]) {
     const t = await open(); t.type('email', mail); await t.send('lost'); await t.go('#/login'); await login(t); change(t);
-    await t.go('#/checkout'); t.has(OPEN); await t.send();
+    await t.go('#/checkout'); t.has(change === more ? MOVED : OPEN); await t.send();
     t.has('請先回到商品頁，再進入結帳重新送出。', mail); assert.equal(new Set(t.keys()).size, 1, mail); assert.equal(t.p.orders.length, 1, mail);
     await t.again(); t.hasNot('還不確定'); await t.send(); t.has('訂單編號 6。', mail); assert.notEqual(t.keys()[2], t.keys()[0], mail);
   }
