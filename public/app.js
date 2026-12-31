@@ -775,7 +775,7 @@
     }
 
     state.cartOpen = false;
-    if (state.route === 'checkout' && prevRoute !== 'checkout' && saveNote() === false) state.cartOpen = true;   // any way in: a note that cannot be saved is looked at first
+    if (saveNote() === false) state.cartOpen = state.route !== 'cart' || state.mode !== 'mobile';   // leaving the bag, or any way into checkout: a note that cannot be saved is looked at first
     if (prevRoute !== state.route) state.paying = '';
     if (prevRoute !== state.route || prevSlug !== state.pslug || prevLegal !== state.legal) { state.toTop = true; window.scrollTo(0, 0); }
   }
@@ -4097,6 +4097,7 @@
     var expired = key !== state.submit.key, open = r.open, mine = orderFor;
     // closed: the answer settled the attempt. 'free': the key may be used by another tab now. 'stay': the way out leads over a new entry into checkout, never a new key here.
     if (open) { unsureKey = key; unsureLost = false; }
+    else if (sentBag.key === key) sentBag = { key: '', sig: '' };   // settled: what is sent next with this key is measured anew
     if (!expired) { state.submit.closed = open ? '' : /^idempotency_key_/.test(r.code || '') ? 'stay' : 'free'; }
 
     if (r.kind === 'created') {
@@ -4363,7 +4364,7 @@
     sToggleFilters: function () { state.search.filtersOpen = !state.search.filtersOpen; render(); },
 
     openCart: function () { state.cartOpen = true; render(); },
-    closeCart: function () { state.cartOpen = false; render(); },
+    closeCart: function () { state.cartOpen = saveNote() === false; render(); },
 
     // Dead links that exist for visual affordance only (e.g. mStoreView's
     // "導航 ›"). A plain `href="#"` with no data-act would slip past the

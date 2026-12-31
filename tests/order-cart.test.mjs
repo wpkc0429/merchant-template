@@ -213,7 +213,7 @@ test('every way into checkout saves the note that is being changed, or stays wit
 });
 
 test('sending the order saves it too, and never sends what is not on the screen', async () => {
-  const start = async (text) => { const t = await open({ enter: false, cart: false }); t.C.cart.add(P2, SKU, '', 1, '甲', null); await t.go('#/checkout'); t.fill(); t.ui.click('openCart'); t.ui.click('noteEdit', A); t.ui.input('input:linenote', text); t.ui.click('closeCart'); return t; };
+  const start = async (text) => { const t = await open({ enter: false, cart: false }); t.C.cart.add(P2, SKU, '', 1, '甲', null); await t.go('#/checkout'); t.fill(); t.ui.click('openCart'); t.ui.click('noteEdit', A); t.ui.input('input:linenote', text); return t; };
   const t = await start('乙'); await t.send(); assert.deepEqual(sent(t), [[11, '乙', 1]]); assert.deepEqual(stored(t), []);
   const u = await start('祝'.repeat(501)); await u.send(); assert.equal(u.keys().length, 0); assert.ok(field(u)); u.has('最多 500 字。');
   const v = await start('乙'), w = await tab(v, { enter: false }); v.close(); w.C.cart.add(P2, S2, '', 1, '', null); await v.send(); assert.equal(v.keys().length, 0); v.has(ELSE); v.has('NT$2,500'); await v.send(); assert.deepEqual(sent(v), [[11, '乙', 1], [12, '', 1]]);
@@ -257,4 +257,29 @@ test('the line under edit goes or changes elsewhere: the text is dropped, said o
 test('after an order nothing is left of what was said or written about its bag', async () => {
   const t = await open({ enter: false, cart: false }); t.C.cart.add(P2, SKU, '', 1, '甲', null); await t.go('#/checkout'); t.fill(); const u = await tab(t, { enter: false }); u.C.cart.inc(A); await t.ui.flush(); t.has(ELSE); await t.send(); t.has('訂單編號 5。');
   t.C.cart.add(P2, SKU, '', 1, '甲', null); await t.go('#/shop'); t.ui.click('openCart'); t.hasNot(ELSE); t.hasNot('購物袋有變動'); assert.ok(!field(t));
+});
+
+test('a refused order is no measure for the bag: corrected, sent again and left without an answer, it is the same content', async () => {
+  const no = () => errBody(422, 'validation_failed', { details: [{ pointer: '/items/0/quantity', message: 'x' }] });
+  const t = await open({ enter: false, cart: false }); t.C.cart.add(P2, SKU, '', 2, '', null); await t.go('#/checkout'); t.fill(); await t.send(no); await t.ui.flush(); t.C.cart.dec('11::'); await t.send('lost'); t.has(SAME); t.hasNot(MOVED); await t.send(); t.has('訂單編號 5。'); assert.equal(t.p.orders.length, 1);
+  const u = await open(); await u.send('lost'); u.C.cart.inc('11::'); await u.send(() => errBody(429, 'rate_limited')); await u.send('gone'); u.has(MOVED); u.hasNot(SAME);   // turned away before anybody looked: the first one may still be the order
+});
+
+test('however the bag is closed, the note that is being changed is saved, or it stays open and says why', async () => {
+  const ways = { close: (t) => t.ui.click('closeCart'), away: (t) => t.go('#/shop'), back: (t) => t.go('#/legal/privacy') };
+  for (const [way, leave] of Object.entries(ways)) {
+    const start = async (text) => { const t = await open({ enter: false, cart: false }); t.C.cart.add(P2, SKU, '', 1, '甲', null); await t.go('#/checkout'); t.fill(); t.ui.click('openCart'); t.ui.click('noteEdit', A); t.ui.input('input:linenote', text); await leave(t); return t; };
+    const t = await start('乙'); assert.ok(!/class="drawer"/.test(t.ui.html()), way); assert.deepEqual(stored(t), [[11, '乙', 1]], way); await t.go('#/checkout'); t.has('商品備註：乙'); t.hasNot('商品備註：甲'); t.fill(); await t.send(); assert.deepEqual(sent(t), [[11, '乙', 1]], way);
+    const u = await start('祝'.repeat(501)); assert.ok(/class="drawer"/.test(u.ui.html()) && field(u), way); u.has('最多 500 字。'); assert.deepEqual(stored(u), [[11, '甲', 1]], way);
+  }
+  const p = await open({ enter: false, cart: false }); p.sb.innerWidth = 390; p.fire('resize'); p.C.cart.add(P2, SKU, '', 1, '甲', null); await p.go('#/cart'); p.ui.click('noteEdit', A); p.ui.input('input:linenote', '乙'); await p.go('#/'); assert.deepEqual(stored(p), [[11, '乙', 1]], 'the page of the phone');
+  await p.go('#/cart'); p.ui.click('noteEdit', '11::乙'); p.ui.input('input:linenote', '祝'.repeat(501)); await p.go('#/shop'); assert.ok(field(p)); await p.go('#/cart'); assert.equal(p.ui.html().match(/data-k="line-note"/g).length, 1, 'one field, not two');
+  const d = await editing('祝'.repeat(501)); await d.go('#/cart'); assert.ok(field(d), 'the wide layout has no page for the bag');
+});
+
+for (const heard of [true, false]) test(`two tabs get the same order: it takes its lines once, what was added meanwhile stays${heard ? '' : ', also when the news comes after the answer'}`, async () => {
+  const a = await open(), b = await tab(a); await a.send('hold'); const first = a.p.release; await b.send('hold'); const second = a.p.release; b.C.cart.inc('11::'); await a.ui.flush(); if (!heard) b.close();
+  a.writes.length = 0; first('ok'); await a.ui.flush(); assert.deepEqual(stored(a), [[11, '', 1]]); const at = (re) => a.writes.findIndex(([, k, v]) => re.test(k + v)); assert.ok(at(/^shopcommerce:cart:/) >= 0 && at(/^shopcommerce:cart:/) < at(/"made":true/), 'the bag is written before the word that the order was made');
+  second('ok'); await b.ui.flush(); assert.equal(a.p.orders.length, 1); b.has('訂單編號 5。'); assert.deepEqual(stored(b), [[11, '', 1]]); assert.deepEqual(mine(b), [[11, '', 1]]);
+  if (!heard) { b.thaw(); b.fire('storage', { key: [...a.writes].find(([, , v]) => /"made":true/.test(v))[1], newValue: a.writes.find(([, , v]) => /"made":true/.test(v))[2] }); await b.ui.flush(); assert.deepEqual(mine(b), [[11, '', 1]]); b.has('訂單編號 5。'); b.hasNot('你在另一個分頁送出的訂單已經成立'); }
 });

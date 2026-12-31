@@ -290,10 +290,13 @@
   C._internal.orderLines = function () { return lines.map(function (l) { return { key: l.key, ids: idsOf(l).slice(), qty: l.qty }; }); };
   C._internal.takeOrdered = function (sent) {
     follow();
+    var rest = [];
     sent.forEach(function (x) {
       var l = x.ids.length ? lines.filter(function (y) { return idsOf(y).some(function (id) { return x.ids.indexOf(id) >= 0; }); })[0] : find(x.key);
-      if (l) l.qty -= x.qty;
+      if (l) { l.qty -= x.qty; rest.push(l); }
     });
+    // What is left of a line came later: it is another addition from here on. A second tab with the answer to the same order leaves it alone.
+    rest.forEach(function (l) { l.ids = [newId()]; });
     lines = lines.filter(function (l) { return l.qty >= 1; });
     persist();
   };
