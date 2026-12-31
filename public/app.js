@@ -93,7 +93,8 @@
     // amounts once an order exists, for the confirmation screen.
     // `paymentIssue`: '' | 'no-token' | 'init-failed' — see initiatePayment().
     // `token` is that order's own access token (memory only): the confirm screen pays with it, whatever is stored by then.
-    submit: { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '' },
+    // `shown` is the total that was on the screen when the order was sent.
+    submit: { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '', shown: null },
     paying: '',   // '' | 'busy' | 'failed': opening the payment page for an order that already exists
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
@@ -258,7 +259,8 @@
         state.catalog.featuredSlugs = r.featuredSlugs;
         state.catalog.status = 'ready';
         state.catalog.error = '';
-        if (state.ship == null && state.catalog.shippingMethods.length) {
+        checkShip();
+        if (state.ship == null && !state.errors.ship && state.catalog.shippingMethods.length) {
           state.ship = state.catalog.shippingMethods[0].id;
           syncPicked();
         }
@@ -516,6 +518,30 @@
     var s = shipObj();
     return s ? s.flat_rate : 0;
   }
+
+  // The fee is known only once the delivery methods are loaded and one of them is chosen (or the site truly has none). Until then no
+  // order may be sent: it would be made without a delivery method, at a price nobody saw.
+  function feeKnown() {
+    return state.catalog.status === 'ready' && (!state.catalog.shippingMethods.length || !!shipObj());
+  }
+  function feeText() {
+    if (state.catalog.status === 'error') return '還不知道';
+    if (state.catalog.status !== 'ready') return '讀取中…';
+    if (!feeKnown()) return '請先選擇配送方式';
+    return shipFee() ? money(shipFee()) : '免運';
+  }
+  function totalLabel(estimated) { return feeKnown() ? '合計' + (estimated ? '（預估）' : '') : '合計（未含運費）'; }
+
+  // The chosen delivery is not in the list that was just read: ask again, never send an id the site no longer has.
+  function checkShip() {
+    if (state.ship == null || shipObj()) return;
+    state.ship = null;
+    if (state.route === 'checkout') state.errors.ship = '請重新選擇配送方式';
+  }
+
+  // The platform's limit for what is written on a product (characters there; the field's own maxlength is never looser).
+  var NOTE_MAX = 500;
+  function noteTooLong(l) { return '「' + ((l && l.name) || '商品') + '」的' + CONTENT.noteLabel + '超過 ' + NOTE_MAX + ' 字。請從購物袋移除這項商品，改短後再加入。'; }
 
   /* ---------- Routing ---------- */
 
@@ -1433,7 +1459,7 @@
           (p.description ? '<p class="pdp__desc">' + esc(p.description) + '</p>' : '') +
 
           '<label class="pdp__note"><span class="field-cap">' + esc(CONTENT.noteLabel) + '（可以不填）</span>' +
-            '<textarea class="card-msg" data-k="msg" data-act="input:msg" aria-label="' + esc(CONTENT.noteLabel) + '">' + esc(state.msg) + '</textarea>' +
+            '<textarea class="card-msg" data-k="msg" data-act="input:msg" maxlength="' + NOTE_MAX + '" aria-label="' + esc(CONTENT.noteLabel) + '">' + esc(state.msg) + '</textarea>' +
           '</label>' +
 
           accordion(CONTENT.pinfo, state.pinfo, 'togglePInfo', 'pdp__acc') +
@@ -1468,10 +1494,15 @@
     '</div>';
   }
 
+  // The total on the screen: what the visitor agrees to when the order is sent.
+  function shownTotal() {
+    var sub = subtotal(), disc = discountEstimate(sub);
+    return sub - (disc ? disc.amount : 0) + shipFee();
+  }
+
   function orderSummary(foot) {
     var lines = cartLines();
     var sub = subtotal();
-    var fee = shipFee();
     var disc = discountEstimate(sub);
     return '<aside class="summary">' +
       '<h2>訂單內容</h2>' +
@@ -1481,7 +1512,7 @@
             '<div class="summary__thumb" style="' + imgCss(l.img) + '"></div>' +
             '<div style="flex:1">' +
               '<div class="summary__name">' + esc(l.name) + '</div>' +
-              '<div class="summary__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="summary__meta summary__note">' + esc(l.note) + '</div>' : '') +
+              '<div class="summary__meta">' + esc(l.meta) + ' × ' + esc(l.qty) + '</div>' + (l.note ? '<div class="summary__meta summary__note">' + esc(l.note) + '</div>' : '') +
             '</div>' +
             '<div class="summary__amt">' + esc(l.lineText) + '</div>' +
           '</div>';
@@ -1489,9 +1520,9 @@
       '</div>' +
       '<div class="summary__totals">' +
         '<div class="summary__row"><span>小計</span><span class="mono">' + esc(money(sub)) + '</span></div>' +
-        '<div class="summary__row"><span>運費</span><span class="mono">' + esc(fee ? money(fee) : '免運') + '</span></div>' +
+        '<div class="summary__row"><span>運費</span><span class="mono">' + esc(feeText()) + '</span></div>' +
         (disc ? '<div class="summary__row"><span>會員折扣預估（' + esc(disc.name) + ' ' + esc(disc.percent) + '%）</span><span class="mono">−' + esc(money(disc.amount)) + '</span></div>' : '') +
-        '<div class="summary__row summary__row--total"><span>合計' + (disc ? '（預估）' : '') + '</span><span class="mono">' + esc(money(sub - (disc ? disc.amount : 0) + fee)) + '</span></div>' +
+        '<div class="summary__row summary__row--total"><span>' + totalLabel(disc) + '</span><span class="mono">' + esc(money(shownTotal())) + '</span></div>' +
       '</div>' + (foot || '') +
     '</aside>';
   }
@@ -1503,9 +1534,17 @@
   // bundle promotion on the order; anything else gets the neutral name.
   function discountLabel(tier, bundles) { return tier && !bundles ? '會員折扣（' + esc(tier) + '）' : '其他折扣'; }
 
-  // The amounts of an order that was just created with a discount code: the first moment they are known, so they are shown before paying.
-  function promoReview(o) {
+  function totalDiffers(st) { return !!st.order && st.shown != null && typeof st.order.total === 'number' && st.order.total !== st.shown; }
+
+  // The amounts of an order that was just created with a discount code, or whose total is not the one that was shown: the first moment they
+  // are known, so they are shown before paying.
+  function amountsReview(o, shown) {
     function row(label, text) { return '<div class="account-row"><span>' + label + '</span><span>' + esc(text) + '</span></div>'; }
+    if (!o.promo) {
+      var off = o.subtotal + o.shipFee - o.total;
+      return '<div class="account-rows order-review">' + row('商品小計', money(o.subtotal)) + (off > 0 ? row('折扣', '−' + money(off)) : '') +
+        row('運費', o.shipFee ? money(o.shipFee) : '免運') + row('剛才顯示的合計', money(shown)) + row('應付金額', money(o.total)) + '</div>';
+    }
     var rest = o.discount - o.promo.discount;
     return '<div class="account-rows order-review">' +
       row('商品小計', money(o.subtotal)) +
@@ -1534,6 +1573,13 @@
       '</select></div>';
   }
 
+  // Said where the delivery methods would be, while nobody knows them. The order cannot be sent meanwhile.
+  function shipGate() {
+    return state.catalog.status === 'error'
+      ? '<div class="submit-status is-error" role="alert" tabindex="-1" data-ship-gate>目前讀不到配送方式與運費，暫時不能送出訂單。 <a class="rule-link" href="#" data-act="retryCatalog">重新讀取</a></div>'
+      : '<div class="submit-status" role="status" tabindex="-1" data-ship-gate>正在讀取配送方式與運費，請稍候…</div>';
+  }
+
   // One page: who, how it is sent, what it costs. Nothing is asked twice and the total stands on the button.
   function checkoutView() {
     var st = state.submit, o = st.order, locked = submitLocked();
@@ -1542,8 +1588,8 @@
     }
     if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
     if (state.done && st.paymentIssue === 'review') {
-      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
-        promoReview(o) + payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (!o.promo ? '實際金額和剛才顯示的不同，請確認後再付款。' : o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
+        amountsReview(o, st.shown) + payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
     }
     var see = Commerce.checkout.getOrderToken() && Commerce.checkout.getOrderToken() === st.token ? '<a class="rule-link" href="#/order-status">查看這筆訂單</a>' : '';
     if (state.done && st.paymentIssue === 'order_cancelled') return notice('訂單已取消', '訂單編號 ' + o.id + '。' + PAY_GONE, SHOP_AGAIN + see);
@@ -1556,8 +1602,7 @@
     if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1>結帳</h1><div class="empty-state">購物袋是空的。<br>' +
       (st.error === LOOK_FIRST || (st.key && !locked && Commerce.checkout.attempt(st.key).maybe) ? '<p role="status">' + LOOK_FIRST + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
 
-    var methods = state.catalog.shippingMethods, sub = subtotal(), disc = discountEstimate(sub);
-    var total = sub - (disc ? disc.amount : 0) + shipFee();
+    var methods = state.catalog.shippingMethods, disc = discountEstimate(subtotal()), ready = state.catalog.status === 'ready';
     return '<div class="checkout">' +
       '<h1>結帳</h1>' +
       '<div class="checkout__cols">' +
@@ -1574,8 +1619,8 @@
               field('Email', 'email', { placeholder: 'you@example.com', inputmode: 'email', auto: 'email', wide: true }) +
             '</div></fieldset>' +
           '<fieldset><legend>配送方式</legend>' +
-            (state.catalog.status !== 'ready'
-              ? catalogStatusBlock()
+            (!ready
+              ? shipGate()
               : (methods.length
                 ? '<div class="ships">' + methods.map(function (s) {
                     return '<button type="button" class="' + cls('ship', state.ship === s.id && 'is-on') + '" data-act="setShip" data-a="' + s.id + '" aria-pressed="' + (state.ship === s.id) + '"' + (locked ? ' disabled' : '') + '>' +
@@ -1594,8 +1639,8 @@
         '</form>' +
         orderSummary('<div class="summary__go">' +
           (st.error ? '<div class="submit-status is-error" role="alert">' + esc(st.error) + '</div>' : '') +
-          '<button class="btn-primary" type="submit" form="checkout-form"' + (locked ? ' disabled' : '') + '>' +
-            (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出，' : '送出訂單，') + esc(money(total))) + '</button>' +
+          '<button class="btn-primary" type="submit" form="checkout-form"' + (locked || !ready ? ' disabled' : '') + '>' +
+            (st.status === 'pending' ? '送出中，請稍候…' : (st.status === 'error' ? '重新送出' : '送出訂單') + (feeKnown() ? '，' + esc(money(shownTotal())) : '')) + '</button>' +
           '<p>按下後訂單就成立，接著到付款頁付款。' + (disc ? '折扣為預估，以訂單成立時的金額為準。' : '') + '</p>' + legalLinks('送出前可以先看：') + '</div>') +
       '</div>' +
     '</div>';
@@ -3607,8 +3652,8 @@
       }).join('') +
       (lines.length === 0 ? '<div class="m-empty">購物袋是空的<br><a class="rule-link" href="#/shop">看所有商品</a></div>' : '') +
       (lines.length ? '<div class="m-cart__sum"><span>小計</span><span>' + esc(money(sub)) + '</span></div>' +
-        '<div class="m-cart__sum"><span>運費' + shipName() + '</span><span>' + esc(shipFee() ? money(shipFee()) : '免運') + '</span></div>' +
-        '<div class="m-cart__total"><span>合計</span><span>' + esc(money(sub + shipFee())) + '</span></div>' : '') +
+        '<div class="m-cart__sum"><span>運費' + shipName() + '</span><span>' + esc(feeText()) + '</span></div>' +
+        '<div class="m-cart__total"><span>' + totalLabel() + '</span><span>' + esc(money(sub + shipFee())) + '</span></div>' : '') +
       (lines.length
         ? '<button class="btn-primary" data-act="goCheckout" ' +
             'style="width:100%;margin-top:20px">前往結帳</button>'
@@ -3746,8 +3791,8 @@
         '</div>' +
         '<div class="drawer__foot">' +
           '<div class="drawer__sub"><span>小計</span><span class="mono">' + esc(money(sub)) + '</span></div>' +
-          (lines.length ? '<div class="drawer__sub"><span>運費' + shipName() + '</span><span>' + esc(fee ? money(fee) : '免運') + '</span></div>' : '') +
-          '<div class="drawer__total"><span>合計</span><span class="mono">' + esc(money(sub + fee)) + '</span></div>' +
+          (lines.length ? '<div class="drawer__sub"><span>運費' + shipName() + '</span><span>' + esc(feeText()) + '</span></div>' : '') +
+          '<div class="drawer__total"><span>' + (lines.length ? totalLabel() : '合計') + '</span><span class="mono">' + esc(money(sub + fee)) + '</span></div>' +
           '<button class="btn-primary" data-act="goCheckout">前往結帳</button>' +
         '</div>' +
       '</div>' +
@@ -3861,7 +3906,7 @@
 
   // After a refused form the first wrong field gets the focus, so nobody has to look for it.
   function focusError() {
-    var el = app.querySelector('[aria-invalid="true"]') || app.querySelector('.checkout__form .field-error');
+    var el = app.querySelector('[aria-invalid="true"]') || app.querySelector('[data-ship-gate]') || app.querySelector('.checkout__form .field-error');
     if (el) { if (el.focus) el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
   }
 
@@ -3872,6 +3917,22 @@
       return;
     }
 
+    // Never send what the screen could not show, whatever pressed the button.
+    if (!feeKnown()) {
+      if (state.catalog.status === 'ready') state.errors.ship = '請選擇配送方式';
+      render();
+      focusError();
+      return;
+    }
+    var tooLong = find(Commerce.cart.lines(), function (l) { return Array.from(l.msg || '').length > NOTE_MAX; });
+    if (tooLong) {
+      state.submit.status = 'error';
+      state.submit.error = noteTooLong(tooLong);
+      render();
+      return;
+    }
+
+    var shown = shownTotal();   // the bag is emptied when the order is made: remember what was on the screen
     var t = Commerce.checkout.attempt(state.submit.key), key = state.submit.key = t.key, mine = orderFor;   // another tab may have sent one since checkout was entered
     state.submit.status = 'pending';
     state.submit.closed = '';
@@ -3886,7 +3947,7 @@
         else render();
         return;
       }
-      handleCheckoutResponse(key, r, t.maybe);
+      handleCheckoutResponse(key, r, t.maybe, shown);
     });
   }
 
@@ -3930,7 +3991,8 @@
   }
 
   // again: an earlier try had no clear answer, so an order that comes now can be an old one, cancelled or paid meanwhile.
-  function handleCheckoutResponse(key, r, again) {
+  // shown: the total the visitor agreed to. The platform's own can be another one (a price or a fee changed): they see it before anything is paid.
+  function handleCheckoutResponse(key, r, again, shown) {
     // The visitor may have already left checkout by the time this resolves
     // (who came back is waiting for it again, with the same key). An expired
     // response never touches the screen or the route — except a created order,
@@ -3942,16 +4004,17 @@
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
-      if (expired) { orderLeft(orderMade(r.order, again ? 'unsure' : r.order.promo ? 'review' : '')); return; }
-      state.submit.order = r.order; state.submit.token = r.token;
+      var look = !!r.order.promo || totalDiffers({ order: r.order, shown: shown });
+      if (expired) { orderLeft(orderMade(r.order, again ? 'unsure' : look ? 'review' : '')); return; }
+      state.submit.order = r.order; state.submit.token = r.token; state.submit.shown = shown;
 
       // The access token can legitimately be absent even on success (docs §5):
       // saying "your order failed" here would be the actual lie.
       if (!r.token) { orderShown('no-token'); return; }
 
-      // With a discount code the final amount is only known now: show it, and let the shopper go on to pay.
-      if (r.order.promo && !again) { orderShown('review'); return; }
-      if (r.order.promo) {
+      // With a discount code, or another total than the one shown, the final amount is only known now: show it, and let the shopper go on to pay.
+      if (look && !again) { orderShown('review'); return; }
+      if (look) {
         Commerce.checkout.loadOrderStatus().then(function (x) {
           if (mine !== orderFor) { render(); return; }
           var why = x.ok && x.token === r.token ? (x.order.status === 1 ? 'order_cancelled' : x.order.payment_status !== 0 ? 'order_not_payable' : '') : '';
@@ -4007,6 +4070,7 @@
   // A 422 pointing at /items/N or /cart means the server rejected a line
   // (sold out, deactivated, unknown SKU). Re-read the catalogue, let the
   // cart store drop what can't be bought, and tell the visitor plainly.
+  var STOCK_UNKNOWN = '有商品目前無法購買，但現在讀不到最新庫存。請重新讀取後再確認。';
   function recoverFromCartRejection() {
     var key = state.submit.key;
     state.submit.status = 'idle';
@@ -4019,9 +4083,18 @@
         state.catalog.categories = r.categories;
         state.catalog.featuredSlugs = r.featuredSlugs;
         state.catalog.status = 'ready';
+        checkShip();
         rc = Commerce.cart.reconcile(r.products);
       }
       if (key !== state.submit.key) { render(); return; }   // gone to another page, or another attempt
+      if (!r.ok) {   // nothing was corrected, so nothing may be said to be
+        state.catalog.status = 'error';
+        state.catalog.error = r.error;
+        state.submit.status = 'error';
+        state.submit.error = STOCK_UNKNOWN;
+        render();
+        return;
+      }
       if (Commerce.cart.isEmpty() && state.route === 'checkout') {
         flash('購物袋中的商品已售完或下架，請重新挑選');
         go('#/shop');
@@ -4043,7 +4116,7 @@
     if (status === 422 && code === 'validation_failed' && details.length) {
       state.submit.status = 'idle';
       state.submit.error = '';
-      var handledField = false, sendToShop = false, sendToShip = false;
+      var handledField = false, sendToShop = false, sendToShip = false, longNote = null;
 
       details.forEach(function (d) {
         var f = POINTER_FIELD[d.pointer];
@@ -4052,14 +4125,17 @@
           handledField = true;
         } else if (d.pointer === '/shipping_method_id') {
           sendToShip = true;
+        } else if (/^\/items\/\d+\/gift_message$/.test(d.pointer)) {
+          longNote = Commerce.cart.lines()[+d.pointer.split('/')[2]] || {};
         } else if (d.pointer === '/cart' || /^\/items\//.test(d.pointer)) {
           sendToShop = true;
         }
       });
 
       if (sendToShop) { recoverFromCartRejection(); return; }
+      if (longNote) { state.submit.status = 'error'; state.submit.error = noteTooLong(longNote); }
       if (sendToShip) { state.ship = null; state.errors.ship = '請重新選擇配送方式'; }
-      if (!handledField && !sendToShip) state.submit.error = r.message || '請確認輸入內容';
+      if (!handledField && !sendToShip && !longNote) state.submit.error = r.message || '請確認輸入內容';
       render();
       if (handledField || sendToShip) focusError();
       return;
@@ -4213,11 +4289,12 @@
 
     placeOrder: function () {
       if (submitLocked()) return;
+      if (state.catalog.status !== 'ready') { submitOrder(); return; }   // it says why nothing is sent
       var f = state.form, er = {};
       if (!f.name.trim()) er.name = FIELD_MESSAGES.name;
       if (!checkPhone(f.phone)) er.phone = FIELD_MESSAGES.phone;
       if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email)) er.email = FIELD_MESSAGES.email;
-      if (state.catalog.status === 'ready' && state.catalog.shippingMethods.length && state.ship == null) er.ship = '請選擇配送方式';
+      if (!feeKnown()) er.ship = '請選擇配送方式';
       if (f.addr.trim().length < (toStore() ? 2 : 6)) er.addr = toStore() ? '請填寫取貨門市名稱' : FIELD_MESSAGES.addr;
       if (f.date && !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) er.date = '日期格式不正確';
       else if (f.date && f.date < todayStr()) er.date = '到貨日不能是過去的日期';
@@ -4478,7 +4555,11 @@
     actConfirm: function () { bkActConfirm(); },
     actRefresh: function () { bkRefreshAppt(); },
 
-    retryCatalog: function () { loadCatalog(); render(); },
+    retryCatalog: function () {
+      if (state.submit.error === STOCK_UNKNOWN) { state.submit.status = 'idle'; state.submit.error = ''; }   // it is being read now
+      loadCatalog();
+      render();
+    },
 
     subscribe: function () {
       var ok = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(state.email);

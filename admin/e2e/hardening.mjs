@@ -554,6 +554,8 @@ try {
     S.valid = "tok-expired";
     await pg.locator(T("dh-site-admin")).click();
     await pg.waitForFunction(() => location.hash.includes("site=admin"));
+    // settle() alone passes before the reload has begun (nothing says "loading" yet), so wait for the refresh and the rows first.
+    for (let i = 0; i < 100 && !(S.refreshCount > rf && (await pg.locator(T("dh-row")).count()) >= 1); i++) await sleep(100);
     await settle(pg);
     check("token expiry: the core refreshed once and retried (the user sees the admin list)", S.refreshCount === rf + 1 && (await pg.locator(T("dh-row")).count()) >= 1);
     await pg.locator(T("logout")).click();
