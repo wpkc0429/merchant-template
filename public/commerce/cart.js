@@ -5,6 +5,11 @@
    persisted in localStorage under a key namespaced per shop, because the
    SKU ids inside belong to exactly one shop. After the catalogue loads,
    reconcile() drops lines whose SKU no longer exists or can't be bought.
+
+   Several tabs share one bag, and the stored one is the bag. Every change reads it first, applies only itself and writes it back, so a tab
+   never writes back what it had in memory: changes made one after the other in different tabs all count, a line removed (or ordered) in
+   one tab stays away in the other, and +1 adds to the quantity as it is stored. Two changes within the same few milliseconds, before the
+   browser has carried the first one over: the later write wins. Without storage each page keeps its own bag in memory.
    ============================================================ */
 (function (root) {
   'use strict';
@@ -60,23 +65,44 @@
       (l.variant === undefined || typeof l.variant === 'string');
   }
 
-  function load() {
-    // One-time cleanup: the old un-namespaced cart cannot be attributed to a
-    // shop, so it is discarded rather than migrated.
-    try { localStorage.removeItem(LEGACY_KEY); } catch (e) { /* storage unavailable */ }
+  function parseLines(raw) {
     try {
-      var raw = localStorage.getItem(KEY);
-      if (!raw) return [];
-      var parsed = JSON.parse(raw);
+      var parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed.filter(isValidCartLine) : [];
     } catch (e) { return []; }
   }
 
-  var lines = load();
+  // One-time cleanup: the old un-namespaced cart cannot be attributed to a
+  // shop, so it is discarded rather than migrated.
+  try { localStorage.removeItem(LEGACY_KEY); } catch (e) { /* storage unavailable */ }
+
+  // seen = the stored text this page last read or wrote. A write that failed leaves it as it is, so the newer bag in memory is kept until
+  // another tab stores something else.
+  var lines = [], seen = null, listeners = [];
+
+  // Takes over what another tab stored meanwhile. -> true when it was something else
+  function follow() {
+    var raw;
+    try { raw = localStorage.getItem(KEY); } catch (e) { return false; }   // storage unavailable: the bag in memory stays
+    if (raw === seen) return false;
+    seen = raw;
+    lines = parseLines(raw);
+    return true;
+  }
+  follow();
 
   function persist() {
-    try { localStorage.setItem(KEY, JSON.stringify(lines)); }
+    var raw = JSON.stringify(lines);
+    try { localStorage.setItem(KEY, raw); seen = raw; }
     catch (e) { /* storage full / private mode: cart still works in memory */ }
+  }
+
+  function followAndTell() {
+    if (follow()) listeners.slice().forEach(function (fn) { try { fn(); } catch (e) { /* a listener must not break the shop */ } });
+  }
+  if (typeof root.addEventListener === 'function') {
+    root.addEventListener('storage', function (e) { if (e && (e.key === KEY || e.key === null)) followAndTell(); });   // null = everything was cleared
+    root.addEventListener('pageshow', function (e) { if (e && e.persisted) followAndTell(); });   // a frozen page heard nothing of the other tabs
   }
 
   function find(key) {
@@ -89,6 +115,7 @@
   // Puts one unit-of-work onto the cart. Callers have checked that the SKU exists and is sellable.
   // -> { ok: true } | { ok: false, reason: 'stock_limit' }
   function addLine(product, sku, sizeKey, qty, msg, img) {
+    follow();
     msg = msg || '';
     var options = plainOptions(sku.options);
     var variant = labelOf(options) || String(sizeKey == null ? '' : sizeKey);
@@ -174,29 +201,62 @@
       return res;
     },
     inc: function (key) {
+      follow();
       var l = find(key);
       if (l && (typeof l.max !== 'number' || l.qty < l.max)) l.qty += 1;
       persist();
     },
-    dec: function (key) { var l = find(key); if (l) l.qty = Math.max(1, l.qty - 1); persist(); },
-    remove: function (key) { lines = lines.filter(function (l) { return l.key !== key; }); persist(); },
+    dec: function (key) { follow(); var l = find(key); if (l) l.qty = Math.max(1, l.qty - 1); persist(); },
+    remove: function (key) { follow(); lines = lines.filter(function (l) { return l.key !== key; }); persist(); },
     clear: function () { lines = []; persist(); },
+
+    // Another text on a line, which keeps its place and quantity. The key is made of the SKU and the text, so it changes; when the bag has a
+    // line of the same SKU with that text already, the two become one.
+    // -> { ok: true, key } | { ok: false, reason: 'not_found' | 'stock_limit' }
+    setNote: function (key, msg) {
+      follow();
+      var l = find(key), text = String(msg == null ? '' : msg);
+      if (!l) return { ok: false, reason: 'not_found' };
+      var next = l.skuId + '::' + text, other = next === key ? null : find(next);
+      if (other) {
+        if (typeof l.max === 'number' && other.qty + l.qty > l.max) return { ok: false, reason: 'stock_limit' };
+        l.qty += other.qty;
+        lines = lines.filter(function (x) { return x !== other; });
+      }
+      l.key = next; l.msg = text;
+      persist();
+      return { ok: true, key: next };
+    },
+
+    // fn() after the bag changed in another tab: draw it again. -> stop()
+    onChange: function (fn) {
+      if (typeof fn !== 'function') return function () {};
+      listeners.push(fn);
+      return function () { var i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
+    },
 
     // Reconcile with the freshly loaded catalogue. Lines whose SKU id does
     // not exist in this shop's catalogue are discarded silently (stale data
     // from another shop / deleted SKU). Lines whose SKU exists but is sold
     // out are dropped and counted; surviving lines get current price/stock.
-    // -> { removed: n, soldOut: n }
+    // -> { removed: n, soldOut: n, changes: [{ key, name, variant, removed, qty, price }] }
+    //    changes: one entry per line that is not as the customer left it, in the order of the bag. removed: '' | 'gone' | 'sold_out';
+    //    qty (only ever lowered, to the stock) and price: null or { from, to }.
     reconcile: function (products) {
-      var skus = {};
+      follow();
+      var skus = {}, changes = [];
+      function changed(l, removed, qty, price) {
+        changes.push({ key: l.key, name: l.name, variant: typeof l.variant === 'string' ? l.variant : l.size, removed: removed, qty: qty, price: price });
+      }
       products.forEach(function (p) {
         (p.skus || []).forEach(function (s) { skus[s.id] = { sku: s, product: p }; });
       });
       var removed = 0, soldOut = 0;
       lines = lines.filter(function (l) {
         var hit = skus[l.skuId];
-        if (!hit) { removed++; return false; }
-        if (!C.isSkuSellable(hit.sku)) { soldOut++; return false; }
+        if (!hit) { removed++; changed(l, 'gone', null, null); return false; }
+        if (!C.isSkuSellable(hit.sku)) { soldOut++; changed(l, 'sold_out', null, null); return false; }
+        var qty = l.qty, price = l.unitPrice;
         l.unitPrice = hit.sku.price_amount;
         l.max = capFor(hit.sku);
         if (typeof l.max === 'number' && l.qty > l.max) l.qty = l.max;
@@ -207,10 +267,21 @@
         var v = labelOf(l.options);
         if (v) { l.variant = v; l.size = v; }
         else if (typeof l.variant !== 'string') l.variant = l.size;
+        if (l.qty !== qty || l.unitPrice !== price) {
+          changed(l, '', l.qty !== qty ? { from: qty, to: l.qty } : null, l.unitPrice !== price ? { from: price, to: l.unitPrice } : null);
+        }
         return true;
       });
       persist();   // v0.6.0: also when only options / variant / price changed
-      return { removed: removed, soldOut: soldOut };
+      return { removed: removed, soldOut: soldOut, changes: changes };
     }
+  };
+
+  // For checkout.js: the lines of an order that was made leave the bag. What another tab put in while the order was on its way stays.
+  C._internal.takeOrdered = function (sent) {
+    follow();
+    sent.forEach(function (x) { var l = find(x.key); if (l) l.qty -= x.qty; });
+    lines = lines.filter(function (l) { return l.qty >= 1; });
+    persist();
   };
 })(window);

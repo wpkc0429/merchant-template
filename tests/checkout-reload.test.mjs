@@ -158,10 +158,10 @@ test('the last piece: the bag is empty after the reload, and the order that may 
 /* ---------- two tabs ---------- */
 
 test('a frozen page (back/forward cache) that comes back asks again: not a used key, and no word about it when nothing happened', async () => {
-  const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); }, MAY = '你可能已經在另一個分頁送出訂單。在這裡送出，會是另一筆新訂單。';
+  const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); }, MAY = '你可能已經在另一個分頁送出訂單。';
   for (const sent of [false, true]) {   // the frozen page had sent it itself, or only shared the key
     const t = await open(); if (sent) await t.send('lost'); t.close(); const u = await tab(t); await u.send(); await back(t);
-    t.has(sent ? LOOK : MAY); t.hasNot(sent ? MAY : '還不確定'); await t.send(); assert.ok(!u.keys().includes(t.keys().at(-1)), 'a key of its own'); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
+    t.has(sent ? LOOK : MAY); t.hasNot(sent ? MAY : '還不確定'); t.has('購物袋是空的'); t.refill(); await t.send(); assert.ok(!u.keys().includes(t.keys().at(-1)), 'a key of its own'); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
   }
   const t = await open(); t.close(); await back(t); t.hasNot(MAY); await t.send('lost'); t.close(); await back(t); t.has(OPEN); t.hasNot(MAY);
   const u = await open(); u.close(); const v = await tab(u); await v.send(() => errBody(422, 'checkout_unavailable')); await v.again(); await v.send('lost'); await back(u); u.has(OPEN);   // another attempt is open: that one
@@ -228,7 +228,7 @@ test('refused, then frozen while another tab used the key: a new key, and the fo
   const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); };
   for (const [refusal, say] of [[() => errBody(422, 'checkout_unavailable'), '目前無法為此帳號完成結帳'], [() => errBody(422, 'validation_failed', { details: [{ pointer: '/shipping_address/phone', message: 'x' }] }), '']]) {
     const t = await open(), u = await tab(t); await t.send(refusal); const text = t.ui.text(), wrong = (t.ui.html().match(/aria-invalid="true"/g) || []).length; if (say) t.has(say); else assert.equal(wrong, 1);
-    t.close(); await u.send(); u.close(); assert.equal(u.keys()[0], t.keys()[0], 'the same key'); await back(t);
+    t.close(); await u.send(); u.refill(); u.close(); assert.equal(u.keys()[0], t.keys()[0], 'the same key'); await back(t);
     assert.equal(t.ui.text(), text); assert.equal((t.ui.html().match(/aria-invalid="true"/g) || []).length, wrong); t.hasNot('另一個分頁');
     await t.send(); assert.notEqual(t.keys().at(-1), u.keys()[0]); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
   }
@@ -254,8 +254,8 @@ test('tabs in checkout share the key before anything is sent: sent at the very s
 test('second tab, one after the other: it goes on with the attempt of the first', async () => {
   const t = await open(), u = await tab(t); await t.send('lost');
   await u.go('#/shop'); await u.go('#/checkout'); u.has(OPEN); await u.send(); u.has('訂單編號 5。'); assert.equal(t.p.orders.length, 1); assert.equal(keysOf(t, u).size, 1);
-  await t.ui.flush(); t.hasNot('還不確定'); t.has(MADE + '在這裡送出，會是另一筆新訂單。'); assert.equal(t.C.checkout.attempt().maybe, false);
-  await t.send(); assert.notEqual(t.keys().at(-1), u.keys()[0], 'a settled key is not used again');
+  await t.ui.flush(); t.hasNot('還不確定'); t.has(MADE); t.has('購物袋是空的'); t.hasNot('在這裡送出'); assert.equal(t.C.checkout.attempt().maybe, false);
+  t.refill(); await t.send(); assert.notEqual(t.keys().at(-1), u.keys()[0], 'a settled key is not used again');
 });
 
 test('both tabs stand in checkout already and send at the same time: one key, one order', async () => {
@@ -278,7 +278,7 @@ test('a tab with a key of its own asks again before it sends: an order that anot
 test('two tabs, other content: refused, the way out works, and the first tab still knows its own attempt', async () => {
   const t = await open(), u = await tab(t); await t.send('lost'); u.type('name', '王大明'); await u.send(); u.has(WAY_OUT); assert.equal(t.p.orders.length, 1);
   await u.again(); await u.send(); u.has('訂單編號 6。');
-  await t.ui.flush(); t.has(OPEN); await t.send(); t.has('訂單編號 5。'); assert.equal(t.p.orders.length, 2);
+  await t.ui.flush(); t.has('購物袋是空的'); t.has(LOOK); t.refill(); await t.again(); t.has(OPEN); t.fill(); await t.send(); t.has('訂單編號 5。'); assert.equal(t.p.orders.length, 2);
 });
 
 test('a refusal of one tab does not close what another one has on its way', async () => {

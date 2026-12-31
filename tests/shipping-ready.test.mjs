@@ -88,7 +88,7 @@ both('it is answered after leaving: the note asks to look at the amount', async 
 
 both('a note that is too long: its own words, not the stock text', async (who) => {
   const t = await at(who, SHIPS), reads = () => t.calls('GET', /^\/products/).length, n = reads(); await t.send(() => invalid('/items/0/gift_message'));
-  t.has('「玫瑰」的'); t.has('超過 500 字。請從購物袋移除這項商品，改短後再加入。'); t.hasNot('庫存'); assert.equal(reads(), n, 'no reason to read the catalogue again');
+  t.has('「玫瑰」的'); t.has('超過 500 字。請打開購物袋把它改短，再重新送出。'); t.hasNot('庫存'); assert.equal(reads(), n, 'no reason to read the catalogue again');
   const u = await at(who, SHIPS); u.C.cart.add(PRODUCT, SKU, '', 1, '祝'.repeat(501), null); await u.send(); assert.equal(u.keys().length, 0, 'a bag filled before the limit is stopped here'); u.has('超過 500 字');
   const v = await at(who, SHIPS); v.C.cart.add(PRODUCT, SKU, '', 1, '祝'.repeat(500), null); await v.send(); assert.equal(v.keys().length, 1);
   await v.go('#/product/rose'); assert.match(v.ui.html(), /data-k="msg"[^>]*maxlength="500"/);

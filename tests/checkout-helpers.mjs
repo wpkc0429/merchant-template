@@ -1,7 +1,7 @@
 // Shared by checkout-key.test.mjs and checkout-reload.test.mjs: a shop whose fake platform keeps Idempotency-Keys the way the real one does: a
 // key belongs to one body, a refusal frees it, an order keeps it.
 import assert from 'node:assert/strict';
-import { shop, json, errBody, order } from './shop-helpers.mjs';
+import { shop, json, errBody, order, PRODUCT, SKU } from './shop-helpers.mjs';
 
 export const OPEN = '還不確定剛才的訂單有沒有成立。內容不變再送出一次，不會變成兩筆訂單。';
 export const BACK = '還不確定剛才的訂單有沒有成立。請回到結帳，內容不變再送出一次，不會變成兩筆訂單。';
@@ -32,6 +32,7 @@ export async function open(o = {}) {
   t.send = async (...next) => { p.next.push(...next); t.ui.submit('placeOrder'); await t.ui.flush(); };
   t.release = async (how) => { p.release(how); await t.ui.flush(); };
   t.again = async (by = '#/shop') => { await t.go(by); await t.go('#/checkout'); };
+  t.refill = () => t.C.cart.add(PRODUCT, SKU, '', 1, '', null);   // the order of another tab took the bag along
   t.has = (x, why) => assert.ok(t.ui.text().includes(x), `${why || ''} ${x} in ${t.ui.text()}`);
   t.hasNot = (x, why) => assert.ok(!t.ui.text().includes(x), `${why || ''} ${x}`);
   if (o.enter !== false) { await t.go('#/checkout'); t.fill(); }

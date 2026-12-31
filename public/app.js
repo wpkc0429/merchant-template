@@ -95,6 +95,8 @@
     // `token` is that order's own access token (memory only): the confirm screen pays with it, whatever is stored by then.
     // `shown` is the total that was on the screen when the order was sent.
     submit: { status: 'idle', key: '', error: '', order: null, token: '', paymentIssue: '', shown: null },
+    bagNotes: [],     // what the site changed in the bag, until the visitor has read it (noteChanges)
+    noteEdit: null,   // { key, text, error }: the line of the bag whose note is being changed
     paying: '',   // '' | 'busy' | 'failed': opening the payment page for an order that already exists
     // Catalog: products + shipping methods sourced from the platform API.
     // status: idle | loading | ready | error. Fetched once at boot — see
@@ -267,6 +269,7 @@
         // Drop cart lines that don't belong to this catalogue (stale / other shop / sold out).
         if (state.route === 'search' && state.search.waitCatalog) runSearch();
         var rc = Commerce.cart.reconcile(r.products);
+        noteChanges(rc);
         if (rc.soldOut) { flash('購物袋中有商品已售完，已為你移除'); return; }
       } else {
         state.catalog.status = 'error';
@@ -488,6 +491,56 @@
     return t || (l.size ? valueLabel('size', l.size) : '');
   }
 
+  /* What the site itself changed in the bag (a price, a quantity, a product that is gone) stays on the bag and the checkout until the
+     visitor has read it. A second change of the same line joins the first: the visitor compares with what they last saw. */
+  function noteChanges(rc) {
+    var list = rc && rc.changes || [];
+    if (!list.length) return;
+    list.forEach(function (c) {
+      var was = find(state.bagNotes, function (n) { return n.key === c.key && !n.removed; });
+      function join(k) { var a = was && was[k], b = c[k]; return a && b ? { from: a.from, to: b.to } : b || a || null; }
+      var n = { key: c.key, name: c.name + (c.variant ? '（' + c.variant + '）' : ''), removed: c.removed, qty: join('qty'), price: join('price') };
+      state.bagNotes = state.bagNotes.filter(function (x) { return x !== was; }).concat(n);
+    });
+    if (bagNoteTexts().length) bkAnnounce('購物袋有變動。' + bagNoteTexts().join(''));
+  }
+  function bagNoteTexts() {
+    return state.bagNotes.reduce(function (out, n) {
+      var name = '「' + n.name + '」';
+      if (n.other) return out.concat('購物袋剛才在另一個分頁改過，請再確認內容與金額。');
+      if (n.removed) return out.concat(name + '已售完或下架，已從購物袋移除。');
+      if (n.price && n.price.from !== n.price.to && CONFIG.showPrices) out.push(name + '的價格從 ' + money(n.price.from) + ' 改為 ' + money(n.price.to) + '。');
+      if (n.qty && n.qty.from !== n.qty.to) out.push(name + '庫存不足，數量從 ' + n.qty.from + ' 改為 ' + n.qty.to + '。');
+      return out;
+    }, []);
+  }
+  function bagNote() {
+    var list = bagNoteTexts();
+    return !list.length ? '' : '<div class="auth-notice bag-note" tabindex="-1" data-bag-note><strong>購物袋有變動</strong><ul>' +
+      list.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul><button type="button" class="rule-link" data-act="bagNoteOk">知道了</button></div>';
+  }
+  // Another tab changed the bag. Only the checkout says so: there somebody may be about to send what they read a minute ago.
+  function bagElsewhere() {
+    if (state.route === 'checkout' && !state.done && !submitLocked() && !Commerce.cart.isEmpty() && !find(state.bagNotes, function (n) { return n.other; })) {
+      state.bagNotes = state.bagNotes.concat({ other: true });
+      bkAnnounce(bagNoteTexts().join(''));
+    }
+    render();
+  }
+
+  // The note of a line in the bag: the text with a way to change it, or the field to do so. i = its place in the bag.
+  function lineNote(l, i, css) {
+    var e = state.noteEdit;
+    if (!e || e.key !== l.key) {
+      return !l.note ? '' : '<div class="' + css + '">' + esc(l.note) + '</div>' +
+        '<button type="button" class="rule-link line-note__edit" data-act="noteEdit" data-a="' + esc(l.key) + '" data-k="line-note-' + i + '" aria-label="修改 ' + esc(l.name) + ' 的' + esc(CONTENT.noteLabel) + '">修改' + esc(CONTENT.noteLabel) + '</button>';
+    }
+    return '<div class="line-note"><textarea class="card-msg" data-k="line-note" data-act="input:linenote" maxlength="' + NOTE_MAX + '" aria-label="' + esc(l.name) + ' 的' + esc(CONTENT.noteLabel) + '"' +
+        (e.error ? ' aria-invalid="true" aria-describedby="line-note-error"' : '') + '>' + esc(e.text) + '</textarea>' +
+      (e.error ? '<p class="field-error" id="line-note-error" role="alert">' + esc(e.error) + '</p>' : '') +
+      '<div class="line-note__acts"><button type="button" class="rule-link" data-act="noteSave">儲存</button><button type="button" class="rule-link" data-act="noteCancel">取消</button></div></div>';
+  }
+
   function cartLines() {
     return Commerce.cart.lines().map(function (l) {
       return {
@@ -541,7 +594,7 @@
 
   // The platform's limit for what is written on a product (characters there; the field's own maxlength is never looser).
   var NOTE_MAX = 500;
-  function noteTooLong(l) { return '「' + ((l && l.name) || '商品') + '」的' + CONTENT.noteLabel + '超過 ' + NOTE_MAX + ' 字。請從購物袋移除這項商品，改短後再加入。'; }
+  function noteTooLong(l) { return '「' + ((l && l.name) || '商品') + '」的' + CONTENT.noteLabel + '超過 ' + NOTE_MAX + ' 字。請打開購物袋把它改短，再重新送出。'; }
 
   /* ---------- Routing ---------- */
 
@@ -549,7 +602,7 @@
   // tabs. Entering checkout again goes on with its key, so sending the same order again gets the first one back and never makes a second.
   var UNSURE = '還不確定剛才的訂單有沒有成立。', SAME_AGAIN = '內容不變再送出一次，不會變成兩筆訂單。', TRY_LEFT = UNSURE + '請回到結帳，' + SAME_AGAIN;
   var LOOK_FIRST = UNSURE + '請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
-  var MADE_THERE = '你在另一個分頁送出的訂單已經成立。', NEW_HERE = '在這裡送出，會是另一筆新訂單。';
+  var MADE_THERE = '你在另一個分頁送出的訂單已經成立。', NEW_HERE = '在這裡送出，會是另一筆新訂單。', MAYBE_THERE = '你可能已經在另一個分頁送出訂單。';
 
   // The key of an order that has no clear answer, as far as this page knows. The core can end that attempt without telling what became of the
   // order: this page was frozen (back/forward cache) while another tab got its answer. Checkout then has another key, and says once where to look.
@@ -577,7 +630,8 @@
     if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }
     if (state.submit.key && !state.done && !submitLocked() && !Commerce.checkout.attempt(state.submit.key).maybe) {
       resetCheckout();
-      if (!Commerce.cart.isEmpty()) { state.submit.error = MADE_THERE + NEW_HERE; bkAnnounce(state.submit.error); }
+      state.submit.error = MADE_THERE + (Commerce.cart.isEmpty() ? '' : NEW_HERE);   // the bag follows the other tab: what was ordered there is gone here too
+      bkAnnounce(state.submit.error);
     }
     render();
   }
@@ -1586,6 +1640,8 @@
     function notice(title, text, more) {
       return '<div class="checkout"><div class="confirm" role="status"><h1>' + title + '</h1><p class="lede">' + esc(text) + '</p>' + (more || '') + '</div></div>';
     }
+    // This tab still waits for its answer while another one got the order, and the bag with it: nothing to show but that.
+    if (st.status === 'pending' && Commerce.cart.isEmpty()) return notice('送出中，請稍候…', '');
     if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
     if (state.done && st.paymentIssue === 'review') {
       return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (!o.promo ? '實際金額和剛才顯示的不同，請確認後再付款。' : o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
@@ -1593,18 +1649,19 @@
     }
     var see = Commerce.checkout.getOrderToken() && Commerce.checkout.getOrderToken() === st.token ? '<a class="rule-link" href="#/order-status">查看這筆訂單</a>' : '';
     if (state.done && st.paymentIssue === 'order_cancelled') return notice('訂單已取消', '訂單編號 ' + o.id + '。' + PAY_GONE, SHOP_AGAIN + see);
+    if (state.done && st.paymentIssue === 'token_expired') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + LINK_OVER, linkOver());
     if (state.done && st.paymentIssue === 'order_not_payable') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + PAY_NONE, see || '<a class="rule-link" href="#/">回到首頁</a>');
     if (state.done) {
       return st.paymentIssue === 'no-token'
         ? notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。系統暫時無法建立付款連結。請以你填寫的 email 註冊會員查詢訂單，或與我們聯絡完成付款。', '<a class="rule-link" href="#/">回到首頁</a>')
         : notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。' + (st.paymentIssue === 'left' ? '如果還沒付款，可以從這裡回到付款頁。' : st.paymentIssue === 'unsure' ? '剛才沒能打開付款頁。如果還沒付款，可以再試一次。' : '這筆訂單還沒付款，剛才沒能打開付款頁。'), payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
     }
-    if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1>結帳</h1><div class="empty-state">購物袋是空的。<br>' +
-      (st.error === LOOK_FIRST || (st.key && !locked && Commerce.checkout.attempt(st.key).maybe) ? '<p role="status">' + LOOK_FIRST + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
+    if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1 tabindex="-1">結帳</h1>' + bagNote() + '<div class="empty-state">購物袋是空的。<br>' +
+      (st.error === LOOK_FIRST || (st.key && !locked && Commerce.checkout.attempt(st.key).maybe) ? '<p role="status">' + LOOK_FIRST + '</p>' : st.error === MADE_THERE || st.error === MAYBE_THERE ? '<p role="status">' + st.error + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
 
     var methods = state.catalog.shippingMethods, disc = discountEstimate(subtotal()), ready = state.catalog.status === 'ready';
     return '<div class="checkout">' +
-      '<h1>結帳</h1>' +
+      '<h1 tabindex="-1">結帳</h1>' + bagNote() +
       '<div class="checkout__cols">' +
         '<form id="checkout-form" class="checkout__form" data-submit="placeOrder" novalidate>' +
           '<fieldset><legend>收件資料</legend>' +
@@ -1818,7 +1875,9 @@
     if (s.status !== 'ready') {
       return '<div class="simple-page">' +
         '<h1>訂單查詢</h1>' +
-        (s.status === 'error'
+        (s.status === 'over'
+          ? '<div class="empty-state" role="alert" tabindex="-1" data-link-over>' + esc(s.error) + linkOver() + '<br><a class="rule-link" href="#/">回到首頁</a></div>'
+          : s.status === 'error'
           ? '<div class="empty-state">' + esc(s.error || '查詢失敗，請稍後再試。') + '<br>' +
               '<a class="rule-link" href="#/">回到首頁</a></div>'
           : '<div class="empty-state">查詢中…</div>') +
@@ -2442,6 +2501,14 @@
   // cancelled, the page shows it as it is now.
   var PAY_GONE = '這張訂單已取消，請重新下單。';
   var PAY_NONE = '這張訂單不用再付款。';
+  // The link of a guest's order lasts a day. After that the order is in the member account of the same e-mail.
+  var LINK_OVER = '這個訂單連結已經失效。';
+  function linkOver() {
+    return state.acct.signedIn
+      ? '<p class="link-over">訂單可以在「我的訂單」查看；找不到的話，請與我們聯絡。</p><a class="rule-link" href="#/account/orders">我的訂單</a>'
+      : '<p class="link-over">請用下單時填寫的 email 登入或註冊會員，就能查看訂單；也可以與我們聯絡。</p><a class="rule-link" href="#/login">登入</a> <a class="rule-link" href="#/register">註冊會員</a>';
+  }
+  function linkOverState(text) { state.bk.focus = '[data-link-over]'; return { status: 'over', order: null, error: text || LINK_OVER }; }
   function showPayGone(d, order) { d.order = order; d.cancelNote = PAY_GONE; d.payGone = true; d.notice = ''; state.bk.focus = '[data-cancel-note]'; }
   function cancelBlock(d) {
     var o = d.order;
@@ -2479,6 +2546,7 @@
         render();
         return;
       }
+      if (r.reason === 'token_expired' && !member) { state.orderStatus = linkOverState(); render(); return; }
       if (r.kind === 'other_order' && !member) { loadOrderStatus(cancelText(r)); render(); return; }
       if (r.kind !== 'dismissed') { d.cancelNote = cancelText(r); d.notice = ''; }
       state.bk.focus = r.kind === 'dismissed' ? '[data-cancel-btn]' : '[data-cancel-note]';
@@ -3633,13 +3701,13 @@
     var lines = cartLines();
     var sub = subtotal();
     return '<div class="m-cart">' +
-      '<h1>購物袋</h1>' +
-      lines.map(function (l) {
+      '<h1 tabindex="-1">購物袋</h1>' + bagNote() +
+      lines.map(function (l, i) {
         return '<div class="m-cart__line">' +
           '<div class="m-cart__thumb" style="' + imgCss(l.img) + '"></div>' +
           '<div style="flex:1">' +
             '<div class="m-cart__name">' + esc(l.name) + '</div>' +
-            '<div class="m-cart__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="m-cart__meta m-cart__note">' + esc(l.note) + '</div>' : '') +
+            '<div class="m-cart__meta">' + esc(l.meta) + '</div>' + lineNote(l, i, 'm-cart__meta m-cart__note') +
             '<div class="m-qty">' +
               '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
               '<span>' + l.qty + '</span>' +
@@ -3760,11 +3828,11 @@
       '<button class="drawer-scrim" data-act="closeCart" aria-label="關閉購物袋"></button>' +
       '<div class="drawer">' +
         '<div class="drawer__head">' +
-          '<h2 class="drawer__title">購物袋' + (cartCount() ? '，' + cartCount() + ' 件' : '') + '</h2>' +
+          '<h2 class="drawer__title" tabindex="-1">購物袋' + (cartCount() ? '，' + cartCount() + ' 件' : '') + '</h2>' +
           '<a class="drawer__close" href="#" data-act="closeCart" aria-label="關閉">×</a>' +
         '</div>' +
-        '<div class="drawer__body">' +
-          lines.map(function (l) {
+        '<div class="drawer__body">' + bagNote() +
+          lines.map(function (l, i) {
             return '<div class="drawer__line">' +
               '<div class="drawer__thumb" style="' + imgCss(l.img) + '"></div>' +
               '<div style="flex:1">' +
@@ -3772,7 +3840,7 @@
                   '<span class="drawer__name">' + esc(l.name) + '</span>' +
                   '<a class="drawer__remove" href="#" data-act="lineRemove" data-a="' + esc(l.key) + '">移除</a>' +
                 '</div>' +
-                '<div class="drawer__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="drawer__meta drawer__note">' + esc(l.note) + '</div>' : '') +
+                '<div class="drawer__meta">' + esc(l.meta) + '</div>' + lineNote(l, i, 'drawer__meta drawer__note') +
                 '<div class="drawer__qtyRow">' +
                   '<div class="qty-sq">' +
                     '<button data-act="lineDec" data-a="' + esc(l.key) + '" aria-label="減少數量">−</button>' +
@@ -3955,7 +4023,7 @@
   // any other page afterwards. An order that came back for a second try (unsure), or from the payment page (left), may be paid by now.
   function orderMade(o, how) {
     var see = Commerce.checkout.getOrderToken() ? { href: '#/order-status', label: '查看這筆訂單' } : null;
-    var unpaid = how === 'review' ? '請確認金額後再付款。' : how === 'order_not_payable' ? PAY_NONE : how === 'unsure' || how === 'left' ? '付款狀態請看訂單頁。' : '還沒有付款。';
+    var unpaid = how === 'review' ? '請確認金額後再付款。' : how === 'order_not_payable' ? PAY_NONE : how === 'token_expired' ? LINK_OVER : how === 'unsure' || how === 'left' ? '付款狀態請看訂單頁。' : '還沒有付款。';
     if (how === 'order_cancelled') return { text: '訂單編號 ' + o.id + '：' + PAY_GONE, to: see, left: '訂單編號 ' + o.id + '：' + PAY_GONE, leftTo: see };
     return { text: '訂單已經成立，訂單編號 ' + o.id + '。' + (how === 'paying' ? '正在前往付款頁，請不要關閉視窗。' : unpaid), to: how === 'paying' ? null : { href: '#/checkout', label: '查看這筆訂單' },
       left: '訂單已送出 · 單號 ' + o.id + '。' + unpaid, leftTo: see };
@@ -4004,6 +4072,7 @@
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
+      state.bagNotes = []; state.noteEdit = null;   // they were about the bag that was ordered
       var look = !!r.order.promo || totalDiffers({ order: r.order, shown: shown });
       if (expired) { orderLeft(orderMade(r.order, again ? 'unsure' : look ? 'review' : '')); return; }
       state.submit.order = r.order; state.submit.token = r.token; state.submit.shown = shown;
@@ -4038,9 +4107,10 @@
   function orderLeft(n) { tell(n.left, n.leftTo); }
 
   // Why the platform takes no payment for an order any more, or '': it was cancelled, or there is nothing left to pay.
-  function payOver(r) { return r.kind === 'failed' && (r.reason === 'order_cancelled' || r.reason === 'order_not_payable') ? r.reason : ''; }
+  function payOver(r) { return r.kind === 'failed' && /^(order_cancelled|order_not_payable|token_expired)$/.test(r.reason) ? r.reason : ''; }
   // The order of the checkout is one of those: its own page shows how it stands (loadOrderStatus says why it opened).
   function orderClosed(token, why) {
+    if (why === 'token_expired') { state.paying = ''; orderShown(why); return; }   // nothing can be read with it any more
     var own = Commerce.checkout.getOrderToken() === token;   // another checkout in this tab may have stored its order meanwhile
     state.paying = '';
     if (own) goneToken = token;
@@ -4085,6 +4155,7 @@
         state.catalog.status = 'ready';
         checkShip();
         rc = Commerce.cart.reconcile(r.products);
+        noteChanges(rc);
       }
       if (key !== state.submit.key) { render(); return; }   // gone to another page, or another attempt
       if (!r.ok) {   // nothing was corrected, so nothing may be said to be
@@ -4103,7 +4174,8 @@
       state.submit.status = 'error';
       state.submit.error = (rc.soldOut || rc.removed)
         ? '部分商品已售完或下架，已從購物袋移除，請確認後重新送出'
-        : '部分商品庫存不足，已更新購物袋數量，請確認後重新送出';
+        : find(rc.changes, function (c) { return c.qty; }) ? '部分商品庫存不足，已更新購物袋數量，請確認後重新送出'
+        : '有商品目前無法購買，請到購物袋調整數量或移除，再重新送出。';
       render();
     });
   }
@@ -4188,11 +4260,10 @@
           else if (r.order.payment_status !== 0) { state.orderStatus.cancelNote = PAY_NONE; state.bk.focus = '[data-cancel-note]'; }
         }
         goneToken = '';
+      } else if (r.reason === 'token_expired') {
+        state.orderStatus = linkOverState();
       } else if (r.reason === 'no_token') {
-        state.orderStatus = {
-          status: 'error', order: null,
-          error: '找不到這筆訂單的存取資訊。若要查詢歷史訂單，請以下單時填寫的 email 註冊會員。'
-        };
+        state.orderStatus = linkOverState('找不到這筆訂單的存取資訊。');
       } else {
         state.orderStatus = { status: 'error', order: null, error: r.error };
       }
@@ -4203,6 +4274,13 @@
   /* ============================================================
      Actions
      ============================================================ */
+
+  function closeNoteEdit(key) {
+    var at = Commerce.cart.lines().map(function (l) { return l.msg ? l.key : ''; }).indexOf(key);
+    state.noteEdit = null;
+    state.bk.focus = key && at >= 0 ? '[data-k="line-note-' + at + '"]' : state.cartOpen ? '.drawer__title' : 'h1';
+    render();
+  }
 
   var actions = {
     // Search page (v0.7.0). Every change builds the new address from the current criteria and navigates there; applyHash() reads it back.
@@ -4280,6 +4358,27 @@
     lineDec: function (key) { Commerce.cart.dec(key); render(); },
     lineRemove: function (key) { Commerce.cart.remove(key); render(); },
 
+    bagNoteOk: function () { state.bagNotes = []; state.bk.focus = state.cartOpen ? '.drawer__title' : 'h1'; render(); },
+
+    noteEdit: function (key) {
+      var l = find(Commerce.cart.lines(), function (x) { return x.key === key; });
+      if (!l) { render(); return; }
+      state.noteEdit = { key: key, text: l.msg, error: '' };
+      state.bk.focus = '[data-k="line-note"]';
+      render();
+    },
+    noteCancel: function () { closeNoteEdit(state.noteEdit && state.noteEdit.key); },
+    noteSave: function () {
+      var e = state.noteEdit;
+      if (!e) return;
+      var text = e.text.trim();
+      if (Array.from(text).length > NOTE_MAX) { e.error = '最多 ' + NOTE_MAX + ' 字。'; state.bk.focus = '[data-k="line-note"]'; render(); return; }
+      var r = Commerce.cart.setNote(e.key, text);
+      if (r.reason === 'stock_limit') { e.error = '購物袋裡已有相同內容的商品，合併後會超過庫存，請先調整數量。'; state.bk.focus = '[data-k="line-note"]'; render(); return; }
+      if (!r.ok) flash('這項商品已經不在購物袋裡。');
+      closeNoteEdit(r.key);
+    },
+
     goCheckout: function () {
       if (Commerce.cart.isEmpty()) { flash('購物袋是空的'); return; }
       // applyHash() resets the flow on entering checkout — same path as a
@@ -4319,6 +4418,7 @@
           if (gone()) return;
           var why = payOver(r);
           if (why && route === 'checkout') { orderClosed(token, why); return; }
+          if (why === 'token_expired') { state.paying = ''; state.orderStatus = linkOverState(); render(); return; }
           if (why === 'order_not_payable') {
             state.paying = '';
             if (Commerce.checkout.getOrderToken() === token) { goneToken = token; loadOrderStatus(); }
@@ -4656,6 +4756,7 @@
 
     if (parts[1] === 'email') { state.email = val; return; }
     if (parts[1] === 'msg') { state.msg = val; return; }
+    if (parts[1] === 'linenote') { if (state.noteEdit) state.noteEdit.text = val; return; }
   });
 
   window.addEventListener('hashchange', function () { applyHash(); render(); });
@@ -4672,10 +4773,13 @@
     // Frozen while another tab went on with the key: a page that hears nothing may not send with it.
     if ((state.route === 'checkout' || state.legalFrom === 'checkout') && !submitLocked() && !state.done && state.submit.closed !== 'stay') {
       var now = Commerce.checkout.attempt().key;
-      if (state.submit.closed) state.submit.key = now;   // refused before: what the form says about it stays
+      if (state.submit.closed) {   // refused before: what the form says about it stays
+        state.submit.key = now;
+        if (Commerce.cart.isEmpty()) state.submit.error = MAYBE_THERE;
+      }
       else if (now !== state.submit.key) {
         resetCheckout();
-        if (!state.submit.error) state.submit.error = '你可能已經在另一個分頁送出訂單。' + NEW_HERE;
+        if (!state.submit.error) state.submit.error = MAYBE_THERE + (Commerce.cart.isEmpty() ? '' : NEW_HERE);
       }
     }
     if (state.route === 'order-status') loadOrderStatus();
@@ -4705,6 +4809,7 @@
   // Customer session: member.js restores it (one refresh) at load; the screens follow status changes.
   Commerce.member.onChange(onMemberChange);
   Commerce.checkout.onMadeElsewhere(madeElsewhere);
+  Commerce.cart.onChange(bagElsewhere);
   Commerce.member.ready().then(function (st) {
     state.acct.ready = true; state.acct.signedIn = st.signedIn; state.acct.email = st.email; state.mailbox.on = st.needsVerification === true;
     if (st.signedIn) state.form.email = st.email;

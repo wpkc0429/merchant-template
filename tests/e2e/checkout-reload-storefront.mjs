@@ -121,7 +121,7 @@ try {
     ctx = await browserOf(size); a = await tab(ctx, { bag: true }); let b = await tab(ctx); S.lost = true; await press(a); S.lost = false;
     await hash(b, '#/shop'); await hash(b, '#/checkout'); check('one after the other: the second goes on with the attempt', (await status(b)).includes(OPEN));
     await press(b, 0); check('it gets the order: one order, one key', await paid(b) && orders() === 1 && keys() === 1); await settle(a);
-    check('the first is told, and says nothing uncertain any more', (await status(a)).includes(MADE) && !(await txt(a)).includes('還不確定')); await shot(a, 'tabs-1-made'); await ctx.close();
+    check('the first is told, and says nothing uncertain any more', (await txt(a)).includes(MADE) && !(await txt(a)).includes('還不確定')); await shot(a, 'tabs-1-made'); await ctx.close();
   }
 
   for (const size of [PHONE, [1280, 900]]) {
@@ -154,7 +154,7 @@ try {
     const ctx = await browserOf(PHONE), a = await tab(ctx, { bag: true }), b = await tab(ctx); S.hold = 1500;
     await press(a, 0); await until(() => S.keys.length === 1); await press(b, 400);
     check('both stood in checkout before: the second sends the key of the first and is asked to wait', keys() === 1 && S.keys.length === 2 && (await status(b)).includes('還在處理，請稍等一下再按一次'), await status(b));
-    check('one order', await paid(a) && orders() === 1); await settle(b); check('the second is told', (await status(b)).includes(MADE)); await ctx.close();
+    check('one order', await paid(a) && orders() === 1); await settle(b); check('the second is told', (await txt(b)).includes(MADE)); await ctx.close();
   }
   for (const lag of [0, 5, 15]) {   // before one tab can see what the other wrote
     const ctx = await browserOf(PHONE), a = await tab(ctx, { bag: true }), b = await tab(ctx); S.hold = 600;

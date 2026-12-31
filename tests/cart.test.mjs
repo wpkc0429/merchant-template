@@ -131,7 +131,10 @@ test('reconcile: legacy lines gain options / variant from the catalogue; price, 
   const s12 = { id: 12, sku_code: 'R-L', options: { size: 'L' }, price_amount: 1500, stock_qty: 0, is_active: true };
   const { C } = loadCore({ storage: { [KEY]: JSON.stringify([...V051_LINES, { ...V051_LINES[0], key: '99::', skuId: 99 }]) } });
   const r = plain(C.cart.reconcile([prod(1, '新名字', s11, s12)]));
-  assert.deepEqual(r, { removed: 1, soldOut: 1 });
+  assert.deepEqual(r, { removed: 1, soldOut: 1, changes: [
+    { key: '11::', name: '新名字', variant: 'M / 紅', removed: '', qty: { from: 2, to: 1 }, price: { from: 1200, to: 1300 } },
+    { key: '12::生日快樂', name: '玫瑰', variant: 'L', removed: 'sold_out', qty: null, price: null },
+    { key: '99::', name: '玫瑰', variant: 'M', removed: 'gone', qty: null, price: null }] });
   const ls = plain(C.cart.lines());
   assert.equal(ls.length, 1);
   assert.equal(ls[0].unitPrice, 1300); assert.equal(ls[0].qty, 1); assert.equal(ls[0].max, 1); assert.equal(ls[0].name, '新名字');
@@ -217,7 +220,7 @@ test('addFromOrder: garbage in, nothing added and no throw; merges into an exist
 
 test('the cart public surface is exactly the documented list (frozen), including addFromOrder', () => {
   const { C } = loadCore();
-  assert.deepEqual(Object.keys(C.cart).sort(), ['add', 'addFromOrder', 'clear', 'count', 'dec', 'inc', 'isEmpty', 'lines', 'reconcile', 'remove', 'subtotal']);
+  assert.deepEqual(Object.keys(C.cart).sort(), ['add', 'addFromOrder', 'clear', 'count', 'dec', 'inc', 'isEmpty', 'lines', 'onChange', 'reconcile', 'remove', 'setNote', 'subtotal']);
   assert.ok(Object.isFrozen(C.cart));
 });
 
@@ -235,7 +238,7 @@ test('without variants.js (a merchant repo whose index.html has not adopted it y
 test('reconcile saves the refreshed lines (an old cart gains options / variant in storage too, not only in memory)', () => {
   const s11 = { id: 11, sku_code: 'R-M', options: { size: 'M', color: '紅' }, price_amount: 1200, stock_qty: 9, is_active: true };
   const { C, store } = loadCore({ storage: { [KEY]: JSON.stringify([V051_LINES[0]]) } });
-  assert.deepEqual(plain(C.cart.reconcile([prod(1, '玫瑰', s11)])), { removed: 0, soldOut: 0 });
+  assert.deepEqual(plain(C.cart.reconcile([prod(1, '玫瑰', s11)])), { removed: 0, soldOut: 0, changes: [] });
   const saved = JSON.parse(store.get(KEY));
   assert.equal(saved.length, 1); assert.deepEqual(saved[0].options, { size: 'M', color: '紅' }); assert.equal(saved[0].variant, 'M / 紅');
 });
