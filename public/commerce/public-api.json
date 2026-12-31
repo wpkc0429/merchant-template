@@ -24,7 +24,7 @@
     "confirmEmail", "resendVerification"
   ],
   "ShopCommerce.checkout": [
-    "newKey", "getOrderToken", "placeOrder",
+    "newKey", "attempt", "onMadeElsewhere", "getOrderToken", "placeOrder",
     "startPayment", "redirectToPayment", "loadOrderStatus", "cancelOrder",
     "promoEnabled", "confirmCancel"
   ],

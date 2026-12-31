@@ -1,44 +1,10 @@
 // Sending an order whose outcome nobody knows, leaving the checkout and coming back: the attempt keeps its Idempotency-Key until there is a
-// clear answer, so the platform gives the first order back instead of making a second one. The fake platform below keeps keys the way the
-// real one does: a key belongs to one body, a refusal frees it, an order keeps it.
+// clear answer, so the platform gives the first order back instead of making a second one. (Reload and other tabs: checkout-reload.test.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shop, json, errBody, order } from './shop-helpers.mjs';
+import { json, errBody } from './shop-helpers.mjs';
+import { open, OPEN, BACK, LOOK } from './checkout-helpers.mjs';
 
-const OPEN = '還不確定剛才的訂單有沒有成立。內容不變再送出一次，不會變成兩筆訂單。';
-const BACK = '還不確定剛才的訂單有沒有成立。請回到結帳，內容不變再送出一次，不會變成兩筆訂單。';
-const LOOK = '還不確定剛才的訂單有沒有成立。請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
-const offline = () => Promise.reject(new Error('offline'));
-
-/** p.next: how the coming requests end, one each: 'ok' | 'lost' (made, the answer is lost) | 'gone' (never arrived) | a function | 'hold' (p.release(how)). */
-async function open(o = {}) {
-  const p = { orders: [], keys: new Map(), next: [] };
-  const take = (key, body, how) => {
-    if (typeof how === 'function') return how();
-    if (how === 'gone') return offline();
-    const text = JSON.stringify(body), row = p.keys.get(key);
-    if (row && row.text !== text) return errBody(422, 'idempotency_key_reused');
-    let id = row && row.id;
-    if (!id) { id = 5 + p.orders.length; p.orders.push({ id, body }); p.keys.set(key, { text, id }); }
-    return how === 'lost' ? offline() : json(201, { order: order({ id }), order_access_token: 'tok-' + id });
-  };
-  const t = await shop({ hash: '#/', ...o, setup: (fx) => {
-    fx.handle(/^\/guest\/checkout$/, ({ body, init }) => {
-      const key = init.headers['Idempotency-Key'], how = p.next.shift() || 'ok';
-      return how === 'hold' ? new Promise((r) => { p.release = (x) => r(take(key, body, x)); }) : take(key, body, how);
-    });
-    fx.handle(/^\/auth\/logout$/, () => json(204, null)); if (o.setup) o.setup(fx);
-  } });
-  t.p = p;
-  t.keys = () => t.calls('POST', /^\/guest\/checkout$/).map((c) => c.headers['Idempotency-Key']);
-  t.send = async (...next) => { p.next.push(...next); t.ui.submit('placeOrder'); await t.ui.flush(); };
-  t.release = async (how) => { p.release(how); await t.ui.flush(); };
-  t.again = async (by = '#/shop') => { await t.go(by); await t.go('#/checkout'); };
-  t.has = (x, why) => assert.ok(t.ui.text().includes(x), `${why || ''} ${x} in ${t.ui.text()}`);
-  t.hasNot = (x, why) => assert.ok(!t.ui.text().includes(x), `${why || ''} ${x}`);
-  await t.go('#/checkout'); t.fill();
-  return t;
-}
 const both = (name, fn) => { for (const signedIn of [false, true]) test(`${signedIn ? 'member' : 'guest'}: ${name}`, () => fn({ signedIn })); };
 
 both('no clear answer, away and back, sent again: the first order, never a second', async (who) => {

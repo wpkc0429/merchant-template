@@ -100,11 +100,12 @@ both('paying an order that was cancelled meanwhile: said, focused, and the order
 });
 
 both('paying fails for another reason, or the order cannot be read: the sentence of before, the button stays', async (who) => {
+  let first = true;
   for (const make of [() => ({ order: order(), pay: () => errBody(503, 'x') }), () => { let n = 0; return { read: () => (n++ ? errBody(503, 'x') : json(200, order())), pay: () => conflict('order_cancelled') }; }]) {
     const t = await open(who, make()); await t.pay();
     assert.match(t.ui.text(), who === 'member' ? /暫時無法建立付款連結/ : /目前打不開付款頁/);
     assert.match(t.ui.html(), who === 'member' ? /data-act="payOrder" data-a="5">前往付款/ : /data-act="payAgain">前往付款/); assert.ok(!t.ui.text().includes(GONE));
-    assert.equal(t.calls('POST', /payments$/).length, 1); assert.equal(t.reads(), 2);
+    assert.equal(t.calls('POST', /payments$/).length, 1); assert.equal(t.reads(), who === 'guest' && first ? 1 : 2, 'the order is read again only when the refusal can mean that it was cancelled'); first = false;
   }
 });
 
@@ -142,14 +143,18 @@ test('guest, confirm screen after the checkout: the order page opens and says it
   assert.ok(t.ui.text().includes(GONE)); assert.ok(t.ui.text().includes(LATE));
 });
 
-test('guest, confirm screen: left while the order is read again: nobody is pulled to the order page', async () => {
-  let read, slow = false;
-  const t = await shop({ setup: (fx) => {
-    fx.handle(/^\/guest\/checkout$/, () => json(201, { order: order(), order_access_token: 'tok-5' }));
-    fx.handle(/^\/guest\/order$/, () => (slow ? new Promise((r) => { read = r; }) : json(200, order()))); fx.handle(/^\/guest\/order\/payments$/, () => conflict('order_cancelled'));
-  } });
-  await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();
-  slow = true; t.ui.click('payAgain'); await t.ui.flush(); await t.go('#/shop');
-  read(json(200, order(CANCELLED))); await t.ui.flush();
-  assert.equal(t.location.hash, '#/shop'); assert.ok(!t.ui.text().includes(GONE));
+test('guest, confirm screen: left before the refusal comes, or another order is stored by then: nobody is pulled to the order page', async () => {
+  for (const other of [false, true]) {
+    let refuse, hold = false;
+    const t = await shop({ setup: (fx) => {
+      fx.handle(/^\/guest\/checkout$/, () => json(201, { order: order(), order_access_token: 'tok-5' }));
+      fx.handle(/^\/guest\/order$/, () => json(200, order(CANCELLED))); fx.handle(/^\/guest\/order\/payments$/, () => (hold ? new Promise((r) => { refuse = r; }) : errBody(503, 'x')));
+    } });
+    await t.go('#/checkout'); t.fill(); t.ui.submit('placeOrder'); await t.ui.flush();
+    hold = true; t.ui.click('payAgain'); await t.ui.flush();
+    if (other) t.session.set(TK, 'tok-6'); else await t.go('#/shop');
+    refuse(conflict('order_cancelled')); await t.ui.flush();
+    assert.equal(t.location.hash, other ? '#/checkout' : '#/shop'); assert.equal(t.ui.text().includes(GONE), other);
+    if (other) { assert.match(t.ui.text(), /訂單編號 5。/); assert.doesNotMatch(t.ui.text(), /打不開付款頁|還沒有?付款/); assert.doesNotMatch(t.ui.html(), /href="#\/order-status"/, 'no way to the page of the other order'); }
+  }
 });
