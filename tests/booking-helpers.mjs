@@ -144,7 +144,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     beforeUnload() { const e = { prevented: false, preventDefault() { this.prevented = true; }, returnValue: undefined }; (listeners.beforeunload || []).forEach((f) => f(e)); return e; }
   };
   const docFire = (t) => (docListeners[t] || []).forEach((f) => f({}));
-  return { sb, docFire, close: () => tabs.delete(self), C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx, body };
+  return { sb, docFire, fire: (t, e = {}) => (listeners[t] || []).forEach((f) => f(e)), close: () => tabs.delete(self), thaw: () => tabs.add(self), C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx, body };
 }
 
 /** Boot app.js against the fake platform and wait for the first paint. */

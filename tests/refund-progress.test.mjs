@@ -154,7 +154,7 @@ test('guest, confirm screen: left before the refusal comes, or another order is 
     hold = true; t.ui.click('payAgain'); await t.ui.flush();
     if (other) t.session.set(TK, 'tok-6'); else await t.go('#/shop');
     refuse(conflict('order_cancelled')); await t.ui.flush();
-    assert.equal(t.location.hash, other ? '#/checkout' : '#/shop'); assert.ok(!t.ui.text().includes(GONE));
-    if (other) assert.match(t.ui.text(), /目前打不開付款頁/);
+    assert.equal(t.location.hash, other ? '#/checkout' : '#/shop'); assert.equal(t.ui.text().includes(GONE), other);
+    if (other) { assert.match(t.ui.text(), /訂單編號 5。/); assert.doesNotMatch(t.ui.text(), /打不開付款頁|還沒有?付款/); assert.doesNotMatch(t.ui.html(), /href="#\/order-status"/, 'no way to the page of the other order'); }
   }
 });

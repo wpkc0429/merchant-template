@@ -1,10 +1,10 @@
-// The open checkout attempt outlives the page: reload, closed tab, a second tab. The core keeps { key, at, maybe } in localStorage
+// The open checkout attempt outlives the page: reload, closed tab, a second tab. The core keeps { key, at, last, maybe } in localStorage
 // (checkout.js); two shops that share `storage` are two tabs of one browser, a closed one is a page that is gone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { json, errBody, conflict, sandbox, platform, memberRoutes } from './booking-helpers.mjs';
 import { plain, PRODUCT, SKU, order } from './shop-helpers.mjs';
-import { open, OPEN, offline } from './checkout-helpers.mjs';
+import { open, OPEN, LOOK, offline } from './checkout-helpers.mjs';
 
 const HOUR = 3600e3, MADE = '你在另一個分頁送出的訂單已經成立。', WAY_OUT = '請先回到商品頁，再進入結帳重新送出。';
 const KEY = /^shopcommerce:checkoutTry:/;
@@ -14,6 +14,8 @@ const record = (t) => { const r = stored(t); return r && r.at ? r : null; };   /
 const tab = (t, o = {}) => open({ p: t.p, storage: t.store, cart: false, ...o });   // the bag comes out of the storage
 const reload = (t, o) => { t.close(); return tab(t, o); };
 const keysOf = (...tabs) => new Set(tabs.flatMap((t) => t.keys()));
+const older = (t, ms, both = true) => { const r = record(t); t.store.set(recordKey(t), JSON.stringify({ ...r, at: r.at - ms, ...(both ? { last: r.last - ms } : {}) })); };
+const running = () => errBody(409, 'idempotency_key_in_progress');
 const login = async (t, email = 'amy@example.com') => { await t.C.member.login({ email, password: 'password1', remember: true }); await t.ui.flush(); };
 
 /* ---------- reload, closed tab ---------- */
@@ -28,11 +30,11 @@ test('reload, or another tab after closing this one: the same order sent again i
   }
 });
 
-test('the record is there before the request leaves, and holds a key, a time and a flag: nothing of the person or the bag', async () => {
+test('the record is there before the request leaves, and holds a key, two times and a flag: nothing of the person or the bag', async () => {
   let at; const t = await open(); t.type('name', '王大同');
   await t.send(() => { at = record(t); return offline(); });
   assert.ok(at, 'written before the request'); assert.equal(at.maybe, false); assert.equal(at.key, t.keys()[0]);
-  for (const r of [at, record(t)]) { assert.deepEqual(Object.keys(r).sort(), ['at', 'key', 'maybe']); assert.equal(typeof r.at, 'number'); }
+  for (const r of [at, record(t)]) { assert.deepEqual(Object.keys(r).sort(), ['at', 'key', 'last', 'maybe']); assert.equal(typeof r.at, 'number'); assert.equal(typeof r.last, 'number'); }
   assert.equal(record(t).maybe, true);
   const all = JSON.stringify([...t.store, ...t.session]); for (const x of ['王大同', '0912345678', 'g@example.com', '測試路']) assert.ok(!all.includes(x), x);
 });
@@ -58,7 +60,6 @@ test('a clear answer leaves nothing behind for the next page; 429, 404 and a clo
 });
 
 test('the age counts from the first try, over reloads: 23 hours, and five minutes for "still being processed"', async () => {
-  const older = (t, ms) => { const r = record(t); t.store.set(recordKey(t), JSON.stringify({ ...r, at: r.at - ms })); };
   for (const [ms, same] of [[22 * HOUR, true], [23.1 * HOUR, false]]) {
     const t = await open(); await t.send('gone'); older(t, ms); const u = await reload(t);
     if (same) u.has(OPEN); else u.hasNot('還不確定'); await u.send('gone'); assert.equal(keysOf(t, u).size, same ? 1 : 2, String(ms));
@@ -69,7 +70,110 @@ test('the age counts from the first try, over reloads: 23 hours, and five minute
   const v = await reload(u); await v.send(busy); v.has('一直沒有結果'); assert.equal(record(v), null); await v.again(); await v.send(); v.has('訂單成立了');
 });
 
+test('"still being processed" is measured from the last request that can be running, not from the first', async () => {
+  // the first try never arrived; minutes later it is sent again, and that one runs when another tab, or a retry, asks
+  const t = await open(); await t.send('gone'); older(t, 6 * 60e3); const u = await reload(t); await u.send('hold'); const first = u.p.release, v = await tab(u);
+  await v.send(running); v.has('請稍等一下再按一次'); assert.equal(keysOf(t, u, v).size, 1); first('ok'); await u.ui.flush(); await v.ui.flush(); v.has(MADE); assert.equal(t.p.orders.length, 1);
+  const a = await open(); await a.send('gone'); older(a, 6 * 60e3); const b = await reload(a); await b.send('gone'); await b.send(running); b.has('請稍等一下再按一次');
+  const c = await reload(b); await c.send(running); c.has('請稍等一下再按一次'); assert.equal(keysOf(a, b, c).size, 1);
+  // both at one moment: what the other tab wrote comes as an event only
+  const d = await open(); await d.send('gone'); older(d, 6 * 60e3); const e = await reload(d), f = await tab(e), before = d.store.get(recordKey(d));
+  await e.send('hold'); f.sb.localStorage.getItem = ((get) => (k) => (KEY.test(k) && f.late ? before : get(k)))(f.sb.localStorage.getItem); f.late = true;
+  f.p.next.push('hold'); f.ui.submit('placeOrder'); f.late = false; f.fire('storage', { key: recordKey(e), newValue: JSON.stringify({ ...JSON.parse(before), last: Date.now() - 5 }) });
+  await f.ui.flush(); await f.release(running); f.has('請稍等一下再按一次');
+  // and the other way round: no event comes, only the record tells
+  const g = await open(); await g.send('gone'); older(g, 6 * 60e3); const h = await reload(g), i = await tab(h);
+  await i.send('hold'); const answer = i.p.release; i.close(); await h.send('hold'); answer(running); await i.ui.flush(); i.has('請稍等一下再按一次');
+});
+
+test('a run that really broke off: pressing again and again, also over a reload, does not start the five minutes anew', async () => {
+  let t = await open(); await t.send('gone');
+  for (let i = 0; i < 4; i++) { older(t, 60e3); t = await reload(t); await t.send(running); t.has('請稍等一下再按一次'); await t.send(() => errBody(429, 'x')); }
+  older(t, 61e3); t = await reload(t); await t.send(running); t.has('一直沒有結果'); await t.send(running); t.has('一直沒有結果'); await t.again(); await t.send(); t.has('訂單成立了'); assert.equal(t.p.orders.length, 1);
+});
+
+test('a record of before, without the time of the last request: the five minutes start with the next one', async () => {
+  for (const last of [undefined, 'x', Date.now() + HOUR, 5]) {
+    let t = await open(); await t.send('gone'); const r = record(t); t.store.set(recordKey(t), JSON.stringify({ key: r.key, at: r.at - HOUR, maybe: true, last }));
+    t = await reload(t); t.has(OPEN); await t.send(running); t.has('請稍等一下再按一次', String(last)); older(t, 6 * 60e3); t = await reload(t); await t.send(running); t.has('一直沒有結果', String(last));
+  }
+});
+
+/* ---------- the order that comes back is an old one ---------- */
+
+const old = (over, reason) => (fx) => { fx.handle(/^\/guest\/order\/payments$/, () => (reason ? conflict(reason) : errBody(503, 'x'))); fx.handle(/^\/guest\/order$/, () => json(200, order({ items: [{ id: 1, product_id: 1, product_title: '玫瑰', sku_id: 11, sku_code: 'A', options: { size: 'M' }, quantity: 1, price_amount: 1000, line_total: 1000, gift_message: '' }], ...over }))); };
+const PAID = { payment_status: 1 }, GONE = { status: 1, can_cancel: false }, UNPAID = /還沒有?付款|目前打不開付款頁/;
+const again = async (setup, o = {}) => { const t = await open(o); await t.send('lost'); return reload(t, { ...o, setup }); };
+
+test('sent again, and the first order was paid meanwhile: its page, never "not paid yet"', async () => {
+  const t = await again(old(PAID, 'order_not_payable')); await t.send(); await t.ui.flush();
+  assert.equal(t.location.hash, '#/order-status'); t.has('這張訂單不用再付款。'); t.has('已付款'); assert.doesNotMatch(t.ui.text(), UNPAID); assert.doesNotMatch(t.ui.html(), /data-act="payAgain"/);
+  await t.go('#/'); await t.go('#/order-status'); t.hasNot('不用再付款', 'said once');
+});
+
+test('sent again, and the first order was cancelled meanwhile: said, and one press puts the goods back for a new order', async () => {
+  const t = await again(old(GONE, 'order_cancelled')); await t.send(); await t.ui.flush();
+  assert.equal(t.location.hash, '#/order-status'); t.has('這張訂單已取消，請重新下單。'); assert.match(t.ui.html(), /href="#\/shop">重新選購/); assert.doesNotMatch(t.ui.text(), UNPAID); assert.equal(t.C.cart.count(), 0);
+  t.ui.click('rebuy'); await t.ui.flush(); assert.equal(t.C.cart.count(), 1); t.has('已把 1 項商品加入購物袋'); assert.match(t.ui.html(), /href="#\/checkout">前往結帳/);
+  await t.go('#/checkout'); t.hasNot('還不確定'); await t.send(); assert.equal(t.p.orders.length, 2, 'a genuinely new order'); assert.notEqual(t.keys().at(-1), t.keys()[0]);
+});
+
+test('the same with a discount code: the order is looked up before anybody is asked to pay', async () => {
+  for (const [over, say] of [[PAID, '這張訂單不用再付款。'], [GONE, '這張訂單已取消，請重新下單。'], [{}, '確認要購買再前往付款。']]) {
+    const t = await again(old(over), { config: { promoCodes: true } }); t.type('promo', ''); t.type('promo', 'SAVE'); t.p.keys.clear(); await t.send(); await t.ui.flush();
+    t.has(say); assert.equal(t.location.hash, say.startsWith('確認') ? '#/checkout' : '#/order-status'); assert.equal(t.calls('POST', /payments$/).length, 0);
+  }
+});
+
+test('sent again, and the payment page cannot be opened for another reason: nobody knows whether it is paid, so nothing is claimed', async () => {
+  const t = await again(old({})); await t.send(); t.has('如果還沒付款，可以再試一次。'); assert.doesNotMatch(t.ui.text().replace('如果還沒付款', ''), UNPAID);
+  const u = await open({ setup: old({}) }); await u.send(); u.has('這筆訂單還沒付款', 'a first order is not paid, as before');
+});
+
+test('left, or reading a policy page, when the old order comes back: the same truth there', async () => {
+  for (const [over, reason, say] of [[PAID, 'order_not_payable', '不用再付款'], [GONE, 'order_cancelled', '已取消，請重新下單']]) for (const at of ['#/shop', '#/legal/privacy']) {
+    let answer; const t = await again((fx) => { old(over, reason)(fx); fx.handle(/^\/guest\/order\/payments$/, () => new Promise((r) => { answer = () => r(conflict(reason)); })); });
+    await t.send(); await t.go(at); answer(); await t.ui.flush(); t.has(say, at); assert.doesNotMatch(t.ui.text(), UNPAID, at);
+    if (at !== '#/shop') { await t.go('#/checkout'); t.has(say, 'back in checkout'); assert.doesNotMatch(t.ui.text(), UNPAID); await t.go('#/order-status'); t.has(say); }
+    const u = await again(old(over, reason)); await u.send('hold'); await u.go(at === '#/shop' ? at : '#/story'); await u.release('ok'); u.has('付款狀態請看訂單頁。'); assert.doesNotMatch(u.ui.text(), UNPAID);
+  }
+});
+
+test('前往付款 for an order that needs none: the order as it is now; another order in the storage is not mixed up with it', async () => {
+  let paid = false; const setup = (fx) => { fx.handle(/^\/guest\/order\/payments$/, () => (paid ? conflict('order_not_payable') : errBody(503, 'x'))); fx.handle(/^\/guest\/order$/, () => json(200, order(paid ? PAID : {}))); };
+  for (const from of ['#/checkout', '#/order-status']) for (const other of [false, true]) {
+    paid = false; const t = await open({ setup }); await t.send(); if (from !== '#/checkout') await t.go(from); assert.match(t.ui.html(), /data-act="payAgain"/);
+    paid = true; if (other) t.session.set('shopcommerce:orderAccessToken', 'tok-77');
+    t.ui.click('payAgain'); await t.ui.flush(); await t.ui.flush(); t.has('這張訂單不用再付款。', from + other); assert.doesNotMatch(t.ui.text(), UNPAID);
+    assert.equal(t.location.hash, other ? from : '#/order-status');
+  }
+});
+
+test('the last piece: the bag is empty after the reload, and the order that may exist is still named', async () => {
+  const gone = (fx) => fx.handle(/^\/products/, () => json(200, { products: [{ ...PRODUCT, skus: [{ ...SKU, stock_qty: 0 }] }], total: 1 }));
+  const t = await open(); await t.send('lost'); const u = await reload(t, { setup: gone }); u.has('購物袋是空的'); u.has(LOOK);
+  const v = await open({ enter: false, cart: false }); await v.go('#/checkout'); v.has('購物袋是空的'); v.hasNot('還不確定');
+});
+
 /* ---------- two tabs ---------- */
+
+test('a frozen page (back/forward cache) that comes back asks again: not a used key, and no word about it when nothing happened', async () => {
+  const back = async (t) => { t.thaw(); t.fire('pageshow', { persisted: true }); await t.ui.flush(); }, MAY = '你可能已經在另一個分頁送出訂單。在這裡送出，會是另一筆新訂單。';
+  for (const sent of [false, true]) {   // the frozen page had sent it itself, or only shared the key
+    const t = await open(); if (sent) await t.send('lost'); t.close(); const u = await tab(t); await u.send(); await back(t);
+    t.has(MAY); t.hasNot('還不確定'); await t.send(); assert.ok(!u.keys().includes(t.keys().at(-1)), 'a key of its own'); assert.equal(t.p.orders.length, 2); t.has('訂單編號 6。');
+  }
+  const t = await open(); t.close(); await back(t); t.hasNot(MAY); await t.send('lost'); t.close(); await back(t); t.has(OPEN); t.hasNot(MAY);
+  const u = await open(); u.close(); const v = await tab(u); await v.send(() => errBody(422, 'checkout_unavailable')); await v.again(); await v.send('lost'); await back(u); u.has(OPEN);   // another attempt is open: that one
+  const w = await open(); await w.send('lost'); w.type('name', '王大明'); await w.send(); await back(w); w.has(WAY_OUT); w.hasNot(MAY);
+  for (const send of [false, true]) { const x = await open({ enter: false }); x.store.fail = 'all'; await x.go('#/checkout'); x.fill(); if (send) await x.send('lost'); await back(x); x.hasNot(MAY, 'blocked storage'); if (send) x.has(OPEN); await x.send(); assert.equal(new Set(x.keys()).size, 1); }
+});
+
+test('the news of the order comes after this tab wrote the attempt down again: the record goes', async () => {
+  const t = await open(), u = await tab(t); await t.send('hold'); const first = t.p.release; await u.send('hold'); u.close(); const key = t.keys()[0], at = record(t).at;
+  first('ok'); await t.ui.flush(); assert.equal(record(t), null); await u.release(running); assert.equal(record(u).key, key, 'written again'); u.has('請稍等一下');
+  u.fire('storage', { key: recordKey(u), newValue: JSON.stringify({ key, at, made: true }) }); await u.ui.flush(); assert.equal(record(u), null); u.has(MADE); const v = await tab(u); v.hasNot('還不確定');
+});
 
 test('tabs in checkout share the key before anything is sent: sent at the very same moment, it is one order', async () => {
   const t = await open(), u = await tab(t); const r = stored(t); assert.deepEqual([r.at, r.maybe], [0, false]); t.hasNot('還不確定'); u.hasNot('還不確定');

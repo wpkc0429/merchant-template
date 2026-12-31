@@ -25,7 +25,7 @@ const section = (t) => console.log(`\n${t}`);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'X-Publishable-Key, Authorization, Content-Type, Idempotency-Key', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS' };
 const PRODUCT = { id: 2, slug: 'rose', title: '玫瑰花束', subtitle: '', description: '', status: 1, images: [], categories: [], skus: [{ id: 21, sku_code: 'R-M', options: { size: 'M' }, price_amount: 1200, currency: 'TWD', stock_qty: 5, is_active: true }] };
 let S;
-const reset = () => { S = { tries: new Map(), keys: [], next: 10, lost: false, hold: 0, refresh: new Set() }; };   // hold: ms before the order is made and answered
+const reset = () => { S = { tries: new Map(), keys: [], next: 10, lost: false, hold: 0, now: '', stock: 5, refresh: new Set() }; };   // hold: ms before the order is made and answered; now: what became of the first order, '' | 'paid' | 'cancelled'
 reset();
 const readBody = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => r(b)); });
 const fake = http.createServer(async (req, res) => {
@@ -35,7 +35,7 @@ const fake = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(204);
   if (p === '/pay-ok') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>paid</p>'); }
   const raw = await readBody(req), body = raw ? JSON.parse(raw) : {}, bearer = (req.headers.authorization || '').replace('Bearer ', '');
-  if (p === '/products') return send(200, { products: [PRODUCT], total: 1 });
+  if (p === '/products') return send(200, { products: [{ ...PRODUCT, skus: [{ ...PRODUCT.skus[0], stock_qty: S.stock }] }], total: 1 });
   if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }] });
   if (p === '/categories') return send(200, { categories: [] });
   const issue = () => { const r = 'ref_' + ++S.next; S.refresh.add(r); return send(200, { access_token: 'acc_ann', refresh_token: r, token_type: 'Bearer', expires_in: 900 }); };
@@ -54,6 +54,8 @@ const fake = http.createServer(async (req, res) => {
     if (res.destroyed) return undefined;
     res.writeHead(201, { 'content-type': 'application/json', 'content-length': '500', ...CORS }); res.write('{"order":'); return setTimeout(() => res.destroy(), 50);   // cut off in the answer
   }
+  if (p === '/guest/order') return send(200, { id: 11, status: S.now === 'cancelled' ? 1 : 0, payment_status: S.now === 'paid' ? 1 : 0, fulfillment_status: 0, currency: 'TWD', subtotal_amount: 1200, shipping_fee: 100, total_amount: 1300, can_cancel: false, items: [{ id: 1, product_id: 2, product_title: '玫瑰花束', sku_id: 21, sku_code: 'R-M', options: { size: 'M' }, quantity: 1, price_amount: 1200, line_total: 1200, gift_message: '' }] });
+  if (p === '/guest/order/payments' && S.now && bearer === 'tok_11') return send(409, { error: { code: 'conflict', message: 'conflict', details: { code: S.now === 'paid' ? 'order_not_payable' : 'order_cancelled' } } });
   if (p === '/guest/order/payments') return send(201, { redirect_url: API + '/pay-ok' });
   return err(404, 'not_found');
 });
@@ -104,7 +106,7 @@ try {
     section(`Reload and closed tab @${size[0]}`);
     let ctx = await browserOf(size), a = await tab(ctx, { bag: true });
     S.hold = 1500; await press(a, 0); await until(() => S.keys.length === 1);
-    const kept = await record(a); check('during the request the record is there: key, time, flag', kept && Object.keys(kept).sort().join() === 'at,key,maybe' && kept.key === S.keys[0], JSON.stringify(kept));
+    const kept = await record(a); check('during the request the record is there: key, two times, flag', kept && Object.keys(kept).sort().join() === 'at,key,last,maybe' && kept.key === S.keys[0], JSON.stringify(kept));
     await a.reload(); await settle(a, 1800); S.hold = 0;
     check('reload during the request: the page says what is known, the contact fields are empty', (await status(a)).includes(OPEN) && await a.inputValue('#f-name') === ''); await shot(a, 'reload-1-open');
     await fill(a); await press(a, 0); check('the same order again: paid, one order, one key', await paid(a) && orders() === 1 && keys() === 1, `${orders()} ${keys()}`);
@@ -120,6 +122,23 @@ try {
     await hash(b, '#/shop'); await hash(b, '#/checkout'); check('one after the other: the second goes on with the attempt', (await status(b)).includes(OPEN));
     await press(b, 0); check('it gets the order: one order, one key', await paid(b) && orders() === 1 && keys() === 1); await settle(a);
     check('the first is told, and says nothing uncertain any more', (await status(a)).includes(MADE) && !(await txt(a)).includes('還不確定')); await shot(a, 'tabs-1-made'); await ctx.close();
+  }
+
+  for (const size of [PHONE, [1280, 900]]) {
+    section(`The first order was paid or cancelled before it came back @${size[0]}`);
+    const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), snap = (page, name) => page.screenshot({ path: resolve(OUT, `${name}-${size[0]}.png`), fullPage: true });
+    for (const now of ['paid', 'cancelled']) {
+      const ctx = await browserOf(size), a = await tab(ctx, { bag: true }); S.lost = true; await press(a); S.lost = false; S.now = now;
+      await a.reload(); await settle(a, 700); await fill(a); await press(a, 900); const t = await txt(a), say = now === 'paid' ? '這張訂單不用再付款。' : '這張訂單已取消，請重新下單。';
+      check(`${now}: the order page says so, and nothing about paying`, a.url().endsWith('#/order-status') && t.includes(say) && !/還沒有?付款|打不開付款頁/.test(t), t.slice(0, 200)); check(`${now}: no sideways scroll`, await wide(a) <= 1); await snap(a, 'again-' + now);
+      if (now === 'cancelled') {
+        await a.locator('[data-act="rebuy"]:visible').click(); await settle(a); check('the goods are back in the bag', (await txt(a)).includes('已把 1 項商品加入購物袋')); check('no sideways scroll', await wide(a) <= 1); await snap(a, 'again-rebuy');
+        await a.locator('a[href="#/checkout"]:visible').last().click(); await settle(a); await fill(a); await press(a, 0); check('a genuinely new order', await paid(a) && orders() === 2 && keys() === 2, `${orders()} ${keys()}`);
+      }
+      await ctx.close();
+    }
+    const ctx = await browserOf(size), a = await tab(ctx, { bag: true }); S.lost = true; await press(a); S.lost = false; S.stock = 0; await a.reload(); await settle(a, 700); const t = await txt(a);
+    check('the last piece: the bag is empty, and the order that may exist is named', t.includes('購物袋是空的') && t.includes('請先查看 email 信箱或會員中心的訂單')); check('the last piece: no sideways scroll', await wide(a) <= 1); await snap(a, 'last-piece'); await ctx.close();
   }
 
   section('The page is killed during the request, or closed');

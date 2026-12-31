@@ -38,13 +38,16 @@
 
   /* ---------- the open attempt: an order that was sent and has no clear answer yet ----------
      It keeps its Idempotency-Key, so sending the same order again gets the first one back and never makes a second. tryNow is what this page
-     sent itself: { key, at (first sent), busy: on its way, maybe: it may exist, made: another tab got its order meanwhile }. The copy in
-     localStorage is for a reload, a closed tab and the other tabs. It holds { key, at, maybe } and nothing about the order or the person. It is
-     written before the request leaves (maybe: false = the first request is on its way), so to a page that did not send it, it may exist.
+     sent itself: { key, at (first sent), last (last sent), busy: on its way, maybe: it may exist, made: another tab got its order meanwhile }. The
+     copy in localStorage is for a reload, a closed tab and the other tabs. It holds { key, at, last, maybe } and nothing about the order or the
+     person. It is written before the request leaves (maybe: false = the first request is on its way), so to a page that did not send it, it may exist.
      at: 0 = not sent yet: a key that all tabs in checkout share. localStorage reaches another tab some milliseconds late, so two orders sent
      at the same moment have to carry one key already; the platform then makes one of them.
      A tab writes or removes only the record of the key it sent; a member who leaves takes the record along. Without storage tryNow alone does
-     the work. The platform forgets a key 24 hours after it first saw it, so it is given up a little before that. */
+     the work. The platform forgets a key 24 hours after it first saw it, so it is given up a little before that.
+     last = the last request that may be running. The platform cancels a request after some minutes, so when a key is `in progress` for longer than
+     TRY_STUCK after that, its run broke off without an order, and the platform would say the same until it forgets the key. A request that was
+     itself turned away runs nothing and does not count: pressing the button again and again still ends the wait. */
   var TRY_LASTS = 23 * 3600 * 1000, TRY_STUCK = 5 * 60 * 1000;
   // FNV-1a over the publishable key, as in cart.js: one record per shop.
   var TRY_KEY = 'shopcommerce:checkoutTry:' + (function () {
@@ -57,7 +60,7 @@
     // randomUUID needs a secure context; fall back for non-secure local previews.
     return 'k-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   }
-  var tryNow = null, firstSent = Object.create(null), madeListeners = [];
+  var tryNow = null, sentBefore = Object.create(null), spare = '', madeListeners = [];   // spare: a new key that could not be stored
 
   function tryOver(t) { var age = Date.now() - t.at; return t.at !== 0 && (age >= TRY_LASTS || age < -TRY_STUCK); }   // from the future: the clock was changed
   function parseTry(raw) {
@@ -69,23 +72,28 @@
   function storedTry() {
     var t = null;
     try { t = parseTry(localStorage.getItem(TRY_KEY)); } catch (e) { /* storage unavailable */ }
-    return t && !t.made && !tryOver(t) ? { key: t.key, at: t.at, maybe: t.maybe !== false } : null;
+    if (!t || t.made || tryOver(t)) return null;
+    var now = Date.now(), last = typeof t.last === 'number' && t.last >= t.at && t.last <= now ? t.last : now;   // not known: as late as can be
+    return { key: t.key, at: t.at, last: t.at ? last : 0, maybe: t.maybe !== false };
   }
-  function writeTry(t) { try { localStorage.setItem(TRY_KEY, JSON.stringify(t)); } catch (e) { /* full or blocked: in memory only */ } }
+  function writeTry(t) { try { localStorage.setItem(TRY_KEY, JSON.stringify(t)); return true; } catch (e) { return false; } }   // full or blocked: in memory only
   function saveTry(t) {
     var s = storedTry();
-    if (s && s.at && s.key !== t.key) return;   // the open attempt of another tab
-    writeTry({ key: t.key, at: t.at, maybe: t.maybe });
+    t.kept = !(s && s.at && s.key !== t.key) && writeTry({ key: t.key, at: t.at, last: t.last, maybe: t.maybe });   // else: the open attempt of another tab
+    sentBefore[t.key] = { at: t.at, last: t.last };
   }
   function unstoreTry() { try { localStorage.removeItem(TRY_KEY); } catch (e) { /* nothing was stored */ } }
-  function dropTry() { tryNow = null; unstoreTry(); }
+  function dropTry() { tryNow = null; spare = ''; unstoreTry(); }
 
   function beginTry(key) {
-    var s = storedTry(), t = tryNow && tryNow.key === key ? tryNow : { key: key, at: firstSent[key] || Date.now(), maybe: false };
-    if (s && s.at && s.key === key) { t.at = Math.min(t.at, s.at); t.maybe = true; }   // sent before the reload, or by another tab
+    var s = storedTry(), now = Date.now(), b = sentBefore[key], t = tryNow && tryNow.key === key ? tryNow : { key: key, at: b ? b.at : now, last: b ? b.last : 0, maybe: false };
+    if (s && s.at && s.key === key) { t.at = Math.min(t.at, s.at); t.last = Math.max(t.last, s.last); t.maybe = true; }   // sent before the reload, or by another tab
+    t.before = t.last || now;   // the send before this one
+    t.others = 0;   // sent by another tab while this one is on its way
+    t.last = now;
     t.busy = true;
-    firstSent[key] = t.at;
     tryNow = t;
+    if (spare === key) spare = '';
     saveTry(t);
   }
 
@@ -94,21 +102,24 @@
 
   // The answer to an attempt. Only an order, or a refusal that looked at the key, settles it: 422 and 409 do, and the platform has freed the
   // key then (or says it belongs to other content: the next entry needs a new one). A 429, a 404 or a closed site is told before that and says
-  // nothing about an earlier try. "Still running" minutes after the first try means that one broke off: waiting for it would never end.
+  // nothing about an earlier try. "Still running" minutes after the last request that can be meant: see TRY_STUCK above.
   function settleTry(key, r) {
     var t = tryNow, s = storedTry(), over;
     if (r.kind !== 'created') r.unknown = !refused(r);
     if (!t || t.key !== key) return;   // the member left meanwhile
     t.busy = false;
     if (s && s.key === key && s.maybe) t.maybe = true;   // another tab sent it too
+    if (s && s.key === key && s.last !== t.last) t.others = Math.max(t.others, s.last);
+    t.last = Math.max(t.others, r.kind !== 'created' && !r.unknown ? t.before : t.last);
     if (r.kind === 'created') over = true;
     else {
       if (t.made) { r.madeElsewhere = true; over = true; }
-      else if (r.code === 'idempotency_key_in_progress') over = Date.now() - t.at >= TRY_STUCK;
+      else if (r.code === 'idempotency_key_in_progress') over = Date.now() - t.last >= TRY_STUCK;
       else over = !r.unknown && (!t.maybe || r.status === 422 || r.status === 409);
       if (!over) { t.maybe = true; r.open = true; }
     }
     if (!over) { saveTry(t); return; }
+    sentBefore[key] = { at: t.at, last: t.last };
     tryNow = null;
     if (!s || s.key !== key) return;
     if (r.kind === 'created') writeTry({ key: key, at: t.at, made: true });   // for the `storage` event of the others only
@@ -129,6 +140,13 @@
     root.addEventListener('storage', function (e) {
       var t = e && e.key === TRY_KEY && e.newValue ? parseTry(e.newValue) : null;
       if (t && t.made === true) madeInOtherTab(t.key);
+      else if (t && t.at && tryNow && tryNow.busy && tryNow.key === t.key && t.last <= Date.now()) tryNow.others = Math.max(tryNow.others, t.last);
+    });
+    // A page that was frozen heard nothing of the other tabs: its attempt is over when its record is gone.
+    root.addEventListener('pageshow', function (e) {
+      if (!e || !e.persisted || !tryNow || tryNow.busy || !tryNow.kept) return;
+      var s = storedTry();
+      if (!s || s.key !== tryNow.key) tryNow = null;
     });
   }
 
@@ -279,7 +297,10 @@
       if (tryNow) return { key: tryNow.key, busy: tryNow.busy, maybe: tryNow.maybe };
       var s = storedTry();
       if (s && (s.at || !key)) return { key: s.key, busy: false, maybe: s.at > 0 };
-      if (!key) { key = newKey(); writeTry({ key: key, at: 0, maybe: false }); }
+      if (!key) {
+        key = spare || newKey();
+        spare = writeTry({ key: key, at: 0, maybe: false }) ? '' : key;
+      }
       return { key: key, busy: false, maybe: false };
     },
     // fn() when an attempt became an order in another tab. -> stop()
