@@ -519,40 +519,32 @@
 
   /* ---------- Routing ---------- */
 
-  // An order that was sent and has no clear answer yet: { key, at, busy: on its way, maybe: it may exist }. Entering checkout again goes on
-  // with its key, so sending the same order again gets the first one back and never makes a second. In memory only: a reload forgets it.
-  // The platform forgets a key 24 hours after it first saw it, so it is given up a little before that.
-  var openTry = null, TRY_LASTS = 23 * 3600 * 1000, TRY_STUCK = 5 * 60 * 1000;
+  // An order that was sent and has no clear answer yet stays open in the core (checkout.attempt()), also over a reload and in the other
+  // tabs. Entering checkout again goes on with its key, so sending the same order again gets the first one back and never makes a second.
   var UNSURE = '還不確定剛才的訂單有沒有成立。', SAME_AGAIN = '內容不變再送出一次，不會變成兩筆訂單。', TRY_LEFT = UNSURE + '請回到結帳，' + SAME_AGAIN;
   var LOOK_FIRST = UNSURE + '請先查看 email 信箱或會員中心的訂單，確定沒有成立再重新下單。';
+  var MADE_THERE = '你在另一個分頁送出的訂單已經成立。';
 
   // Entering checkout starts clean: no leftover submit/done/error state, and a
-  // fresh idempotency key unless an order is still open (openTry). Contact
+  // fresh idempotency key unless an order is still open (see above). Contact
   // fields are NOT touched here — see applyHash().
   function resetCheckout() {
-    if (openTry && !openTry.busy && Date.now() - openTry.at >= TRY_LASTS) openTry = null;
+    var t = Commerce.checkout.attempt();
     state.done = false;
     state.errors = {};
-    state.submit = { status: openTry && openTry.busy ? 'pending' : 'idle', key: openTry ? openTry.key : Commerce.checkout.newKey(),
-      error: openTry && openTry.maybe && !openTry.busy ? UNSURE + SAME_AGAIN : '', sentAt: openTry ? openTry.at : 0, order: null, token: '', paymentIssue: '' };
-    if (openTry && state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }   // the page says it now
+    state.submit = { status: t.busy ? 'pending' : 'idle', key: t.key,
+      error: t.maybe && !t.busy ? UNSURE + SAME_AGAIN : '', order: null, token: '', paymentIssue: '' };
+    if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }   // the page says it now
   }
 
-  // This request made no order: the platform turned it away.
-  function refused(r) { return (r.status >= 400 && r.status < 500 && r.status !== 408) || r.code === 'site_disabled'; }
-
-  // The answer to an attempt. Only an order, or a refusal that looked at the key, settles it: 422 and 409 do, and the platform has freed the
-  // key then (or says it belongs to other content: the next entry needs a new one). A 429, a 404 or a closed site is told before that and says
-  // nothing about an earlier try. "Still running" minutes after the first try means that one broke off: waiting for it would never end.
-  // Returns whether the attempt stays open.
-  function settleTry(key, r) {
-    if (!openTry || openTry.key !== key) return false;
-    openTry.busy = false;
-    if (r.kind === 'created') openTry = null;
-    else if (r.code === 'idempotency_key_in_progress' && Date.now() - openTry.at >= TRY_STUCK) openTry = null;
-    else if (r.code === 'idempotency_key_in_progress' || !refused(r)) openTry.maybe = true;
-    else if (!openTry.maybe || r.status === 422 || r.status === 409) openTry = null;
-    return !!openTry;
+  // The order without an answer was made after all, in another tab: nothing here may go on with its key, or call it uncertain.
+  function madeElsewhere() {
+    if (state.pageNote === TRY_LEFT) { state.pageNote = ''; state.pageNoteTo = null; }
+    if (state.submit.key && !state.done && !submitLocked() && !Commerce.checkout.attempt(state.submit.key).maybe) {
+      resetCheckout();
+      if (!Commerce.cart.isEmpty()) { state.submit.error = MADE_THERE + '在這裡送出，會是另一筆新訂單。'; bkAnnounce(state.submit.error); }
+    }
+    render();
   }
 
   var bkFrag = '';
@@ -929,9 +921,7 @@
   function forgetOrder() {
     orderFor++;
     state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
-    var open = !!openTry;
-    openTry = null;   // whoever is here now never gets that order back
-    if ((state.route === 'checkout' || state.legalFrom === 'checkout') && (state.done || submitLocked() || open)) resetCheckout();
+    if (state.route === 'checkout' || state.legalFrom === 'checkout') resetCheckout();   // whoever is here now never gets that order back
     if (state.route === 'order-status') loadOrderStatus();
   }
 
@@ -3865,10 +3855,7 @@
       return;
     }
 
-    var key = state.submit.key, mine = orderFor;
-    if (!openTry || openTry.key !== key) openTry = { key: key, at: state.submit.sentAt || Date.now(), maybe: false };
-    openTry.busy = true;
-    state.submit.sentAt = openTry.at;
+    var key = state.submit.key = Commerce.checkout.attempt(state.submit.key).key, mine = orderFor;   // another tab may have sent one since checkout was entered
     state.submit.status = 'pending';
     state.submit.error = '';
     render();
@@ -3891,14 +3878,15 @@
     return { text: '訂單已經成立，訂單編號 ' + o.id + '。' + (how === 'paying' ? '正在前往付款頁，請不要關閉視窗。' : unpaid), to: how === 'paying' ? null : { href: '#/checkout', label: '查看這筆訂單' },
       left: '訂單已送出 · 單號 ' + o.id + '。' + unpaid, leftTo: see };
   }
-  // Refused is not the same as no answer: without one the order may exist. open = the attempt goes on (openTry), so sending the same again
+  // Refused is not the same as no answer: without one the order may exist. open = the attempt goes on, so sending the same again
   // cannot make a second order.
   function orderNotMade(r, open) {
     var to = { href: '#/checkout', label: '回到結帳' };
+    if (r.madeElsewhere) return { text: MADE_THERE, to: to, left: MADE_THERE, leftTo: null };
     if (r.code === 'idempotency_key_reused') return { text: '剛才那次送出可能已經成立訂單。請回到結帳查看說明。', to: to, left: LOOK_FIRST, leftTo: null, maybe: true };
     if (open) return { text: TRY_LEFT, to: to, left: TRY_LEFT, leftTo: to, maybe: true };
     if (r.code === 'idempotency_key_in_progress') return { text: LOOK_FIRST, to: to, left: LOOK_FIRST, leftTo: null, maybe: true };
-    if (refused(r)) return { text: '訂單沒有送出。請回到結帳查看原因。', to: to, left: '剛才的訂單沒有送出。要購買的話，請回到結帳重新送出。', leftTo: to };
+    if (!r.unknown) return { text: '訂單沒有送出。請回到結帳查看原因。', to: to, left: '剛才的訂單沒有送出。要購買的話，請回到結帳重新送出。', leftTo: to };
     return { text: LOOK_FIRST, to: to, left: LOOK_FIRST, leftTo: null, maybe: true };
   }
   // Returns false on the checkout, which has a screen for everything.
@@ -3925,7 +3913,7 @@
     // (who came back is waiting for it again, with the same key). An expired
     // response never touches the screen or the route — except a created order,
     // whose cart the commerce layer has already cleared.
-    var expired = key !== state.submit.key, open = settleTry(key, r);
+    var expired = key !== state.submit.key, open = r.open;
 
     if (r.kind === 'created') {
       state.form.promo = '';   // used up by this order
@@ -4002,6 +3990,8 @@
   function handleCheckoutError(r, open) {
     var status = r.status, code = r.code, details = r.details || [];
 
+    if (r.madeElsewhere) { state.submit.status = 'idle'; madeElsewhere(); return; }
+
     if (status === 422 && code === 'validation_failed' && details.length) {
       state.submit.status = 'idle';
       state.submit.error = '';
@@ -4035,7 +4025,7 @@
     }
 
     // The key of an earlier attempt that was sent with other content: that attempt may have made the order, so no new key is made here.
-    // Leaving and entering checkout again makes one (settleTry has closed the attempt).
+    // Leaving and entering checkout again makes one (the core has closed the attempt).
     if (code === 'idempotency_key_reused' || code === 'idempotency_key_in_progress') {
       state.submit.status = 'error';
       state.submit.error = code === 'idempotency_key_reused'
@@ -4199,12 +4189,14 @@
         if (mine !== orderFor) return;   // that member signed out
         if (r.kind === 'failed') {
           if (gone()) return;
-          return Commerce.checkout.loadOrderStatus().then(function (x) {
+          var cancelled = r.reason === 'order_cancelled';
+          if (cancelled && route === 'checkout' && Commerce.checkout.getOrderToken() === token) { state.paying = ''; goneToken = token; location.hash = '#/order-status'; return; }
+          if (!cancelled || route === 'checkout') { state.paying = 'failed'; render(); return; }
+          return Commerce.checkout.loadOrderStatus().then(function (x) {   // the page shows the order as it is now
             if (gone()) return;
-            var cancelled = x.ok && x.token === token && x.order.status === 1;   // another token was stored meanwhile: that is another order
-            state.paying = cancelled ? '' : 'failed';
-            if (cancelled && route === 'checkout') { goneToken = token; location.hash = '#/order-status'; return; }
-            if (cancelled) showPayGone(d, x.order);
+            var same = x.ok && x.token === token && x.order.status === 1;   // another token was stored meanwhile: that is another order
+            state.paying = same ? '' : 'failed';
+            if (same) showPayGone(d, x.order);
             render();
           });
         }
@@ -4559,6 +4551,7 @@
 
   // Customer session: member.js restores it (one refresh) at load; the screens follow status changes.
   Commerce.member.onChange(onMemberChange);
+  Commerce.checkout.onMadeElsewhere(madeElsewhere);
   Commerce.member.ready().then(function (st) {
     state.acct.ready = true; state.acct.signedIn = st.signedIn; state.acct.email = st.email; state.mailbox.on = st.needsVerification === true;
     if (st.signedIn) state.form.email = st.email;

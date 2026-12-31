@@ -79,10 +79,12 @@ The cart is persisted by the commerce layer, per shop (keyed by the publishable 
 
 | Function | Returns |
 |---|---|
-| `newKey()` | a fresh idempotency key for ONE attempt (one per entry into checkout) |
-| `placeOrder({ key, form:{email,name,phone,addr,date}, shipId, promoCode? })` | Promise of `{kind:'created', order:{id,subtotal,shipFee,total}, token}` or `{kind:'error', status, code, details:[{pointer,message}], message}`. Clears the cart on `created`. No amounts are sent; the server prices the order. With a `promoCode` the order also has `discount`, `tier`, `bundles` and `promo:{applied,code,discount}`: show these amounts before paying, and say so when `applied` is false. |
+| `attempt(key?)` | `{ key, busy, maybe }`: the checkout attempt to go on with, kept over a reload, a closed tab and across tabs. Call it on every entry into checkout, and again right before sending with the key the screen has. `maybe` = an order was sent and has no clear answer: say that it may exist and that sending the same again makes no second one. `busy` = this page still waits for the answer: lock the form |
+| `onMadeElsewhere(fn)` | `fn()` when another tab got the order of an open attempt: drop the "may exist" text, take a new `attempt()` and say that sending here is another order. Returns a function that stops it |
+| `newKey()` | a fresh idempotency key. For a design that does not use `attempt()`; an order without an answer is then forgotten on the next entry |
+| `placeOrder({ key, form:{email,name,phone,addr,date}, shipId, promoCode? })` | Promise of `{kind:'created', order:{id,subtotal,shipFee,total}, token}` or `{kind:'error', status, code, details:[{pointer,message}], message, open, unknown, madeElsewhere}`. `open` = the attempt goes on, send the same again with the same key; `unknown` = no clear answer, never say "not sent"; `madeElsewhere` = another tab got the order. Clears the cart on `created`. No amounts are sent; the server prices the order. With a `promoCode` the order also has `discount`, `tier`, `bundles` and `promo:{applied,code,discount}`: show these amounts before paying, and say so when `applied` is false. |
 | `promoEnabled()` | true when a human set `promoCodes: true` in `public/config.js`; otherwise show no discount code field |
-| `startPayment(token)` | Promise of `{kind:'form', form}` or `{kind:'url', url}` or `{kind:'failed'}` |
+| `startPayment(token)` | Promise of `{kind:'form', form}` or `{kind:'url', url}` or `{kind:'failed', status, code, reason}`; `reason: 'order_cancelled'` = cancelled meanwhile: load the order again and show it |
 | `redirectToPayment(result)` | leaves the page (posts the payment form or navigates) |
 | `getOrderToken()` | the stored order-access token or `''` |
 | `loadOrderStatus()` | Promise of `{ok:true, order, token}` or `{ok:false, reason:'no_token'|'api', error}`. Pay the order on the screen with this `token`, not with `getOrderToken()`: another checkout may have stored a newer one |

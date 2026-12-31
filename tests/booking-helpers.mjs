@@ -63,8 +63,14 @@ export function memberRoutes(fx, email = 'amy@example.com') {
 const CORE = ['api.js', 'cart.js', 'variants.js', 'member.js', 'booking.js', 'content-allowlist.js', 'content.js', 'checkout.js'];
 
 export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = TEMPLATE, now = null, config = {}, early = '' } = {}) {
-  const store = new Map(Object.entries(storage));
+  // `storage` may be a Map that several sandboxes share, like the tabs of one browser: the others get a `storage` event. store.fail = 'write'
+  // (full) or 'all' (blocked) makes localStorage throw.
+  const store = storage instanceof Map ? storage : new Map(Object.entries(storage));
   const session = new Map();
+  const tabs = (store.tabs ||= new Set()), self = { on: (e) => (listeners.storage || []).forEach((f) => f(e)) };
+  tabs.add(self);
+  const others = (key, newValue) => { for (const t of tabs) if (t !== self) setTimeout(() => tabs.has(t) && t.on({ key, newValue }), 0); };
+  const may = (write) => { if (store.fail === 'all' || (write && store.fail)) throw new Error('storage'); };
   const writes = [];
   const logs = [];
   const cap = (k) => (...a) => { logs.push(k + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); };
@@ -98,7 +104,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     console: { log: cap('log'), warn: cap('warn'), error: cap('error'), info: cap('info'), debug: cap('debug') },
     setTimeout, clearTimeout, URL, URLSearchParams, JSON, Promise, Date, Math, Object, Array, String, Number, RegExp, encodeURIComponent, decodeURIComponent, encodeURI, Error, parseInt, isFinite,
     fetch: (u, i) => fx.fetch(u, i),
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { writes.push(['local', k, String(v)]); store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
+    localStorage: { getItem: (k) => { may(); return store.has(k) ? store.get(k) : null; }, setItem: (k, v) => { may(true); writes.push(['local', k, String(v)]); store.set(k, String(v)); others(k, String(v)); }, removeItem: (k) => { may(); if (store.delete(k)) others(k, null); } },
     sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => { writes.push(['session', k, String(v)]); session.set(k, String(v)); }, removeItem: (k) => { session.delete(k); } },
     document: {
       createElement: element, body, visibilityState: 'visible', activeElement: null,
@@ -138,7 +144,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
     beforeUnload() { const e = { prevented: false, preventDefault() { this.prevented = true; }, returnValue: undefined }; (listeners.beforeunload || []).forEach((f) => f(e)); return e; }
   };
   const docFire = (t) => (docListeners[t] || []).forEach((f) => f({}));
-  return { sb, docFire, C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx, body };
+  return { sb, docFire, close: () => tabs.delete(self), C: sb.ShopCommerce, store, session, writes, logs, ui, location, replaced, live, appEl, fx, body };
 }
 
 /** Boot app.js against the fake platform and wait for the first paint. */
