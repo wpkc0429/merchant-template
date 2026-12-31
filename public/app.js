@@ -1512,7 +1512,7 @@
             '<div class="summary__thumb" style="' + imgCss(l.img) + '"></div>' +
             '<div style="flex:1">' +
               '<div class="summary__name">' + esc(l.name) + '</div>' +
-              '<div class="summary__meta">' + esc(l.meta) + '</div>' + (l.note ? '<div class="summary__meta summary__note">' + esc(l.note) + '</div>' : '') +
+              '<div class="summary__meta">' + esc(l.meta) + ' × ' + esc(l.qty) + '</div>' + (l.note ? '<div class="summary__meta summary__note">' + esc(l.note) + '</div>' : '') +
             '</div>' +
             '<div class="summary__amt">' + esc(l.lineText) + '</div>' +
           '</div>';

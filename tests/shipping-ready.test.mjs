@@ -93,3 +93,8 @@ both('a note that is too long: its own words, not the stock text', async (who) =
   const v = await at(who, SHIPS); v.C.cart.add(PRODUCT, SKU, '', 1, '祝'.repeat(500), null); await v.send(); assert.equal(v.keys().length, 1);
   await v.go('#/product/rose'); assert.match(v.ui.html(), /data-k="msg"[^>]*maxlength="500"/);
 });
+
+both('the summary says how many of each', async (who) => {
+  const t = await at(who, SHIPS); t.C.cart.add(PRODUCT, SKU, '', 2, '三束', null); await t.go('#/cart'); await t.go('#/checkout');
+  assert.match(t.ui.html(), /class="summary__meta">[^<]* × 2</);
+});
