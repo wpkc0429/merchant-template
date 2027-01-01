@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { json, errBody, order, plain, PRODUCT, SKU } from './shop-helpers.mjs';
 import { open } from './checkout-helpers.mjs';
+import { domFor } from './dom-helpers.mjs';
 
 const TK = 'shopcommerce:orderAccessToken', NO = '請不要再付', NONE = '還沒有收到付款結果。', ASKED = '剛剛查過了', HERE = '#/account/orders/5';
 const CANCELLED = { status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled' };
@@ -58,8 +59,27 @@ test('a member goes back and the page is loaded again: the history entry remembe
 });
 test('an unpaid order whose payment page never opened: paying stays first', async () => {
   const t = await open({ setup: routes({ order: order(), pay: closed }) }); await t.send('ok'); assert.deepEqual(main(t), ['payAgain']); t.hasNot(NO);
-  await t.go('#/order-status'); first(t, 'payAgain'); t.ui.click('recheckOrder'); await t.ui.flush(); first(t, 'payAgain'); t.has(ASKED); await pay(t); first(t, 'payAgain');
-  const m = await at({ order: order(), pay: closed }, { signedIn: true }); await m.go(HERE); first(m, 'payAgain'); await pay(m); first(m, 'payAgain'); m.ui.click('recheckOrder'); await m.ui.flush(); first(m, 'payAgain'); m.has(ASKED);
+  await t.go('#/order-status'); first(t, 'payAgain'); await pay(t); first(t, 'payAgain');
+  const m = await at({ order: order(), pay: closed }, { signedIn: true }); await m.go(HERE); first(m, 'payAgain'); await pay(m); first(m, 'payAgain');
+});
+test('who asks for the state again thinks it is paid: from then on that comes first, for this order', async () => {
+  for (const where of ['#/order-status', HERE]) {
+    const t = await at({ order: order(), pay: closed }, { signedIn: where === HERE }); if (where !== HERE) t.session.set(TK, 'tok-5');
+    await t.go(where); first(t, 'payAgain', where); t.ui.click('recheckOrder'); await t.ui.flush(); first(t, 'recheckOrder', where); t.has(ASKED, where);
+    await pay(t); first(t, 'recheckOrder', where); await t.go('#/'); await t.go(where); first(t, 'recheckOrder', where); t.hasNot(ASKED, where);
+  }
+});
+test('a member\'s order cannot be read: it can be asked again; one that does not exist cannot', async () => {
+  let how = closed; const t = await at({ order: order() }, { signedIn: true, setup: (fx) => { routes({ order: order() })(fx); fx.handle(/^\/orders\/5$/, () => how()); } });
+  await t.go(HERE); assert.match(t.ui.html(), /role="alert"/); assert.match(t.ui.html(), /data-act="recheckOrder"/); how = () => json(200, order()); t.ui.click('recheckOrder'); await t.ui.flush(); t.has('訂單 #5'); first(t, 'recheckOrder');
+  how = () => errBody(404, 'not_found'); await t.go('#/'); await t.go(HERE); t.has('找不到這筆訂單'); assert.doesNotMatch(t.ui.html(), /data-act="recheckOrder"/);
+});
+test('after asking again the focus is on the title, also while it is read, when it is paid and when it fails', async () => {
+  for (const where of ['#/order-status', HERE]) {
+    let how = () => json(200, order()); const t = await at({ order: order() }, { signedIn: where === HERE, setup: (fx) => { routes({ order: order() })(fx); for (const re of [/^\/orders\/5$/, /^\/guest\/order$/]) fx.handle(re, () => how()); } });
+    if (where !== HERE) t.session.set(TK, 'tok-5'); await t.go(where); const dom = domFor(t), titled = (why) => { const e = dom.active(); assert.equal(e && e.localName, 'h1', why); assert.ok(e.hasAttribute('tabindex'), why); };
+    for (const next of [closed, () => json(200, order({ payment_status: 1 }))]) { how = next; t.ui.click('recheckOrder'); titled(where + ' reading'); await t.ui.flush(); titled(where + ' read'); if (next === closed) assert.equal(t.ui.html().split('role="alert"').length, 2, 'said once'); }
+  }
 });
 test('an order that came back for a second try can be an old one that is paid: look first', async () => {
   const t = await open({ setup: routes({ order: order(), pay: closed }) }); await t.send('lost'); await t.send('ok');
@@ -77,8 +97,18 @@ test('cancelled, and paid afterwards: never 未付款 next to a refund', async (
     for (const where of ['#/order-status', HERE]) { await t.go(where); t.hasNot('未付款', where + why); t.has('付款狀態 已收到付款', where + why); t[over.refund_state === 1 ? 'has' : 'hasNot']('已收到這筆訂單的付款，但訂單已經取消。', where + why); }
   }
 });
+test('cancelled, paid afterwards, and the refund was settled as not owed: the money did come in, and no refund is announced', async () => {
+  const t = await at({ order: order({ ...CANCELLED, refund_state: 3 }) }, { signedIn: true }); t.session.set(TK, 'tok-5');
+  for (const where of ['#/order-status', HERE]) { await t.go(where); t.has('付款狀態 已收到付款', where); t.hasNot('未付款', where); t.hasNot('退款', where); t.hasNot('但訂單已經取消', where); }
+  await t.go('#/account/orders'); t.has('已取消'); t.hasNot('退款');
+});
+test('the order list names the refund of a cancelled order while it is owed', async () => {
+  for (const [over, want] of [[{ refund_state: 1 }, true], [{ refund_state: 1, payment_status: 1 }, true], [{ refund_state: 2, payment_status: 1 }, false], [{ refund_state: 0 }, false]]) {
+    const t = await at({ order: order({ ...CANCELLED, ...over }) }, { signedIn: true }); for (const where of ['#/account/orders', '#/account']) { await t.go(where); t.has('已取消', where); t[want ? 'has' : 'hasNot']('已取消，退款處理中', where + JSON.stringify(over)); }
+  }
+});
 test('the other cancelled orders keep what the platform says', async () => {
-  for (const [over, want] of [[{ refund_state: 0 }, '未付款'], [{ refund_state: 3 }, '未付款'], [{ refund_state: 1, payment_status: 1 }, '已付款']]) {
+  for (const [over, want] of [[{ refund_state: 0 }, '未付款'], [{ refund_state: 1, payment_status: 1 }, '已付款']]) {
     const t = await at({ order: order({ ...CANCELLED, ...over }) }); t.session.set(TK, 'tok-5'); await t.go('#/order-status'); t.has('付款狀態 ' + want); t.hasNot('已收到');
   }
 });

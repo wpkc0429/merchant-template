@@ -984,7 +984,9 @@
 
   // An answer that changed nothing has to be seen too, or the button "check again" seems to do nothing.
   function stillNone(d, asked) {
-    if (asked && !d.cancelNote && isUnpaid(d.order)) { d.cancelNote = PAY.stillNone; state.bk.focus = '[data-cancel-note]'; }
+    if (!asked || !isUnpaid(d.order)) return;
+    goneToPay(d.order.id);
+    if (!d.cancelNote) { d.cancelNote = PAY.stillNone; state.bk.focus = '[data-cancel-note]'; }
   }
 
   // asked: the visitor pressed "check again".
@@ -995,7 +997,7 @@
       if (n !== seq.order) return;
       var o = res[0], s = res[1];
       if (!o.ok) {
-        state.acct.order = { status: 'error', id: id, order: null, ships: [], error: o.reason === 'not_found' ? '找不到這筆訂單' : memberErr(o), notice: '', busy: false };
+        state.acct.order = { status: 'error', id: id, order: null, ships: [], error: o.reason === 'not_found' ? '找不到這筆訂單' : memberErr(o), again: o.reason !== 'not_found', notice: '', busy: false };
       } else {
         // shipments are secondary: if only they fail, the order still shows
         state.acct.order = { status: 'ready', id: id, order: o.order, ships: s.ok ? s.shipments : [], error: '', notice: '', busy: false };
@@ -1680,7 +1682,8 @@
      - tokenAtLoad: this tab had the order already when the page was loaded. After an order the page is only left for the payment page (or
        reloaded by the visitor, which looks the same). loadOrderStatus() learns the number of that order.
      - sentToPay, by number: that one; the orders this page sent to the payment page itself (the browser showed the page again as it was
-       left); the one written into the history entry (loaded again by going back); one that came back for a second try of the checkout.
+       left); the one written into the history entry (loaded again by going back); one that came back for a second try of the checkout;
+       one whose state the visitor asked for again and that is still unpaid: who asks thinks it is paid.
      A member who opens an unpaid order from the list, in a new tab or on another device, is not known: PAY.lag warns there too. */
   var tokenAtLoad = Commerce.checkout.getOrderToken(), sentToPay = Object.create(null);
   function isUnpaid(o) { return o.payment_status === 0 && o.status !== 1; }
@@ -1694,6 +1697,7 @@
 
   // The unpaid order on its page: what is known, and the two ways on. An order that may be paid is looked up first; paying is the smaller
   // button then. act: 'payAgain' (guest) or 'payOrder' (member).
+  function recheckSmall() { return '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="recheckOrder">' + esc(PAY.recheck) + '</button>'; }   // the order could not be read
   function payText(o) {
     var maybe = mayBePaid(o);
     return '<p class="pay-text"><strong>' + esc(maybe ? PAY.noResult : PAY.unpaid) + '</strong>' + esc(maybe ? PAY.noResultText : PAY.lag) + '</p>';
@@ -1744,16 +1748,17 @@
     // This tab still waits for its answer while another one got the order, and the bag with it: nothing to show but that.
     if (st.status === 'pending' && Commerce.cart.isEmpty()) return notice('送出中，請稍候…', '');
     if (st.status === 'redirecting') return notice('訂單成立了', '正在前往付款頁，請不要關閉視窗。');
-    if (state.done && st.paymentIssue === 'review') {
-      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (!o.promo ? '實際金額和剛才顯示的不同，請確認後再付款。' : o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。'),
-        amountsReview(o, st.shown) + payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
-    }
     var see = Commerce.checkout.getOrderToken() && Commerce.checkout.getOrderToken() === st.token ? '<a class="rule-link" href="#/order-status">查看這筆訂單</a>' : '';
+    if (state.done && st.paymentIssue === 'review') {
+      var old = !!sentToPay[o.id], look = old && !!see;   // it came back for a second try: paid already, perhaps
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (!o.promo ? '實際金額和剛才顯示的不同，請確認後再付款。' : o.promo.applied ? '折扣碼已經套用，請確認金額後前往付款。' : '折扣碼沒有套用到這筆訂單，下面是沒有折抵的金額。確認要購買再前往付款。') + (old ? PAY.maybePaid : ''),
+        amountsReview(o, st.shown) + payAgain(look) + (look ? '' : '<a class="rule-link" href="#/order-status">查看這筆訂單</a>'));
+    }
     if (state.done && st.paymentIssue === 'order_cancelled') return notice('訂單已取消', '訂單編號 ' + o.id + '。' + PAY_GONE, SHOP_AGAIN + see);
     if (state.done && st.paymentIssue === 'token_expired') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + LINK_OVER, linkOver());
     if (state.done && st.paymentIssue === 'order_not_payable') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + PAY_NONE, see || '<a class="rule-link" href="#/">回到首頁</a>');
     if (state.done && (st.paymentIssue === 'left' || st.paymentIssue === 'unsure')) {
-      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (st.paymentIssue === 'left' ? PAY.left : PAY.unsure), payAgain(!!see));
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (st.paymentIssue === 'left' ? PAY.left : PAY.unsure + PAY.maybePaid), payAgain(!!see));
     }
     if (state.done) {
       return st.paymentIssue === 'no-token'
@@ -1978,19 +1983,18 @@
     var s = state.orderStatus;
     if (s.status !== 'ready') {
       return '<div class="simple-page">' +
-        '<h1>訂單查詢</h1>' +
+        '<h1 tabindex="-1">訂單查詢</h1>' +
         (s.status === 'over'
           ? '<div class="empty-state" role="alert" tabindex="-1" data-link-over>' + esc(s.error) + linkOver() + '<br><a class="rule-link" href="#/">回到首頁</a></div>'
           : s.status === 'error'
-          ? '<div class="empty-state">' + esc(s.error || '查詢失敗，請稍後再試。') + '<br>' +
-              '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="recheckOrder">' + esc(PAY.recheck) + '</button><br>' +
+          ? '<div class="empty-state" role="alert">' + esc(s.error || '查詢失敗，請稍後再試。') + '<br>' + recheckSmall() + '<br>' +
               '<a class="rule-link" href="#/">回到首頁</a></div>'
           : '<div class="empty-state">查詢中…</div>') +
       '</div>';
     }
     var o = s.order;
     return '<div class="simple-page">' +
-      '<h1>訂單 #' + esc(o.id) + '</h1>' + orderNotes(s) +
+      '<h1 tabindex="-1">訂單 #' + esc(o.id) + '</h1>' + orderNotes(s) +
       (s.payGone ? (s.notice ? '<div class="auth-notice" role="status">' + s.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + (cartCount() && !boughtAgain(s) ? '<div><a class="rule-link" href="#/checkout">前往結帳</a></div>' : '') + '</div>' : '') +
         '<div class="auth-actions" style="margin-bottom:18px">' + rebuyButton(s, '') + '</div>' : '') +
       '<div class="account-card">' +
@@ -2460,7 +2464,7 @@
     return '<a class="order-row" href="#/account/orders/' + esc(o.id) + '">' +
       '<span class="order-row__id">#' + esc(o.id) + '</span>' +
       '<span class="order-row__date mono">' + esc(dateOf(o.created_at)) + '</span>' +
-      '<span class="order-row__state">' + esc(o.status === 1 ? '已取消' : payLabel(o) + (owesRefund(o) ? '，退款處理中' : '')) + '</span>' +
+      '<span class="order-row__state">' + esc((o.status === 1 ? '已取消' : payLabel(o)) + (owesRefund(o) ? '，退款處理中' : '')) + '</span>' +
       '<span class="order-row__amt mono">' + esc(money(o.total_amount)) + '</span>' +
     '</a>';
   }
@@ -2477,7 +2481,7 @@
 
   function stateBlock(d, emptyText) {
     if (d.status === 'loading' || d.status === 'idle') return '<div class="empty-state">載入中…</div>';
-    if (d.status === 'error') return '<div class="empty-state">' + esc(d.error) + '</div>';
+    if (d.status === 'error') return '<div class="empty-state"' + (d.again ? ' role="alert">' : '>') + esc(d.error) + (d.again ? '<br>' + recheckSmall() : '') + '</div>';
     return emptyText ? '<div class="empty-state">' + esc(emptyText) + '</div>' : '';
   }
 
@@ -2529,7 +2533,7 @@
   function acctShell(eyebrow, title, body, back) {
     if (state.mailbox.on) { eyebrow = 'ACCOUNT'; title = '我的'; body = mailboxView(); back = ''; }   // verify first: every account page shows the same
     return '<div class="simple-page">' +
-      '<div class="eyebrow eyebrow--muted">' + esc(eyebrow) + '</div><h1>' + esc(title) + '</h1>' + body +
+      '<div class="eyebrow eyebrow--muted">' + esc(eyebrow) + '</div><h1 tabindex="-1">' + esc(title) + '</h1>' + body +
       (back ? '<a class="rule-link" style="margin-top:28px" href="' + back + '">回到我的帳號</a>' : '') +
     '</div>';
   }
@@ -2582,8 +2586,9 @@
   // The platform owes a refund (1) or closed it (2) also for an order that is not cancelled, for example one that was paid twice. It does not
   // say why, so neither does the page.
   function owesRefund(o) { var r = refundOf(o); return r ? !r.done : o.refund_state === 1; }
-  // Money came in although the platform says "unpaid": it never marks a cancelled order as paid, it only owes the refund then.
-  function paidLate(o) { return o.status === 1 && o.payment_status === 0 && (!!refundOf(o) || o.refund_state === 1 || o.refund_state === 2); }
+  // Money came in although the platform says "unpaid": it never marks a cancelled order as paid, it only owes the refund then (1), and that is
+  // closed as returned (2) or as not owed (3).
+  function paidLate(o) { return o.status === 1 && o.payment_status === 0 && (!!refundOf(o) || o.refund_state > 0); }
   function payLabel(o) { return paidLate(o) ? PAY.received : PAY_LABELS[o.payment_status] || '未知'; }
   function refundRows(o) {
     var r = refundOf(o);
@@ -4180,7 +4185,6 @@
   }
   // The order is done with: its screen, from the top.
   function orderShown(issue) {
-    if (issue === 'unsure') goneToPay(state.submit.order && state.submit.order.id);
     state.submit.paymentIssue = issue;
     state.submit.status = 'idle';
     state.done = true;
@@ -4204,6 +4208,7 @@
     if (!expired) { state.submit.closed = open ? '' : /^idempotency_key_/.test(r.code || '') ? 'stay' : 'free'; }
 
     if (r.kind === 'created') {
+      if (again) goneToPay(r.order.id);   // it can be an old one, and the page of the order has to know that too
       state.form.promo = '';   // used up by this order
       state.bagNotes = [];   // they were about the bag that was ordered (a note being changed was saved before it was sent)
       var look = !!r.order.promo || totalDiffers({ order: r.order, shown: shown });

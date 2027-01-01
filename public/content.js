@@ -114,7 +114,8 @@ window.SHOP_CONTENT = {
     payNotYet: '還沒付過，前往付款',
     stillNone: '剛剛查過了，付款結果還沒有更新，請過幾分鐘再查一次。如果已經付過，但一直沒有更新，請與我們聯絡。',
     left: '還不確定付款有沒有完成，請先查看付款狀態。如果已經付過，請不要再付。',
-    unsure: '剛才沒能打開付款頁。這筆訂單可能已經付過款。如果已經付過，請不要再付。',
+    unsure: '剛才沒能打開付款頁。',
+    maybePaid: '這筆訂單可能已經付過款。如果已經付過，請不要再付。',   // the order of an earlier try came back
     // Money that goes back.
     received: '已收到付款',
     paidLate: '已收到這筆訂單的付款，但訂單已經取消。',
