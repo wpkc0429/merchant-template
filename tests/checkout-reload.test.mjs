@@ -126,7 +126,7 @@ test('the same with a discount code: the order is looked up before anybody is as
 });
 
 test('sent again, and the payment page cannot be opened for another reason: nobody knows whether it is paid, so nothing is claimed', async () => {
-  const t = await again(old({})); await t.send(); t.has('如果還沒付款，可以再試一次。'); assert.doesNotMatch(t.ui.text().replace('如果還沒付款', ''), UNPAID);
+  const t = await again(old({})); await t.send(); t.has('這筆訂單可能已經付過款。如果已經付過，請不要再付。'); assert.doesNotMatch(t.ui.text(), UNPAID);
   const u = await open({ setup: old({}) }); await u.send(); u.has('這筆訂單還沒付款', 'a first order is not paid, as before');
 });
 

@@ -438,6 +438,9 @@ a.btn-primary:not(.auth-btn--ghost):hover { color: var(--paper); }   /* a link: 
 .summary__go .btn-primary { width: 100%; min-height: 58px; font-size: var(--t-lead); font-variant-numeric: tabular-nums; }
 .summary__go p { margin: 12px 0 0; color: var(--ink-soft); font-size: var(--t-note); }
 .pay-again { margin: 20px 0 8px; }
+.pay-again--look { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 30px; }
+.pay-text { margin: 20px 0 0; color: var(--ink-soft); font-size: var(--t-note); line-height: 1.7; }
+.pay-text strong { display: block; color: var(--ink); font-size: var(--t-body); }
 @media (min-width: 1000px) { .checkout .summary { position: sticky; top: 88px; } }
 .ships { display: grid; gap: 12px; }
 .ship { display: flex; justify-content: space-between; gap: 20px; align-items: center; min-height: 64px; padding: 14px 20px; border: 1px solid var(--line-7); border-radius: 16px; }

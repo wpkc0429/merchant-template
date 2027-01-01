@@ -25,6 +25,18 @@ What the checkout leaves for the next person, and three ways back to an order. D
 
 Design-layer action: to get this, copy from the template's `public/app.js`: `newForm`, `forgetForm` and `onMemberChange`; `inCheckout` with the places that use it (`checkShip`, `bagElsewhere`, `forgetOrder`, the `pageshow` handler); in `render` the lines on `data-legal` under `state.bk.focus`; `followNote` in the actions and in `view`; `boughtAgain`, `rebuyButton` (used in `orderStatusView` and `orderDetailView`) and `rebuy`. No change in `public/styles.css`. A site that copies nothing keeps working, but what one member typed is then still there for the next person: copy at least the first group.
 
+What is known about a payment, and messages that stay. Design layer and tests only as well.
+
+* The order pages of guest and member: an unpaid order whose payment page was opened before may be paid already (the result can be late), so 「重新查詢」 comes first there and paying is the second button. An order that was never sent to the payment page keeps 「前往付款」 first, with a warning not to pay twice. An answer that changed nothing is said, and a look-up that failed can be repeated. The checkout page does the same when the order may be paid: 「查看付款狀態」 first. The member page is read again when the browser shows it as it was left; before, its button stayed disabled. An order that turns out to be paid when the member presses 「前往付款」 is shown as paid; before, the page only said that the link could not be made.
+* An order that was cancelled and paid afterwards says 「已收到付款」 instead of 「未付款」 next to its refund.
+* An order that is not cancelled but has a refund to come (`refund_state` 1) or done (2) says so, also in the list and also when the platform sends no `refund` record. The platform does not tell the reason, so the page does not guess.
+* Everything in the bag sold out while the order was sent, or an empty bag: said at the bottom until it is closed or something is added. The credential of a booking that is not saved before signing out: said above the credential until it is copied. Before, these were gone after two seconds.
+* Tests: a delivery date in `tests/sign-out-form.test.mjs` would have been in the past from 2027-02-15; it is now always 30 days ahead, and the sample booking of `tests/booking-helpers.mjs` is always in the future.
+
+What the page cannot know: a member who opens an unpaid order in a new tab, from the list or on another device gets the normal order with the warning; a page that was loaded again after the payment page failed to open counts as "may be paid".
+
+Design-layer action: to get this, copy from the template's `public/content.js` the block `orderPage`; from `public/app.js` the line `var PAY`; `tokenAtLoad` to `payFailed` (with `mayBePaid`, `leaveToPay`, `payText`, `payButtons`, `payAgain`) and every place that uses them (`orderStatusView`, `orderDetailView`, `orderShown`, `loadOrderStatus`, `loadOrderDetail`, `stillNone`, `initiatePayment`, the actions `payAgain`, `payOrder` and `recheckOrder`, `forgetOrder`, the `pageshow` handler, the line on `history.state` at the start); `owesRefund`, `paidLate`, `payLabel`, `refundRows` and `refundBanner`; `untell`, `bagEmptied` with `submitOrder`, `recoverFromCartRejection` and `addToCart`; the credential lines in `doLogout`, `bkDoneView` and `bkCopy`; from `public/styles.css` `.pay-again--look` and `.pay-text`. A site that copies nothing keeps working.
+
 ## v0.16.0 (2027-01-01)
 
 One release for the storefront changes merged after v0.15.0: the mailbox check, policy pages, refund progress, a checkout that never makes one order twice, the delivery fee, expired order links and one bag for all tabs. The admin is unchanged. Each part below has its own design-layer line.

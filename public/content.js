@@ -99,6 +99,32 @@ window.SHOP_CONTENT = {
     material: '材質'
   },
 
+  // What the order pages say about paying and refunds, and what is said when an order could not be sent. A design constant like `sorts`,
+  // never platform content. Only the platform's own state may call an order paid; these texts never say more than is known.
+  orderPage: {
+    pay: '前往付款',
+    paying: '正在前往付款頁…',
+    recheck: '重新查詢',
+    check: '查看付款狀態',
+    unpaid: '這筆訂單還沒付款。',
+    lag: '如果剛剛付過款，請不要再付一次。結果需要一點時間才會更新，請先重新查詢。',
+    // The payment page of this order was opened before: it may be paid already.
+    noResult: '還沒有收到付款結果。',
+    noResultText: '如果已經付過，請不要再付。結果需要一點時間才會更新，請先重新查詢。',
+    payNotYet: '還沒付過，前往付款',
+    stillNone: '剛剛查過了，付款結果還沒有更新，請過幾分鐘再查一次。如果已經付過，但一直沒有更新，請與我們聯絡。',
+    left: '還不確定付款有沒有完成，請先查看付款狀態。如果已經付過，請不要再付。',
+    unsure: '剛才沒能打開付款頁。這筆訂單可能已經付過款。如果已經付過，請不要再付。',
+    // Money that goes back.
+    received: '已收到付款',
+    paidLate: '已收到這筆訂單的付款，但訂單已經取消。',
+    owed: '有款項需要退還，正在處理中。',
+    // Nothing was sent. allGone follows the names of the products.
+    allGone: '已售完或下架，訂單沒有送出，請重新挑選。',
+    emptyNotSent: '購物袋是空的，訂單沒有送出。',
+    saveCredential: '預約的管理憑證還沒有保存。登出會把它從畫面清除，請先複製；確定要登出，請再按一次「登出」。'
+  },
+
   faq: [
     { q: '配送與到貨時間', a: '這裡填寫配送範圍與預計到貨時間。' },
     { q: '退換貨說明', a: '這裡填寫退換貨條件與流程。' },

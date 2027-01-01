@@ -29,6 +29,7 @@
 
   var Commerce = window.ShopCommerce;   // locked commerce layer (public/commerce/)
   var DEFAULTS = window.SHOP_CONTENT;   // default copy and design constants (content.js)
+  var PAY = DEFAULTS.orderPage;         // what the order pages say about paying and refunds
   var CONTENT = DEFAULTS;               // what the views read: the defaults overlaid with published platform content
   // Shop-level switches from config.js. (The API endpoint settings are never read here.)
   var SHOP_SETTINGS = {
@@ -243,6 +244,12 @@
     bkAnnounce(unsureSay(text));
   }
 
+  function untell(text) {
+    if (text && state.pageNote === text) { state.pageNote = ''; state.pageNoteTo = null; }
+  }
+
+  // Gone after two seconds: only for the answer to a press on the same screen, or for what the page or the bag says as well. Anything else
+  // the visitor has to know is said with tell() or on the page.
   function flash(text) {
     clearTimeout(toastTimer);
     state.toast = text;
@@ -975,7 +982,13 @@
     });
   }
 
-  function loadOrderDetail(id) {
+  // An answer that changed nothing has to be seen too, or the button "check again" seems to do nothing.
+  function stillNone(d, asked) {
+    if (asked && !d.cancelNote && isUnpaid(d.order)) { d.cancelNote = PAY.stillNone; state.bk.focus = '[data-cancel-note]'; }
+  }
+
+  // asked: the visitor pressed "check again".
+  function loadOrderDetail(id, asked) {
     var n = ++seq.order;
     state.acct.order = { status: 'loading', id: id, order: null, ships: [], error: '', notice: '', busy: false };
     Promise.all([Commerce.member.loadOrder(id), Commerce.member.loadOrderShipments(id)]).then(function (res) {
@@ -986,6 +999,7 @@
       } else {
         // shipments are secondary: if only they fail, the order still shows
         state.acct.order = { status: 'ready', id: id, order: o.order, ships: s.ok ? s.shipments : [], error: '', notice: '', busy: false };
+        stillNone(state.acct.order, asked);
       }
       render();
     });
@@ -1040,6 +1054,7 @@
     sentBag = { key: '', sig: '' };
     state.noteEdit = null; state.bagNotes = []; state.msg = '';
     state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
+    sentToPay = Object.create(null);
     if (inCheckout()) resetCheckout();   // whoever is here now never gets that order back
     if (state.route === 'order-status') loadOrderStatus();
   }
@@ -1260,6 +1275,7 @@
         : r.reason === 'stock_limit' ? '已達庫存上限' : '這個選項目前無法購買');
       return false;
     }
+    untell(emptiedNote);
     flash('已加入購物袋 · ' + p.title);
     return true;
   }
@@ -1659,10 +1675,44 @@
       row('應付金額', money(o.total)) + '</div>';
   }
 
-  // The way to the payment page for an order that already exists: after it could not be opened, or later from the order page.
-  function payAgain() {
-    return '<div class="pay-again"><button class="btn-primary" type="button" data-act="payAgain"' + (state.paying === 'busy' ? ' disabled' : '') + '>' + (state.paying === 'busy' ? '正在前往付款頁…' : '前往付款') + '</button>' +
-      (state.paying === 'failed' ? '<p class="field-error" role="alert">目前打不開付款頁，請稍後再試，或與我們聯絡。訂單已經保留。</p>' : '') + '</div>';
+  /* Was the payment page of this order opened before? Then it may be paid while the platform does not know it yet: the notice of the payment
+     company can be late, or lost. No answer of the platform says so, and the core has no such state. What is known here:
+     - tokenAtLoad: this tab had the order already when the page was loaded. After an order the page is only left for the payment page (or
+       reloaded by the visitor, which looks the same). loadOrderStatus() learns the number of that order.
+     - sentToPay, by number: that one; the orders this page sent to the payment page itself (the browser showed the page again as it was
+       left); the one written into the history entry (loaded again by going back); one that came back for a second try of the checkout.
+     A member who opens an unpaid order from the list, in a new tab or on another device, is not known: PAY.lag warns there too. */
+  var tokenAtLoad = Commerce.checkout.getOrderToken(), sentToPay = Object.create(null);
+  function isUnpaid(o) { return o.payment_status === 0 && o.status !== 1; }
+  function goneToPay(id) { if (id != null) sentToPay[id] = true; }
+  function mayBePaid(o) { return isUnpaid(o) && !!sentToPay[o.id]; }
+  function leaveToPay(id, r) {
+    goneToPay(id);
+    try { history.replaceState({ sentToPay: id }, ''); } catch (e) { /* going back then shows the order like any unpaid one */ }
+    Commerce.checkout.redirectToPayment(r);
+  }
+
+  // The unpaid order on its page: what is known, and the two ways on. An order that may be paid is looked up first; paying is the smaller
+  // button then. act: 'payAgain' (guest) or 'payOrder' (member).
+  function payText(o) {
+    var maybe = mayBePaid(o);
+    return '<p class="pay-text"><strong>' + esc(maybe ? PAY.noResult : PAY.unpaid) + '</strong>' + esc(maybe ? PAY.noResultText : PAY.lag) + '</p>';
+  }
+  function payButtons(o, act, busy, off) {
+    var maybe = mayBePaid(o), dis = busy || off ? ' disabled' : '';
+    function button(a, label, ghost) { return '<button class="btn-primary auth-btn' + (ghost ? ' auth-btn--ghost' : '') + '" type="button" data-act="' + a + '" data-a="' + esc(o.id) + '"' + dis + '>' + esc(label) + '</button>'; }
+    var pay = button(act, busy ? PAY.paying : maybe ? PAY.payNotYet : PAY.pay, maybe), again = button('recheckOrder', PAY.recheck, !maybe);
+    return maybe ? again + pay : pay + again;
+  }
+
+  // The way to the payment page right after the checkout. look: the order may be paid already, so its page is the way to go and paying is second.
+  function payAgain(look) {
+    var busy = state.paying === 'busy';
+    return '<div class="pay-again' + (look ? ' pay-again--look' : '') + '">' + (look ? '<a class="btn-primary auth-btn" href="#/order-status">' + esc(PAY.check) + '</a>' : '') +
+      '<button class="btn-primary' + (look ? ' auth-btn auth-btn--ghost' : '') + '" type="button" data-act="payAgain"' + (busy ? ' disabled' : '') + '>' + esc(busy ? PAY.paying : look ? PAY.payNotYet : PAY.pay) + '</button>' + payFailed() + '</div>';
+  }
+  function payFailed() {
+    return (state.paying === 'failed' ? '<p class="field-error" role="alert">目前打不開付款頁，請稍後再試，或與我們聯絡。訂單已經保留。</p>' : '');
   }
 
   // Checkout: which saved address to use. Only for a member with saved addresses.
@@ -1702,10 +1752,13 @@
     if (state.done && st.paymentIssue === 'order_cancelled') return notice('訂單已取消', '訂單編號 ' + o.id + '。' + PAY_GONE, SHOP_AGAIN + see);
     if (state.done && st.paymentIssue === 'token_expired') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + LINK_OVER, linkOver());
     if (state.done && st.paymentIssue === 'order_not_payable') return notice('訂單成立了', '訂單編號 ' + o.id + '。' + PAY_NONE, see || '<a class="rule-link" href="#/">回到首頁</a>');
+    if (state.done && (st.paymentIssue === 'left' || st.paymentIssue === 'unsure')) {
+      return notice('訂單成立了', '訂單編號 ' + o.id + '。' + (st.paymentIssue === 'left' ? PAY.left : PAY.unsure), payAgain(!!see));
+    }
     if (state.done) {
       return st.paymentIssue === 'no-token'
         ? notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。系統暫時無法建立付款連結。請以你填寫的 email 註冊會員查詢訂單，或與我們聯絡完成付款。', '<a class="rule-link" href="#/">回到首頁</a>')
-        : notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。' + (st.paymentIssue === 'left' ? '如果還沒付款，可以從這裡回到付款頁。' : st.paymentIssue === 'unsure' ? '剛才沒能打開付款頁。如果還沒付款，可以再試一次。' : '這筆訂單還沒付款，剛才沒能打開付款頁。'), payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
+        : notice('訂單成立了', '訂單編號 ' + (o ? o.id : '') + '。' + '這筆訂單還沒付款，剛才沒能打開付款頁。', payAgain() + '<a class="rule-link" href="#/order-status">查看這筆訂單</a>');
     }
     if (Commerce.cart.isEmpty()) return '<div class="checkout"><h1 tabindex="-1">結帳</h1>' + bagNote() + '<div class="empty-state">購物袋是空的。<br>' +
       (st.error === LOOK_FIRST || (st.key && !locked && Commerce.checkout.attempt(st.key).maybe) ? '<p role="status">' + LOOK_FIRST + '</p>' : st.error === MADE_THERE || st.error === MAYBE_THERE ? '<p role="status">' + st.error + '</p>' : '') + (Commerce.checkout.getOrderToken() ? '<a class="rule-link" href="#/order-status">查看剛才的訂單</a><br>' : '') + '<a class="rule-link" href="#/shop">看所有商品</a></div></div>';
@@ -1930,6 +1983,7 @@
           ? '<div class="empty-state" role="alert" tabindex="-1" data-link-over>' + esc(s.error) + linkOver() + '<br><a class="rule-link" href="#/">回到首頁</a></div>'
           : s.status === 'error'
           ? '<div class="empty-state">' + esc(s.error || '查詢失敗，請稍後再試。') + '<br>' +
+              '<button class="btn-primary auth-btn auth-btn--ghost" type="button" data-act="recheckOrder">' + esc(PAY.recheck) + '</button><br>' +
               '<a class="rule-link" href="#/">回到首頁</a></div>'
           : '<div class="empty-state">查詢中…</div>') +
       '</div>';
@@ -1942,14 +1996,14 @@
       '<div class="account-card">' +
         '<div class="account-rows">' +
           (o.status === 1 ? '<div class="account-row"><span>訂單狀態</span><span>已取消</span></div>' : '') +
-          '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
+          '<div class="account-row"><span>付款狀態</span><span>' + esc(payLabel(o)) + '</span></div>' +
           refundRows(o) +
           '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
           (o.promo_code ? promoRow(o) : '') +
           '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
         '</div>' +
         orderItemsHtml(o) +
-        (o.payment_status === 0 && o.status !== 1 ? payAgain() : '') +
+        (isUnpaid(o) && !s.noPay ? '<div class="pay-again">' + payText(o) + '<div class="auth-actions">' + payButtons(o, 'payAgain', state.paying === 'busy', s.cancelling) + '</div>' + payFailed() + '</div>' : '') +
         (cancelBlock(s) ? '<div class="order-cancel">' + cancelBlock(s) + '</div>' : '') +
         '<a class="rule-link" href="#/">回到首頁</a>' +
       '</div>' +
@@ -2406,7 +2460,7 @@
     return '<a class="order-row" href="#/account/orders/' + esc(o.id) + '">' +
       '<span class="order-row__id">#' + esc(o.id) + '</span>' +
       '<span class="order-row__date mono">' + esc(dateOf(o.created_at)) + '</span>' +
-      '<span class="order-row__state">' + esc(o.status === 1 ? '已取消' : (PAY_LABELS[o.payment_status] || '未知')) + '</span>' +
+      '<span class="order-row__state">' + esc(o.status === 1 ? '已取消' : payLabel(o) + (owesRefund(o) ? '，退款處理中' : '')) + '</span>' +
       '<span class="order-row__amt mono">' + esc(money(o.total_amount)) + '</span>' +
     '</a>';
   }
@@ -2525,8 +2579,15 @@
     return { done: r.status === 'refunded', amount: Number.isSafeInteger(r.refunded_amount) && r.refunded_amount > 0 ? r.refunded_amount : 0,
       on: /^\d{4}-\d{2}-\d{2}$/.test(r.refunded_on) ? r.refunded_on : '' };
   }
+  // The platform owes a refund (1) or closed it (2) also for an order that is not cancelled, for example one that was paid twice. It does not
+  // say why, so neither does the page.
+  function owesRefund(o) { var r = refundOf(o); return r ? !r.done : o.refund_state === 1; }
+  // Money came in although the platform says "unpaid": it never marks a cancelled order as paid, it only owes the refund then.
+  function paidLate(o) { return o.status === 1 && o.payment_status === 0 && (!!refundOf(o) || o.refund_state === 1 || o.refund_state === 2); }
+  function payLabel(o) { return paidLate(o) ? PAY.received : PAY_LABELS[o.payment_status] || '未知'; }
   function refundRows(o) {
     var r = refundOf(o);
+    if (!r && o.status !== 1 && (o.refund_state === 1 || o.refund_state === 2)) r = { done: o.refund_state === 2 };   // a cancelled one has its banner
     function row(k, v) { return '<div class="account-row"><span>' + k + '</span><span>' + esc(v) + '</span></div>'; }
     return !r ? '' : row('退款狀態', r.done ? '已退款' : '退款處理中') +
       (r.amount ? row(r.done ? '已退金額' : '目前已退金額', money(r.amount)) : '') + (r.on ? row('最近退款日期', r.on) : '');
@@ -2537,8 +2598,9 @@
     return o.status !== 1 ? '' : (o.refund_state === 1 ? '已取消，退款處理中' : (o.refund_state === 2 ? '已取消，款項已退回' : ''));
   }
   function refundBanner(o) {
-    var t = refundOf(o) ? '' : refundText(o);   // the rows of the order say it
-    return t ? '<div class="auth-notice">' + t + '</div>' : '';
+    var t = [refundOf(o) ? '' : refundText(o),   // the rows of the order say it
+      !owesRefund(o) ? '' : paidLate(o) ? PAY.paidLate : o.status !== 1 ? PAY.owed : ''].filter(Boolean);
+    return t.length ? '<div class="auth-notice">' + t.map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>' : '';
   }
   // Nobody paid in time and the platform cancelled the order by itself. Only this code means it: without it nothing is guessed.
   function timedOut(o) { return o.status === 1 && o.cancel_reason_code === 'unpaid_timeout'; }
@@ -2608,11 +2670,11 @@
   function orderDetailView() {
     var d = state.acct.order;
     if (d.status !== 'ready') return acctShell('ORDER', '訂單 #' + d.id, stateBlock(d), '#/account/orders');
-    var o = d.order, unpaid = o.payment_status === 0 && o.status !== 1;
+    var o = d.order, unpaid = isUnpaid(o);
     var rows = '<div class="account-rows">' +
       '<div class="account-row"><span>下單日期</span><span>' + esc(dateOf(o.created_at)) + '</span></div>' +
       '<div class="account-row"><span>訂單狀態</span><span>' + esc(o.status === 1 ? '已取消' : '進行中') + '</span></div>' +
-      '<div class="account-row"><span>付款狀態</span><span>' + esc(PAY_LABELS[o.payment_status] || '未知') + '</span></div>' +
+      '<div class="account-row"><span>付款狀態</span><span>' + esc(payLabel(o)) + '</span></div>' +
       refundRows(o) +
       '<div class="account-row"><span>出貨狀態</span><span>' + esc(FULFILL_LABELS[o.fulfillment_status] || '未知') + '</span></div>' +
       (typeof o.subtotal_amount === 'number' ? '<div class="account-row"><span>商品小計</span><span>' + esc(money(o.subtotal_amount)) + '</span></div>' : '') +
@@ -2621,8 +2683,8 @@
       '<div class="account-row"><span>合計</span><span>' + esc(money(o.total_amount)) + '</span></div>' +
     '</div>';
     var notice = d.notice ? '<div class="auth-notice" role="status">' + d.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>' : '';
-    var buttons = '<div class="auth-actions">' +
-      (unpaid ? '<button class="btn-primary auth-btn" data-act="payOrder" data-a="' + esc(o.id) + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '前往付款中…' : '前往付款') + '</button>' : '') +
+    var buttons = (unpaid ? payText(o) : '') + '<div class="auth-actions">' +
+      (unpaid ? payButtons(o, 'payOrder', d.busy, d.cancelling) : '') +
       rebuyButton(d, unpaid ? ' auth-btn--ghost' : '') +
       cancelBlock(d) +
     '</div>';
@@ -3248,6 +3310,7 @@
     var copyMsg = d.copy === 'ok' ? '已複製到剪貼簿。' : (d.copy === 'fail' ? '無法自動複製。憑證已選取，請按 Ctrl+C（Mac 用 ⌘C，手機請長按）手動複製。' : '');
     return bkShell(
       '<h2 class="bk-h2" tabindex="-1" data-k="bk_h2" data-bkfocus>預約已送出：' + esc(st[0]) + '</h2>' +
+      (d.warned ? '<div class="auth-notice" role="alert" tabindex="-1" data-save-first>' + esc(PAY.saveCredential) + '</div>' : '') +
       '<div class="bk-status bk-status--' + (/^[a-z_]+$/.test(a.status) ? a.status : 'x') + '"><strong>' + esc(st[0]) + '</strong>　' + esc(st[1]) + '</div>' + expire + depositNote +
       '<section class="account-card bk-token" aria-labelledby="bk-token-h"><h3 class="bk-h3" id="bk-token-h">管理憑證：請現在就保存</h3>' +
         '<p class="bk-warn"><strong>這組憑證只會出現這一次，信件也不會附上。</strong>弄丟了就無法自己查詢、改期或取消，只能聯絡網站擁有者。請複製後存到你找得到的地方（密碼管理員、備忘錄）。任何拿到憑證的人都能取消或改期這筆預約，請不要公開貼出。憑證只有在你按下「我已保存憑證，完成」後才會從畫面清除；在那之前它會留在這個頁面（登出、換會員或重新整理也會清掉）。</p>' +
@@ -3694,7 +3757,7 @@
     function failed() { d.copy = 'fail'; state.bk.selectToken = true; render(); bkAnnounce('無法自動複製，請手動選取憑證'); }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(d.token).then(function () { d.copy = 'ok'; render(); bkAnnounce('已複製管理憑證'); }, failed);
+        navigator.clipboard.writeText(d.token).then(function () { d.copy = 'ok'; d.warned = false; render(); bkAnnounce('已複製管理憑證'); }, failed);
         return;
       }
     } catch (e) { /* fall through */ }
@@ -4035,10 +4098,18 @@
     if (el) { if (el.focus) el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
   }
 
+  // The order was not sent and there is nothing left to send: back to the products. Why stays there until it is closed or something else is
+  // in the bag.
+  var emptiedNote = '';
+  function bagEmptied(text) {
+    emptiedNote = text;
+    tell(text);
+    go('#/shop');
+  }
+
   function submitOrder() {
     if (Commerce.cart.isEmpty()) {
-      flash('購物袋是空的');
-      go('#/shop');
+      bagEmptied(PAY.emptyNotSent);
       return;
     }
 
@@ -4109,6 +4180,7 @@
   }
   // The order is done with: its screen, from the top.
   function orderShown(issue) {
+    if (issue === 'unsure') goneToPay(state.submit.order && state.submit.order.id);
     state.submit.paymentIssue = issue;
     state.submit.status = 'idle';
     state.done = true;
@@ -4190,7 +4262,7 @@
       if (res.kind !== 'failed') {
         state.submit.status = 'redirecting';
         render();
-        Commerce.checkout.redirectToPayment(res);
+        leaveToPay(order && order.id, res);
         return;
       }
 
@@ -4228,8 +4300,8 @@
         return;
       }
       if (Commerce.cart.isEmpty() && state.route === 'checkout') {
-        flash('購物袋中的商品已售完或下架，請重新挑選');
-        go('#/shop');
+        var gone = (rc.changes || []).filter(function (c) { return c.removed; }).map(function (c) { return '「' + c.name + (c.variant ? '（' + c.variant + '）' : '') + '」'; });
+        bagEmptied(gone.length ? gone.join('、') + PAY.allGone : PAY.emptyNotSent);
         return;
       }
       state.submit.status = 'error';
@@ -4309,7 +4381,8 @@
 
   var goneToken = '';   // the order the confirm screen could not pay any more: its page says why
   // note: a sentence to show above the order once it is loaded.
-  function loadOrderStatus(note) {
+  // asked: the visitor pressed "check again".
+  function loadOrderStatus(note, asked) {
     var d = state.orderStatus = { status: 'loading', order: null, error: '' };
     Commerce.checkout.loadOrderStatus().then(function (r) {
       if (state.route !== 'order-status' || d !== state.orderStatus) return; // visitor moved on, or it was asked again since
@@ -4321,6 +4394,8 @@
           else if (r.order.payment_status !== 0) { state.orderStatus.cancelNote = PAY_NONE; state.bk.focus = '[data-cancel-note]'; }
         }
         goneToken = '';
+        if (r.token === tokenAtLoad) goneToPay(r.order.id);   // here, and on the member page of the same order
+        stillNone(state.orderStatus, asked);
       } else if (r.reason === 'token_expired') {
         state.orderStatus = linkOverState();
       } else if (r.reason === 'no_token') {
@@ -4506,7 +4581,7 @@
           if (why === 'order_not_payable') {
             state.paying = '';
             if (Commerce.checkout.getOrderToken() === token) { goneToken = token; loadOrderStatus(); }
-            else { d.cancelNote = PAY_NONE; state.bk.focus = '[data-cancel-note]'; }
+            else { d.cancelNote = PAY_NONE; d.noPay = true; state.bk.focus = '[data-cancel-note]'; }
             render();
             return;
           }
@@ -4519,8 +4594,16 @@
             render();
           });
         }
-        Commerce.checkout.redirectToPayment(r);   // leaves the page
+        leaveToPay(route === 'checkout' ? st.order && st.order.id : d.order.id, r);   // leaves the page
       });
+    },
+    // Both order pages: how the order stands now.
+    recheckOrder: function () {
+      var member = state.route === 'account-order', d = member ? state.acct.order : state.orderStatus;
+      if (state.paying === 'busy' || d.busy || d.cancelling || d.status === 'loading') return;
+      state.paying = ''; state.bk.focus = 'h1';
+      if (member) loadOrderDetail(state.orderId, true); else loadOrderStatus('', true);
+      render();
     },
 
     /* ---- customer account (v0.6.0) ---- */
@@ -4600,8 +4683,9 @@
       var dn = state.bk.done;
       if (dn && dn.token && !state.bk.logoutAsked) {   // signing out clears the screen: the one-time credential would be lost for good
         state.bk.logoutAsked = true;
-        go('#/booking');
-        flash('預約的管理憑證還沒有保存。登出會把它從畫面清除，請先複製；確定要登出，請再按一次「登出」。');
+        dn.warned = true;   // on the page, above the credential: a note at the bottom would cover the button that copies it
+        state.bk.focus = '[data-save-first]';
+        if (state.route === 'booking') render(); else go('#/booking');
         return;
       }
       state.leaving = true;
@@ -4640,14 +4724,15 @@
           return Commerce.member.loadOrder(id).then(function (x) {
             if (mine !== orderFor) return;
             d.busy = false;
-            if (x.ok && String(x.order.id) === String(id) && x.order.status === 1) {
+            if (x.ok && String(x.order.id) === String(id) && !isUnpaid(x.order)) {
               if (d !== state.acct.order || state.route !== 'account-order') return;   // the visitor moved on
-              showPayGone(d, x.order);
+              if (x.order.status === 1) showPayGone(d, x.order);
+              else { d.order = x.order; d.cancelNote = PAY_NONE; state.bk.focus = '[data-cancel-note]'; }   // paid meanwhile
             } else d.notice = ['暫時無法建立付款連結，請稍後再試，或與我們聯繫。'];
             render();
           });
         }
-        Commerce.checkout.redirectToPayment(r);   // leaves the page
+        leaveToPay(d.order.id, r);   // leaves the page
       });
     },
 
@@ -4877,6 +4962,7 @@
       }
     }
     if (state.route === 'order-status') loadOrderStatus();
+    if (state.route === 'account-order' && state.acct.signedIn) loadOrderDetail(state.orderId);
     render();
   });
 
@@ -4898,6 +4984,7 @@
   document.documentElement.style.setProperty('--accent', CONFIG.accent);
   resetAcctData();
   loadCatalog();
+  if (history.state && history.state.sentToPay) goneToPay(history.state.sentToPay);
   bkLoadRules();   // is booking on for this site? (404 = no entry point anywhere)
 
   // Customer session: member.js restores it (one refresh) at load; the screens follow status changes.
