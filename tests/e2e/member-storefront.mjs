@@ -251,6 +251,7 @@ try {
   const nt = await text(page, '.auth-notice');
   const cart = await cartOf(page);
   check('rebuy added the item that still exists and says the other is gone', cart.length === 1 && cart[0].skuId === TEE.skus[1].id && nt.includes('已下架') && nt.includes('舊訂單商品'), nt + JSON.stringify(cart));
+  check('it is added once: then only the way to checkout, which has the focus', !(await page.$('[data-act="rebuy"]')) && await page.evaluate(() => document.activeElement.matches('a[href="#/checkout"][data-rebought]')));
   await page.goto(SITE + '/#/account/orders/12'); await page.waitForSelector('.order-item'); await settle(page, 300);
   check('hostile product text and options are shown as text, no element, no script', await page.evaluate(() => window.__pwn === undefined && !document.querySelector('#app img')) && (await text(page, '.order-item')).includes('<img src=x'));
   check('an unpaid order offers 前往付款', !!(await page.$('[data-act="payOrder"]')));

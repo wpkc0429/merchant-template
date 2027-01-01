@@ -84,7 +84,7 @@
     email: '',
     emailMsg: '',
     emailOk: false,
-    form: { email: '', name: '', phone: '', addr: '', date: '', promo: '' },
+    form: newForm(),
     errors: {},
     // status: idle | pending | redirecting | error. `key` doubles as the
     // Idempotency-Key sent with guest checkout AND as the test for whether
@@ -125,6 +125,8 @@
     leaving: false,   // a sign-out is in progress (do not remember the page as a return target)
     orderId: ''
   };
+
+  function newForm() { return { email: '', name: '', phone: '', addr: '', date: '', promo: '' }; }
 
   /* ---------- Helpers ---------- */
 
@@ -528,7 +530,7 @@
   // Another tab changed the bag. Only the checkout says so: there somebody may be about to send what they read a minute ago. While an order
   // is on its way it is said with the answer. Other news about a line (its stock) is only drawn.
   function bagElsewhere() {
-    var other = (state.route === 'checkout' || (state.route === 'legal' && state.legalFrom === 'checkout')) && !state.done && !Commerce.cart.isEmpty() &&
+    var other = inCheckout() && !state.done && !Commerce.cart.isEmpty() &&
       drawnBag !== null && drawnBag !== bagSig(true) && !find(state.bagNotes, function (n) { return n.other; });
     if (other) state.bagNotes = state.bagNotes.concat({ other: true });
     if (dropLostEdit() || (other && !submitLocked())) bkAnnounce(bagNoteTexts().join(''));
@@ -600,11 +602,14 @@
   }
   function totalLabel(estimated) { return feeKnown() ? '合計' + (estimated ? '（預估）' : '') : '合計（未含運費）'; }
 
+  // On the checkout, or reading a policy page that was opened from it: the checkout goes on behind that page.
+  function inCheckout() { return state.route === 'checkout' || state.legalFrom === 'checkout'; }
+
   // The chosen delivery is not in the list that was just read: ask again, never send an id the site no longer has.
   function checkShip() {
     if (state.ship == null || shipObj()) return;
     state.ship = null;
-    if (state.route === 'checkout') state.errors.ship = '請重新選擇配送方式';
+    if (inCheckout()) state.errors.ship = '請重新選擇配送方式';
   }
 
   // The platform's limit for what is written on a product (characters there; the field's own maxlength is never looser).
@@ -1035,10 +1040,22 @@
     sentBag = { key: '', sig: '' };
     state.noteEdit = null; state.bagNotes = []; state.msg = '';
     state.pageNote = ''; state.pageNoteTo = null; state.paying = '';
-    if (state.route === 'checkout' || state.legalFrom === 'checkout') resetCheckout();   // whoever is here now never gets that order back
+    if (inCheckout()) resetCheckout();   // whoever is here now never gets that order back
     if (state.route === 'order-status') loadOrderStatus();
   }
 
+  // Nothing that was typed into the checkout, and no delivery choice, is left for whoever is here next. It is a new object: an order on its way
+  // keeps what was sent.
+  function forgetForm() {
+    state.form = newForm();
+    state.addrPick = ''; state.addrFilled = false;
+    state.email = ''; state.emailMsg = '';
+    state.ship = state.catalog.status === 'ready' && state.catalog.shippingMethods.length ? state.catalog.shippingMethods[0].id : null;
+    delete state.errors.ship;
+  }
+
+  // The customer session changed (sign-in, sign-out, expiry, another tab). However it ended, nobody can know who is here next: an expired
+  // session and a sign-out in another tab are treated like one here. A guest who signs in keeps what was typed.
   function onMemberChange(s) {
     var was = state.acct.signedIn, prevEmail = state.acct.email;
     var had = state.mailbox.on;
@@ -1046,16 +1063,19 @@
     state.acct.email = s.email;
     state.mailbox.on = s.needsVerification === true;
     if (state.mailbox.on && !had && isAcctRoute()) state.mailbox.from = location.hash;
+    var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
+    var emptied = was && !s.signedIn && !state.leaving && inCheckout() && ['name', 'phone', 'addr', 'date', 'promo'].some(function (k) { return state.form[k]; });
+    if (was && (!s.signedIn || (switched && prevEmail))) forgetForm();
     if (s.signedIn) state.form.email = s.email;
     if (!s.signedIn) {
       state.mailbox.from = ''; state.mailbox.note = '';
       resetAcctData();
       // nothing of the previous customer stays prefilled for the next person at this device
-      if (was) { state.form.promo = ''; forgetOrder(); state.form.email = ''; state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
+      if (was) { forgetOrder(); state.auth.email = ''; state.reset.email = ''; bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }
     }
     // another customer signed in from another tab: drop the previous one's cached data and reload the screen
-    var switched = was && s.signedIn && s.email && prevEmail !== s.email;   // incl. an unknown email becoming known: reload, never keep cached data under a possibly different customer
     if (switched) { state.form.promo = ''; if (prevEmail) forgetOrder(); resetAcctData(); bkResetAll(); if (state.route === 'booking') bkEnter('booking'); }   // a guest signing in (was false) keeps the flow; a different member never inherits it
+    if (emptied) { state.pageNote = '你已經登出，結帳填寫的資料已清除。'; state.pageNoteTo = { href: '#/login', label: '登入' }; bkAnnounce(state.pageNote); }
     if (was !== s.signedIn || switched) acctRouteEffects();
     else if (had && !state.mailbox.on) mailboxDone();
     render();
@@ -1198,6 +1218,13 @@
   // So this is said after three in a row whatever the cause, and never that an account is locked (or exists).
   function wrongAgainHint() {
     return state.reset.unavailable ? '已經連續幾次不正確，請過一段時間再試，或聯絡我們協助。' : '已經連續幾次不正確，請過一段時間再試，或用「忘記密碼」重新設定。';
+  }
+
+  // The lines of this order are in the bag already: from here only the way to checkout, or they would be added once more.
+  function boughtAgain(d) { return !!d.rebought && cartCount() > 0; }
+  function rebuyButton(d, ghost) {
+    return boughtAgain(d) ? '<a class="btn-primary auth-btn' + ghost + '" href="#/checkout" data-rebought>前往結帳</a>'
+      : '<button class="btn-primary auth-btn' + ghost + '" type="button" data-act="rebuy">再買一次</button>';
   }
 
   // 再買一次: what could and could not be added, in words (the core only returns reasons)
@@ -1910,8 +1937,8 @@
     var o = s.order;
     return '<div class="simple-page">' +
       '<h1>訂單 #' + esc(o.id) + '</h1>' + orderNotes(s) +
-      (s.payGone ? (s.notice ? '<div class="auth-notice" role="status">' + s.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + (cartCount() ? '<div><a class="rule-link" href="#/checkout">前往結帳</a></div>' : '') + '</div>' : '') +
-        '<div class="auth-actions" style="margin-bottom:18px"><button class="btn-primary auth-btn" type="button" data-act="rebuy">再買一次</button></div>' : '') +
+      (s.payGone ? (s.notice ? '<div class="auth-notice" role="status">' + s.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + (cartCount() && !boughtAgain(s) ? '<div><a class="rule-link" href="#/checkout">前往結帳</a></div>' : '') + '</div>' : '') +
+        '<div class="auth-actions" style="margin-bottom:18px">' + rebuyButton(s, '') + '</div>' : '') +
       '<div class="account-card">' +
         '<div class="account-rows">' +
           (o.status === 1 ? '<div class="account-row"><span>訂單狀態</span><span>已取消</span></div>' : '') +
@@ -2596,7 +2623,7 @@
     var notice = d.notice ? '<div class="auth-notice" role="status">' + d.notice.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>' : '';
     var buttons = '<div class="auth-actions">' +
       (unpaid ? '<button class="btn-primary auth-btn" data-act="payOrder" data-a="' + esc(o.id) + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? '前往付款中…' : '前往付款') + '</button>' : '') +
-      '<button class="btn-primary auth-btn' + (unpaid ? ' auth-btn--ghost' : '') + '" data-act="rebuy">再買一次</button>' +
+      rebuyButton(d, unpaid ? ' auth-btn--ghost' : '') +
       cancelBlock(d) +
     '</div>';
     return acctShell('ORDER', '訂單 #' + o.id, orderNotes(d) +
@@ -3900,7 +3927,7 @@
     var useMobile = state.mode === 'mobile';
     return (useMobile ? mobilePage() : desktopPage()) +
       (state.cartOpen ? cartDrawer() : '') +
-      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(unsureSay(state.pageNote)) + (state.pageNoteTo ? ' <a href="' + state.pageNoteTo.href + '" data-act="closeNote" data-k="page-note">' + esc(state.pageNoteTo.label) + '</a>' : '') + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
+      (state.pageNote ? '<div class="page-note" role="status" tabindex="-1" data-page-note><p>' + esc(unsureSay(state.pageNote)) + (state.pageNoteTo ? ' <a href="' + state.pageNoteTo.href + '" data-act="followNote" data-k="page-note">' + esc(state.pageNoteTo.label) + '</a>' : '') + '</p><button type="button" data-act="closeNote">關閉</button></div>' : '') +
       (state.toast ? '<div class="toast" role="status">' + esc(state.toast) + '</div>' : '');
   }
 
@@ -3946,6 +3973,10 @@
     markTop();
     if (state.bk && state.bk.focus) {   // any screen: the element that gets the focus after this redraw
       var bf = app.querySelector(state.bk.focus);
+      if (!bf && /\[data-legal=/.test(state.bk.focus)) {   // back from a policy page, and its link is not on this screen any more: the title
+        bf = app.querySelector('h1');
+        if (bf) bf.setAttribute('tabindex', '-1');
+      }
       state.bk.focus = '';
       if (bf) { try { bf.focus({ preventScroll: false }); } catch (e) { bf.focus(); } }
     }
@@ -4588,9 +4619,12 @@
 
     rebuy: function () {
       var d = state.route === 'order-status' ? state.orderStatus : state.acct.order;
-      if (d.status !== 'ready') return;
+      if (d.status !== 'ready' || boughtAgain(d)) return;
       if (state.catalog.status !== 'ready') { d.notice = ['商品資料還在載入，請稍後再試。']; render(); return; }
-      d.notice = rebuyNotice(Commerce.cart.addFromOrder(d.order, state.catalog.products));
+      var r = Commerce.cart.addFromOrder(d.order, state.catalog.products);
+      d.rebought = r.added > 0;
+      d.notice = rebuyNotice(r);
+      if (d.rebought) state.bk.focus = '[data-rebought]';   // the button is gone
       render();
     },
 
@@ -4628,6 +4662,13 @@
         if (state.route === 'legal') state.bk.focus = 'h1';
         render();
       });
+    },
+    // The link of that note. On the order page already, the address does not change: read the order again, it may be another one now.
+    followNote: function () {
+      var to = state.pageNoteTo;
+      state.pageNote = ''; state.pageNoteTo = null;
+      if (to && to.href === '#/order-status' && state.route === 'order-status') { loadOrderStatus(); state.bk.focus = 'h1'; }
+      render();
     },
     closeNote: function () { state.pageNote = ''; state.pageNoteTo = null; render(); },
     resendVerify: function () { resendVerify(); },
@@ -4824,7 +4865,7 @@
       if (unsureLost && state.pageNote === TRY_LEFT) { state.pageNote = LOOK_FIRST; state.pageNoteTo = null; }   // sending it again would make a second one
     }
     // Frozen while another tab went on with the key: a page that hears nothing may not send with it.
-    if ((state.route === 'checkout' || state.legalFrom === 'checkout') && !submitLocked() && !state.done && state.submit.closed !== 'stay') {
+    if (inCheckout() && !submitLocked() && !state.done && state.submit.closed !== 'stay') {
       var now = Commerce.checkout.attempt().key;
       if (state.submit.closed) {   // refused before: what the form says about it stays
         state.submit.key = now;
