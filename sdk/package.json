@@ -1,0 +1,12 @@
+{
+  "name": "site-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Goods, bag, checkout, members, bookings and content of a site, for a website or app that already exists",
+  "type": "module",
+  "main": "./dist/site-sdk.mjs",
+  "types": "./index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./dist/site-sdk.mjs" }, "./script": "./dist/site-sdk.js", "./react": "./react/index.mjs" },
+  "files": ["dist", "react", "index.d.ts", "README.md"],
+  "scripts": { "build": "node build.mjs", "test": "node build.mjs --check && node --test test/sdk.test.mjs" }
+}

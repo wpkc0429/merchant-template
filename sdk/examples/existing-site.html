@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- A company's own website, as it is, with a small piece of buying added at the marks SDK. Served from any address that is registered as an allowed origin. -->
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Miller's Workshop</title>
+<style>body { max-width: 720px; margin: 40px auto; padding: 0 20px; font: 18px/1.6 Georgia, serif; } button, input { min-height: 44px; font: inherit; } label { display: block; margin: 10px 0; } li { margin: 12px 0; } [hidden] { display: none; }</style>
+<h1>Miller's Workshop</h1>
+<p>Our own pages, our own style, our own contact form.</p>
+
+<section id="goods"><h2>Order here</h2><p id="note">Loading…</p><ul id="list"></ul></section>
+<section id="bag" hidden><h2>Your bag (<span id="count">0</span>)</h2><p>Goods: <b id="sum"></b></p>
+  <form id="order"><label>Name <input name="name" required></label><label>E-mail <input name="email" type="email" required></label><label>Phone <input name="phone" required></label><label>Address <input name="addr" required></label><button>Order and pay</button></form></section>
+
+<h2>Write to us</h2>
+<form id="contact" action="/thanks" method="get"><label>Message <input name="message"></label><button>Send</button></form>
+
+<script src="/site-sdk.js"></script><!-- SDK: one file -->
+<script>
+  // SDK: who am I, and where is the platform. Both are public.
+  var site = SiteSDK.createSite({ apiBase: window.API_BASE || 'https://api.example.com', publishableKey: window.SITE_KEY || 'pk_xxxxxxxxxxxxxxxx' });
+  var $ = function (id) { return document.getElementById(id); }, shipping = [], order = $('order');
+
+  function drawBag() { $('bag').hidden = site.cart.isEmpty(); $('count').textContent = site.cart.count(); $('sum').textContent = site.money(site.cart.subtotal()); }
+  site.cart.onChange(drawBag); drawBag();
+
+  site.loadCatalog().then(function (c) {
+    if (!c.ok) { $('note').textContent = c.error; return; }
+    $('note').textContent = ''; shipping = c.shippingMethods; site.cart.reconcile(c.products);
+    c.products.forEach(function (p) {
+      var li = document.createElement('li'), b = document.createElement('button'), sku = site.variants.defaultSelection ? p.skus.filter(site.isSkuSellable)[0] : p.skus[0];
+      li.textContent = p.title + ', ' + site.money(p.skus[0].price_amount) + ' '; b.type = 'button'; b.textContent = sku ? 'Add' : 'Sold out'; b.disabled = !sku;
+      b.onclick = function () { var r = site.cart.add(p, sku, '', 1); if (!r.ok) $('note').textContent = 'No more in stock.'; }; li.appendChild(b); $('list').appendChild(li);
+    });
+  });
+
+  var key = '';
+  order.addEventListener('submit', function (e) {
+    e.preventDefault(); var f = new FormData(order), ship = shipping[0];
+    key = site.checkout.attempt(key).key;   // the same key until there is a clear answer: pressing twice makes one order
+    $('note').textContent = 'One moment…';
+    site.checkout.placeOrder({ key: key, form: { name: f.get('name'), email: f.get('email'), phone: f.get('phone'), addr: f.get('addr') }, shipId: ship && ship.id }).then(function (r) {
+      if (r.kind !== 'created') { $('note').textContent = r.open ? 'We could not see the answer. Press again, it will not be ordered twice.' : (r.message || 'Please check the form.'); return; }
+      key = ''; return site.checkout.startPayment(r.token).then(function (pay) { if (pay.kind === 'failed') $('note').textContent = 'Order ' + r.order.id + ' is made, the payment page did not open.'; else site.checkout.redirectToPayment(pay); });
+    });
+  });
+</script>
+</html>

@@ -80,6 +80,7 @@
     ".github/"
   ],
   "templateOnlyPaths": [
+    "sdk/",
     "scripts/new-merchant.mjs",
     "scripts/sync-brochure.mjs",
     "scripts/gen-placeholders.mjs",
