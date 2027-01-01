@@ -14,6 +14,17 @@ Format rules (the sync script parses them):
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 * A line starting with `Brochure design-layer action:` does the same for brochure sites (`--preset brochure`) and for them only.
 
+## Unreleased
+
+What the checkout leaves for the next person, and three ways back to an order. Design layer and tests only: no locked file, no function and no setting changes, both `public-api.json` files stay as they are (no version bump, tag or release by this entry).
+
+* A member who signs out, also in another tab or because the session expired, and a member who makes room for another one, leaves nothing in the checkout: name, phone, address, date, discount code and the delivery choice go with the e-mail. Before, only the e-mail and an address from the address book went. When it was not the button of that page, the page says why the form is empty. A guest who signs in keeps what was typed, and an order on its way keeps what was sent.
+* A delivery method that is gone while a policy page is read from the checkout is asked for again on the way back. Coming back to a screen that has no such link any more puts the focus on its title.
+* The link 「查看這筆訂單」 of the note at the bottom reads the order again when the order page is already open. Before, nothing happened there.
+* 「再買一次」 adds the lines once; after that the button is the way to checkout, until the bag is empty.
+
+Design-layer action: to get this, copy from the template's `public/app.js`: `newForm`, `forgetForm` and `onMemberChange`; `inCheckout` with the places that use it (`checkShip`, `bagElsewhere`, `forgetOrder`, the `pageshow` handler); in `render` the lines on `data-legal` under `state.bk.focus`; `followNote` in the actions and in `view`; `boughtAgain`, `rebuyButton` (used in `orderStatusView` and `orderDetailView`) and `rebuy`. No change in `public/styles.css`. A site that copies nothing keeps working, but what one member typed is then still there for the next person: copy at least the first group.
+
 ## v0.16.0 (2027-01-01)
 
 One release for the storefront changes merged after v0.15.0: the mailbox check, policy pages, refund progress, a checkout that never makes one order twice, the delivery fee, expired order links and one bag for all tabs. The admin is unchanged. Each part below has its own design-layer line.

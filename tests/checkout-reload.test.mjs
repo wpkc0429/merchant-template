@@ -114,7 +114,7 @@ test('sent again, and the first order was paid meanwhile: its page, never "not p
 test('sent again, and the first order was cancelled meanwhile: said, and one press puts the goods back for a new order', async () => {
   const t = await again(old(GONE, 'order_cancelled')); await t.send(); await t.ui.flush();
   assert.equal(t.location.hash, '#/order-status'); t.has('這張訂單已取消，請重新下單。'); assert.match(t.ui.html(), /href="#\/shop">重新選購/); assert.doesNotMatch(t.ui.text(), UNPAID); assert.equal(t.C.cart.count(), 0);
-  t.ui.click('rebuy'); await t.ui.flush(); assert.equal(t.C.cart.count(), 1); t.has('已把 1 項商品加入購物袋'); assert.match(t.ui.html(), /href="#\/checkout">前往結帳/);
+  t.ui.click('rebuy'); await t.ui.flush(); assert.equal(t.C.cart.count(), 1); t.has('已把 1 項商品加入購物袋'); assert.match(t.ui.html(), /href="#\/checkout"[^>]*>前往結帳/);
   await t.go('#/checkout'); t.hasNot('還不確定'); await t.send(); assert.equal(t.p.orders.length, 2, 'a genuinely new order'); assert.notEqual(t.keys().at(-1), t.keys()[0]);
 });
 

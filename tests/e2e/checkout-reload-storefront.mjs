@@ -173,6 +173,7 @@ try {
     check(`${where}: the attempt of a member is kept`, !!(await record(a)) && await b.evaluate(() => window.ShopCommerce.member.status().signedIn));
     await (where === 'this tab' ? a : b).evaluate(() => window.ShopCommerce.member.logout()); await settle(a, 700);
     check(`${where}: signed out: the record and the sentence are gone`, await record(a) === null && !(await txt(a)).includes('還不確定'));
+    const left = await a.locator('#checkout-form input').evaluateAll((l) => l.map((e) => e.value)); check(`${where}: nothing typed is left, and the page says why`, left.length >= 5 && left.every((v) => !v) && (await txt(a)).includes('你已經登出，結帳填寫的資料已清除。'), left.join('|')); await shot(a, where === 'this tab' ? 'signed-out-here' : 'signed-out-there');
     await a.reload(); await settle(a, 700); await fill(a); await press(a, 0); check(`${where}: the next person has a key of their own`, await paid(a) && keys() === 2); await ctx.close();
   }
 
