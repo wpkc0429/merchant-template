@@ -13,7 +13,7 @@ export const order = (over = {}) => ({
   created_at: '2027-01-01T00:00:00Z', items: [], ...over
 });
 
-/** Boot the storefront. o: { config, hash, early, setup(fx), signedIn, cart }. Everything not routed answers 404, like a platform with the features off. */
+/** Boot the storefront. o: { config, hash, early, bare (no hash), kept, entry, setup(fx), signedIn, cart }. Everything not routed answers 404, like a platform with the features off. */
 export async function shop(o = {}) {
   const fx = platform();
   memberRoutes(fx, 'amy@example.com');
@@ -23,7 +23,7 @@ export async function shop(o = {}) {
   fx.handle(/^\/points$/, () => json(200, { points: 0, level: null }));
   fx.handle(/^\/orders\?/, () => json(200, { orders: [], page: 1, page_size: 10, total: 0 }));
   if (o.setup) o.setup(fx);
-  const s = await bootApp(fx, { hash: o.early ? undefined : o.hash || '#/', config: o.config, early: o.early, storage: o.storage });
+  const s = await bootApp(fx, { hash: o.early || o.bare ? undefined : o.hash || '#/', config: o.config, early: o.early, storage: o.storage, kept: o.kept, entry: o.entry });
   s.assigned = [];
   if (o.cart !== false) s.C.cart.add(PRODUCT, SKU, '', 1, '', null);
   if (o.signedIn) { await s.C.member.login({ email: 'amy@example.com', password: 'password1' }); await s.ui.flush(); }

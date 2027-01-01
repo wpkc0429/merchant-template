@@ -119,14 +119,17 @@ test('sent again, and the first order was cancelled meanwhile: said, and one pre
 });
 
 test('the same with a discount code: the order is looked up before anybody is asked to pay', async () => {
-  for (const [over, say] of [[PAID, '這張訂單不用再付款。'], [GONE, '這張訂單已取消，請重新下單。'], [{}, '確認要購買再前往付款。']]) {
+  for (const [over, say] of [[PAID, '這張訂單不用再付款。'], [GONE, '這張訂單已取消，請重新下單。'], [{ id: 6 }, '確認要購買再前往付款。']]) {
     const t = await again(old(over), { config: { promoCodes: true } }); t.type('promo', ''); t.type('promo', 'SAVE'); t.p.keys.clear(); await t.send(); await t.ui.flush();
     t.has(say); assert.equal(t.location.hash, say.startsWith('確認') ? '#/checkout' : '#/order-status'); assert.equal(t.calls('POST', /payments$/).length, 0);
+    if (!say.startsWith('確認')) continue;
+    t.has('這筆訂單可能已經付過款。如果已經付過，請不要再付。'); assert.match(t.ui.html(), /<a class="btn-primary auth-btn" href="#\/order-status">查看付款狀態/); assert.match(t.ui.html(), /auth-btn--ghost" type="button" data-act="payAgain">還沒付過，前往付款/); t.hasNot('查看這筆訂單');
+    await t.go('#/order-status'); t.has('還沒有收到付款結果。'); assert.match(t.ui.html(), /class="btn-primary auth-btn" type="button" data-act="recheckOrder"/);
   }
 });
 
 test('sent again, and the payment page cannot be opened for another reason: nobody knows whether it is paid, so nothing is claimed', async () => {
-  const t = await again(old({})); await t.send(); t.has('如果還沒付款，可以再試一次。'); assert.doesNotMatch(t.ui.text().replace('如果還沒付款', ''), UNPAID);
+  const t = await again(old({})); await t.send(); t.has('這筆訂單可能已經付過款。如果已經付過，請不要再付。'); assert.doesNotMatch(t.ui.text(), UNPAID);
   const u = await open({ setup: old({}) }); await u.send(); u.has('這筆訂單還沒付款', 'a first order is not paid, as before');
 });
 

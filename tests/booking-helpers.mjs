@@ -12,7 +12,7 @@ export const conflict = (code) => errBody(409, 'conflict', { details: { code } }
 
 export function appt(over = {}) {
   return {
-    id: 5, service_id: 1, service_name: '深層保濕護理', staff_id: 2, staff_name: '林美玲', starts_at: '2027-01-12T02:00:00Z', ends_at: '2027-01-12T03:00:00Z',
+    id: 5, service_id: 1, service_name: '深層保濕護理', staff_id: 2, staff_name: '林美玲', starts_at: '2099-01-13T02:00:00Z', ends_at: '2099-01-13T03:00:00Z',   // always ahead: a past one has no buttons
     status: 'confirmed', contact_name: '王小明', price_minor: 1800, deposit_minor: 0, deposit_status: 'none', currency: 'TWD', pending_expires_at: null,
     cancelled_by: null, reschedule_count: 0, created_at: '2027-01-01T00:00:00Z', ...over
   };
@@ -62,11 +62,11 @@ export function memberRoutes(fx, email = 'amy@example.com') {
 
 const CORE = ['api.js', 'cart.js', 'variants.js', 'member.js', 'booking.js', 'content-allowlist.js', 'content.js', 'checkout.js'];
 
-export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = TEMPLATE, now = null, config = {}, early = '' } = {}) {
+export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = TEMPLATE, now = null, config = {}, early = '', kept = {}, entry = null } = {}) {
   // `storage` may be a Map that several sandboxes share, like the tabs of one browser: the others get a `storage` event. store.fail = 'write'
   // (full) or 'all' (blocked) makes localStorage throw.
   const store = storage instanceof Map ? storage : new Map(Object.entries(storage));
-  const session = new Map();
+  const session = new Map(Object.entries(kept));   // kept / entry: the sessionStorage and history.state this page load finds
   const tabs = (store.tabs ||= new Set()), self = { on: (e) => (listeners.storage || []).forEach((f) => f(e)) };
   tabs.add(self);
   const others = (key, newValue) => { for (const t of tabs) if (t !== self) setTimeout(() => tabs.has(t) && t.on({ key, newValue }), 0); };
@@ -112,7 +112,7 @@ export function sandbox({ fx, scripts = CORE, app = false, storage = {}, root = 
       getElementById: (id) => (id === 'app' ? appEl : id === 'live' ? live : null),
       documentElement: { style: { setProperty() {} } }
     },
-    crypto: {}, location, history: { state: null, replaceState(s, t, url) { replaced.push(String(url)); const i = String(url).indexOf('#'); location.__set(i >= 0 ? String(url).slice(i) : ''); } },
+    crypto: {}, location, history: { state: entry, replaceState(s, t, url) { this.state = s; if (url === undefined) return; replaced.push(String(url)); const i = String(url).indexOf('#'); location.__set(i >= 0 ? String(url).slice(i) : ''); } },
     DOMParser: class { parseFromString() { return { body: { childNodes: [] } }; } },
     addEventListener(t, f) { (listeners[t] ||= []).push(f); },
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter((g) => g !== f); },

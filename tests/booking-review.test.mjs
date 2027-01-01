@@ -160,11 +160,24 @@ test('B4: sign-out with an unsaved credential warns first and only the second pr
   agree(t.ui); t.ui.submit('bkNext'); await t.ui.flush();
   t.ui.click('doLogout'); await t.ui.flush();
   assert.equal(t.C.member.status().signedIn, true, 'first press does not sign out');
-  assert.match(t.ui.text(), /管理憑證還沒有保存/);
+  await t.ui.sleep(2400); assert.match(t.ui.html(), /data-save-first>預約的管理憑證還沒有保存/, 'longer than a toast, on the page of the credential');
   assert.ok(t.ui.html().includes(TOKEN), 'and the credential is on screen to copy');
   t.ui.click('doLogout'); await t.ui.sleep(30); await t.ui.flush();
   assert.equal(t.C.member.status().signedIn, false);
   assert.ok(!t.ui.html().includes(TOKEN));
+});
+
+test('B4: the credential is saved after the warning: the warning is gone', async () => {
+  const t = await app({ setup: (fx) => { fx.handle(/^\/booking\/appointments$/, () => json(201, { ...appt(), manage_token: TOKEN })); fx.handle(/^\/auth\/logout/, () => json(204, null)); } });
+  await t.C.member.login({ email: 'amy@example.com', password: 'password1' }); await t.ui.flush();
+  await toContact(t); type(t.ui, 'name', '王小明'); type(t.ui, 'phone', '0912345678'); t.ui.submit('bkNext'); await t.ui.flush();
+  agree(t.ui); t.ui.submit('bkNext'); await t.ui.flush();
+  t.ui.click('doLogout'); await t.ui.flush();
+  assert.match(t.ui.html(), /data-save-first/);
+  t.sb.navigator.clipboard = { writeText: () => Promise.reject(new Error('denied')) }; t.ui.click('bkCopy'); await t.ui.flush(); assert.match(t.ui.html(), /data-save-first/, 'not copied');
+  t.sb.navigator.clipboard = { writeText: () => Promise.resolve() }; t.ui.click('bkCopy'); await t.ui.flush(); assert.match(t.ui.text(), /已複製到剪貼簿/); assert.doesNotMatch(t.ui.text(), /還沒有保存/, 'copied');
+  t.ui.click('bkFinish'); await t.ui.flush();
+  assert.equal(t.C.member.status().signedIn, true); assert.doesNotMatch(t.ui.text(), /還沒有保存/);
 });
 
 /* ---------- B5: an answer for credential A never lands on credential B ---------- */

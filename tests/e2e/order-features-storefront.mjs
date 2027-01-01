@@ -47,8 +47,9 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/pay-ok') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>paid</p>'); }
   const raw = await readBody(req), body = raw ? JSON.parse(raw) : {}, bearer = (req.headers.authorization || '').replace('Bearer ', '');
   S.log.push({ M, p, body });
+  if (S.down === p) return err(503, 'unavailable');
   const count = (re, m) => S.log.filter((l) => re.test(l.p) && (!m || l.M === m)).length;
-  if (p === '/products') return send(200, { products: [PRODUCT], total: 1 });
+  if (p === '/products') return send(200, { products: [S.sold ? { ...PRODUCT, skus: PRODUCT.skus.map((k) => ({ ...k, stock_qty: 0 })) } : PRODUCT], total: 1 });
   if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }, { id: 2, name: '超商取貨', carrier: '', flat_rate: 60, is_active: true }] });
   if (p === '/categories') return send(200, { categories: [] });
   const issue = () => { const r = 'ref_' + ++S.next; S.refresh.add(r); return send(200, { access_token: 'acc_ann', refresh_token: r, token_type: 'Bearer', expires_in: 900 }); };
@@ -58,6 +59,7 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/auth/email-verification/confirm') { if (!S.on) return err(404, 'not_found'); if (body.token !== TOKEN || S.verified) return err(401, 'invalid_token'); S.verified = true; return send(204); }
   if (p === '/auth/email-verification/resend') return S.on ? send(202, { status: 'received' }) : err(404, 'not_found');
   if (p === '/guest/checkout') {
+    if (S.sellOut) { S.sold = true; return err(422, 'validation_failed', { details: [{ pointer: '/items/0', message: 'insufficient stock' }] }); }
     if (body.promo_code && S.on && body.promo_code.toUpperCase() !== 'SPRING100') return err(422, 'validation_failed', { details: [{ pointer: '/promo_code', message: 'promo code is not valid' }] });
     // the platform's Idempotency-Key: the same key with the same body gives the first order back, with another body it is refused
     const key = req.headers['idempotency-key'], seen = S.tries.get(key), answer = async (o) => {
@@ -73,6 +75,7 @@ const fake = http.createServer(async (req, res) => {
   // an order the platform cancelled between the page and the button: 409, and the next read shows it
   const late = (o) => { S.orders.set(o.id, { ...o, ...TIMEOUT }); return err(409, 'conflict', { details: { code: 'order_cancelled' } }); };
   if (p === '/guest/order/payments' && S.late) return late(S.orders.get(+bearer.slice(4)));
+  if (p === '/guest/order/payments' && S.payDown) return err(503, 'unavailable');
   if (p === '/guest/order/payments') return send(201, { redirect_url: API + '/pay-ok' });
   const g = /^tok_(\d+)$/.exec(bearer);
   const cancel = async (o) => {
@@ -163,6 +166,50 @@ try {
     await page.locator('[data-act="payAgain"]').first().click(); await page.waitForURL(API + '/pay-ok');
     check('then the payment page', true);
     await page.context().close();
+
+    section(`What is known about the payment @${size[0]}`);
+    S = fresh(); page = await open(size);
+    const big = () => page.evaluate(() => [...document.querySelectorAll('.btn-primary:not(.auth-btn--ghost)')].filter((e) => e.offsetParent && e.matches('[data-act="recheckOrder"], [data-act="payAgain"], [data-act="payOrder"], [href="#/order-status"]')).map((e) => e.textContent).join('|'));
+    const look = async (pg, name) => { if (pg.width < 1000) await pg.evaluate(() => { const e = document.querySelector('.pay-text, .auth-notice, .order-row'); if (e) e.scrollIntoView({ block: 'center' }); }); await shot(pg, name); };   // the phone page scrolls inside
+    await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
+    await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+    await page.locator('button[form="checkout-form"]').last().click(); await page.waitForURL(API + '/pay-ok');
+    await page.goto(SITE + '/'); await settle(page, 700);
+    check('back at the address of the site: the order, looking it up first', page.url().endsWith('#/order-status') && await big() === '重新查詢' && (await txt(page)).includes('還沒有收到付款結果。'), await big()); await shot(page, 'pay-1-guest-back');
+    await page.focus('[data-act="recheckOrder"]'); await page.keyboard.press('Enter'); await settle(page, 500);
+    check('the same answer again: said and focused', (await txt(page, '[data-cancel-note]')).includes('剛剛查過了') && await page.evaluate(() => document.activeElement.hasAttribute('data-cancel-note'))); await look(page, 'pay-2-guest-again');
+    for (const o of S.orders.values()) if (o.id > 6) o.payment_status = 1;
+    await page.click('[data-act="recheckOrder"]'); await settle(page, 500); check('paid by now: no button to pay', await big() === '' && (await txt(page)).includes('已付款')); await shot(page, 'pay-3-guest-paid');
+    await finish(page, 'pay guest');
+    S = fresh(); page = await open(size); await login(page); await hash(page, '#/account/orders/1');
+    check('member, never sent to the payment page: paying first, with the warning', await big() === '前往付款' && (await txt(page)).includes('如果剛剛付過款，請不要再付一次。'), await big()); await look(page, 'pay-4-member-unpaid');
+    await page.click('[data-act="payOrder"]'); await page.waitForURL(API + '/pay-ok'); await page.goBack(); await settle(page, 900);
+    check('member, back from the payment page: looking it up first', page.url().endsWith('#/account/orders/1') && await big() === '重新查詢', page.url() + ' ' + await big()); await look(page, 'pay-5-member-back');
+    const LATE = { status: 1, can_cancel: false, cancel_blocked_reason: 'already_cancelled' };
+    S.orders.set(16, orderOf(16, { ...LATE, refund_state: 1 })); S.orders.set(17, orderOf(17, { payment_status: 1, refund_state: 1 }));
+    await hash(page, '#/account/orders/16'); check('paid after it was cancelled: not called unpaid', !(await txt(page)).includes('未付款') && (await txt(page)).includes('已收到這筆訂單的付款，但訂單已經取消。')); await look(page, 'pay-6-member-late');
+    await hash(page, '#/account/orders/17'); check('a refund that is owed on an order that stays', (await txt(page)).includes('有款項需要退還，正在處理中。')); await look(page, 'pay-7-member-owed');
+    S.orders.set(18, orderOf(18, { ...LATE, refund_state: 1, total_amount: 123456 }));
+    for (const h of ['#/account', '#/account/orders']) {   // the state of an order breaks between its two parts, never inside one
+      await hash(page, h); await settle(page); const rows = await page.evaluate(() => [...document.querySelectorAll('.order-row')].map((r) => { const e = r.querySelector('.order-row__state'), g = document.createRange(), a = r.querySelector('.order-row__amt').getBoundingClientRect(), b = r.querySelector('.order-row__id').getBoundingClientRect(); g.selectNodeContents(e); return { text: e.textContent, lines: new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size, row: Math.abs(a.top - b.top) < 8 }; }));
+      check(`${h}: an owed refund on a cancelled order too, in two lines at most, the amount beside it`, rows.some((r) => r.text === '已取消，退款處理中') && !rows.some((r) => r.lines > 2 || !r.row), JSON.stringify(rows));
+    }
+    await look(page, 'pay-8-member-list');
+    S.down = '/orders/1'; await hash(page, '#/account/orders/1'); const again = page.locator('[data-act="recheckOrder"]'), ring = () => page.evaluate(() => { const e = document.activeElement, b = e.getBoundingClientRect(), up = e.previousElementSibling.getBoundingClientRect(), c = getComputedStyle(e), w = c.outlineStyle === 'none' ? 0 : parseFloat(c.outlineWidth); return { title: e.tagName === 'H1', w, clear: b.top - w - parseFloat(c.outlineOffset) >= up.bottom - 3 }; });   // 3: the line above has that much air under its letters
+    await again.focus(); await page.keyboard.press('Enter'); await settle(page, 500); let on = await ring(); check('an order that cannot be read, asked again with the keyboard: a ring round the title that covers nothing', on.title && on.w > 0 && on.clear, JSON.stringify(on)); await shot(page, 'pay-11-member-error');
+    await again.click(); await settle(page, 500); on = await ring(); check('with the mouse: no ring', on.title && !on.w, JSON.stringify(on)); S.down = ''; await again.click(); await settle(page, 500); check('and it can be read again', await big() === '重新查詢', await big());
+    await finish(page, 'pay member');
+    S = fresh(); page = await open(size); await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
+    await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+    S.sellOut = true; await page.locator('button[form="checkout-form"]').last().click(); await settle(page, 3000);
+    check('sold out while it was sent: why is still there after three seconds', page.url().endsWith('#/shop') && (await txt(page, '[data-page-note]')).includes('已售完或下架，訂單沒有送出，請重新挑選。')); await shot(page, 'pay-9-sold-out');
+    await page.locator('[data-page-note] button').click(); await settle(page, 200); check('and can be closed', !(await page.locator('[data-page-note]').count()));
+    await finish(page, 'pay sold out');
+    S = fresh(); page = await open(size); await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
+    await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
+    S.lost = S.payDown = true; await page.locator('button[form="checkout-form"]').last().click(); await settle(page, 500); S.lost = false; await page.locator('button[form="checkout-form"]').last().click(); await settle(page, 600);
+    check('an order that may be an old one, no payment page: its state first', await big() === '查看付款狀態' && (await txt(page)).includes('這筆訂單可能已經付過款。'), await big()); await shot(page, 'pay-10-checkout-unsure');
+    await page.click('main a[href="#/order-status"], .confirm a[href="#/order-status"]'); await settle(page, 500); check('the same on its page', await big() === '重新查詢', await big()); await finish(page, 'pay unsure');
 
     section(`Address book @${size[0]}`);
     S = fresh(); page = await open(size); await login(page); await settle(page);

@@ -104,7 +104,7 @@ both('paying fails for another reason, or the order cannot be read: the sentence
   for (const make of [() => ({ order: order(), pay: () => errBody(503, 'x') }), () => { let n = 0; return { read: () => (n++ ? errBody(503, 'x') : json(200, order())), pay: () => conflict('order_cancelled') }; }]) {
     const t = await open(who, make()); await t.pay();
     assert.match(t.ui.text(), who === 'member' ? /暫時無法建立付款連結/ : /目前打不開付款頁/);
-    assert.match(t.ui.html(), who === 'member' ? /data-act="payOrder" data-a="5">前往付款/ : /data-act="payAgain">前往付款/); assert.ok(!t.ui.text().includes(GONE));
+    assert.match(t.ui.html(), who === 'member' ? /data-act="payOrder" data-a="5">前往付款/ : /data-act="payAgain" data-a="5">前往付款/); assert.ok(!t.ui.text().includes(GONE));
     assert.equal(t.calls('POST', /payments$/).length, 1); assert.equal(t.reads(), who === 'guest' && first ? 1 : 2, 'the order is read again only when the refusal can mean that it was cancelled'); first = false;
   }
 });

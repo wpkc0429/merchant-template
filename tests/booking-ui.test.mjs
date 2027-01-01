@@ -275,7 +275,7 @@ test('done page: the credential is on screen with a warning, copy works and repo
 
 test('done page: status wording for confirmed, pending and waiting for the deposit', async () => {
   for (const [status, want] of [['confirmed', /預約已送出：已確認/], ['pending', /預約已送出：待確認/], ['awaiting_payment', /預約已送出：等訂金[\s\S]*不線上收款/]]) {
-    const t = await app({ setup: (fx) => fx.handle(/^\/booking\/appointments$/, () => json(201, { ...appt({ status, deposit_minor: 500, deposit_status: 'pending', pending_expires_at: status === 'confirmed' ? null : '2027-01-13T02:00:00Z' }), manage_token: TOKEN })) });
+    const t = await app({ setup: (fx) => fx.handle(/^\/booking\/appointments$/, () => json(201, { ...appt({ status, deposit_minor: 500, deposit_status: 'pending', pending_expires_at: status === 'confirmed' ? null : '2099-01-12T02:00:00Z' }), manage_token: TOKEN })) });
     await toDone(t);
     assert.match(t.ui.text(), want, status);
     if (status !== 'confirmed') assert.match(t.ui.text(), /未確認，預約會被自動取消/);

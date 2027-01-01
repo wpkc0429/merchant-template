@@ -11,12 +11,13 @@ const TK = 'shopcommerce:orderAccessToken', CLEARED = '你已經登出，結帳�
 const DOCS = ['privacy', 'returns', 'delivery'].map((k) => ({ key: 'legal-' + k, type_key: 'page', title: '政策 ' + k, published_at: '2027-01-01T00:00:00Z', etag: '"x"', content: { summary: '', body: '<p>內文</p>', hero_image: '' }, meta: {} }));
 const docs = (fx) => fx.handle(/^\/content\?/, () => json(200, { schema_version: 1, documents: DOCS }));
 const bodies = (t) => t.calls('POST', /^\/guest\/checkout$/).map((c) => plain(c.body));
-const MINE = ['王小明', '0912345678', '測試路', '2027-02-14', 'SECRET10', 'amy@example.com'];
+const DAY = new Date(Date.now() + 30 * 86400000).toLocaleDateString('sv');   // YYYY-MM-DD; a day in the past would be refused
+const MINE = ['王小明', '0912345678', '測試路', DAY, 'SECRET10', 'amy@example.com'];
 const nobody = (t, why) => { const h = t.ui.html().replace(/placeholder="[^"]*"/g, ''); for (const x of MINE) assert.ok(!h.includes(x), `${why}: ${x}`); };
 const isOn = (t) => [...t.ui.html().matchAll(/class="ship is-on"[^>]*data-a="(\d+)"/g)].map((m) => +m[1]);
 const tab = (t, o = {}) => open({ p: t.p, storage: t.store, cart: false, ...o });
 const login = async (t, email = 'amy@example.com') => { await t.C.member.login({ email, password: 'password1', remember: true }); await t.ui.flush(); };
-const typeAll = (t) => { t.fill(); t.type('date', '2027-02-14'); t.type('promo', 'SECRET10'); t.ui.click('setShip', 2); };
+const typeAll = (t) => { t.fill(); t.type('date', DAY); t.type('promo', 'SECRET10'); t.ui.click('setShip', 2); };
 const PROMO = { config: { promoCodes: true } };
 const METHODS = [{ id: 1, name: '宅配', carrier: '', flat_rate: 100, is_active: true }, { id: 2, name: '冷藏專送', carrier: '', flat_rate: 60, is_active: true }];
 const delivery = (fx, gone) => fx.handle(/^\/shipping-methods/, () => json(200, { shipping_methods: gone() ? METHODS.slice(0, 1) : METHODS }));
@@ -54,7 +55,7 @@ test('a session that expired by itself counts as signed out, and the page says w
 test('a guest who signs in keeps what was typed and the delivery', async () => {
   for (const way of ['here', 'login page']) {
     const t = await open(PROMO); typeAll(t); if (way !== 'here') await t.go('#/login'); await login(t); if (way !== 'here') await t.go('#/checkout');
-    await t.send('ok'); const b = bodies(t)[0]; assert.equal(b.email, 'amy@example.com'); assert.equal(b.shipping_method_id, 2); assert.equal(b.requested_delivery_date, '2027-02-14'); assert.equal(b.promo_code, 'SECRET10'); assert.equal(b.shipping_address.recipient_name, '王小明');
+    await t.send('ok'); const b = bodies(t)[0]; assert.equal(b.email, 'amy@example.com'); assert.equal(b.shipping_method_id, 2); assert.equal(b.requested_delivery_date, DAY); assert.equal(b.promo_code, 'SECRET10'); assert.equal(b.shipping_address.recipient_name, '王小明');
   }
 });
 
