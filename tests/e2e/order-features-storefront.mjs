@@ -47,6 +47,7 @@ const fake = http.createServer(async (req, res) => {
   if (p === '/pay-ok') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>paid</p>'); }
   const raw = await readBody(req), body = raw ? JSON.parse(raw) : {}, bearer = (req.headers.authorization || '').replace('Bearer ', '');
   S.log.push({ M, p, body });
+  if (S.down === p) return err(503, 'unavailable');
   const count = (re, m) => S.log.filter((l) => re.test(l.p) && (!m || l.M === m)).length;
   if (p === '/products') return send(200, { products: [S.sold ? { ...PRODUCT, skus: PRODUCT.skus.map((k) => ({ ...k, stock_qty: 0 })) } : PRODUCT], total: 1 });
   if (p === '/shipping-methods') return send(200, { shipping_methods: [{ id: 1, name: '宅配', carrier: '黑貓', flat_rate: 100, is_active: true }, { id: 2, name: '超商取貨', carrier: '', flat_rate: 60, is_active: true }] });
@@ -188,7 +189,15 @@ try {
     S.orders.set(16, orderOf(16, { ...LATE, refund_state: 1 })); S.orders.set(17, orderOf(17, { payment_status: 1, refund_state: 1 }));
     await hash(page, '#/account/orders/16'); check('paid after it was cancelled: not called unpaid', !(await txt(page)).includes('未付款') && (await txt(page)).includes('已收到這筆訂單的付款，但訂單已經取消。')); await look(page, 'pay-6-member-late');
     await hash(page, '#/account/orders/17'); check('a refund that is owed on an order that stays', (await txt(page)).includes('有款項需要退還，正在處理中。')); await look(page, 'pay-7-member-owed');
-    await hash(page, '#/account/orders'); await look(page, 'pay-8-member-list');
+    S.orders.set(18, orderOf(18, { ...LATE, refund_state: 1, total_amount: 123456 }));
+    for (const h of ['#/account', '#/account/orders']) {   // the state of an order breaks between its two parts, never inside one
+      await hash(page, h); await settle(page); const rows = await page.evaluate(() => [...document.querySelectorAll('.order-row')].map((r) => { const e = r.querySelector('.order-row__state'), g = document.createRange(), a = r.querySelector('.order-row__amt').getBoundingClientRect(), b = r.querySelector('.order-row__id').getBoundingClientRect(); g.selectNodeContents(e); return { text: e.textContent, lines: new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size, row: Math.abs(a.top - b.top) < 8 }; }));
+      check(`${h}: an owed refund on a cancelled order too, in two lines at most, the amount beside it`, rows.some((r) => r.text === '已取消，退款處理中') && !rows.some((r) => r.lines > 2 || !r.row), JSON.stringify(rows));
+    }
+    await look(page, 'pay-8-member-list');
+    S.down = '/orders/1'; await hash(page, '#/account/orders/1'); const again = page.locator('[data-act="recheckOrder"]'), ring = () => page.evaluate(() => { const e = document.activeElement, b = e.getBoundingClientRect(), up = e.previousElementSibling.getBoundingClientRect(), c = getComputedStyle(e), w = c.outlineStyle === 'none' ? 0 : parseFloat(c.outlineWidth); return { title: e.tagName === 'H1', w, clear: b.top - w - parseFloat(c.outlineOffset) >= up.bottom - 3 }; });   // 3: the line above has that much air under its letters
+    await again.focus(); await page.keyboard.press('Enter'); await settle(page, 500); let on = await ring(); check('an order that cannot be read, asked again with the keyboard: a ring round the title that covers nothing', on.title && on.w > 0 && on.clear, JSON.stringify(on)); await shot(page, 'pay-11-member-error');
+    await again.click(); await settle(page, 500); on = await ring(); check('with the mouse: no ring', on.title && !on.w, JSON.stringify(on)); S.down = ''; await again.click(); await settle(page, 500); check('and it can be read again', await big() === '重新查詢', await big());
     await finish(page, 'pay member');
     S = fresh(); page = await open(size); await page.goto(SITE + '/'); await settle(page, 700); await addRose(page); await hash(page, '#/checkout');
     await page.fill('#f-name', '王小明'); await page.fill('#f-phone', '0912345678'); await page.fill('#f-email', 'g@example.test'); await page.fill('#f-addr', '台北市中正區測試路 1 號');
