@@ -26,6 +26,7 @@ export const SUITES = [
   ['tests/e2e/search-storefront.mjs', 70],       // v0.7.0 (D32): storefront search against a fake API, 88 checks when written
   ['tests/e2e/order-features-storefront.mjs', 248],  // discount code, address book, order cancel, refund progress, an order without an answer, e-mail verification against a fake API, 318 checks when written
   ['tests/e2e/checkout-reload-storefront.mjs', 57],  // the checkout attempt over a reload, a closed tab and two tabs, against a fake API, 72 checks when written
+  ['tests/e2e/cart-tabs-storefront.mjs', 38],        // one bag for two tabs, the note of a line, an order link that is over, against a fake API, 48 checks when written
   ['tests/e2e/mailbox-proof-storefront.mjs', 92],    // a platform that wants the mailbox verified first, against a fake API, 115 checks when written
   ['tests/e2e/legal-pages-storefront.mjs', 128],    // policy pages (privacy, returns, delivery) against a fake API, 160 checks when written
   ['tests/e2e/link-contrast-storefront.mjs', 170],   // text of every link and button against its background, hover and focus too, 214 checks when written

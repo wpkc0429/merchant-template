@@ -127,7 +127,7 @@ test('checkout.cancelOrder: no stored token is 401 without a request; 401/409 fr
   assert.deepEqual(plain(await t.C.checkout.cancelOrder()), { kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
   assert.equal(t.log.length, 0);
   const e = setup(() => json(401, { error: { code: 'unauthorized', message: 'expired' } }), { token: 'old' });
-  assert.deepEqual(plain(await e.C.checkout.cancelOrder()), { kind: 'error', status: 401, code: 'unauthorized', reason: '', message: 'expired' });
+  assert.deepEqual(plain(await e.C.checkout.cancelOrder()), { kind: 'error', status: 401, code: 'unauthorized', reason: 'token_expired', message: 'expired' });
   const k = setup(() => conflict('shipped'), { token: 'oat' });
   assert.deepEqual(plain(await k.C.checkout.cancelOrder()), { kind: 'error', status: 409, code: 'conflict', reason: 'shipped', message: 'cannot cancel' });
 });

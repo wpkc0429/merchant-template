@@ -10,6 +10,7 @@
   'use strict';
   var C = root.ShopCommerce;
   var apiFetch = C._internal.apiFetch;
+  var takeOrdered = C._internal.takeOrdered, orderLines = C._internal.orderLines;
   var CONFIG = C._internal.config;
 
   var ORDER_TOKEN_KEY = 'shopcommerce:orderAccessToken';
@@ -28,6 +29,16 @@
 
   function dropOrderAccess() {
     try { sessionStorage.removeItem(ORDER_TOKEN_KEY); sessionStorage.removeItem(ORDER_ID_KEY); } catch (e) { /* nothing was stored */ }
+  }
+
+  // The platform answers 401 `unauthorized` when an order access token has expired (24 hours after the order, unless it is set otherwise) or is
+  // not accepted for another reason; it does not say which, and no later request with that token can succeed. So it is dropped here, unless
+  // another order was stored meanwhile. A 401 of anything else on the way (a proxy, a login page of a network) does not count.
+  var TOKEN_OVER = '這筆訂單的查詢連結已經失效。請用下單時的 email 登入或註冊會員，就能查看訂單。';
+  function tokenOver(r, token) {
+    if (r.status !== 401 || !r.data || !r.data.error || r.data.error.code !== 'unauthorized') return false;
+    if (token && getOrderToken() === token) dropOrderAccess();
+    return true;
   }
 
   // A member who signs out (here or in another tab), or is replaced by another member, takes the order access token along: the next person at
@@ -204,6 +215,7 @@
     else if (!t.token) read = Promise.resolve({ reason: 'token_expired' });
     else read = apiFetch('/api/v1/site/guest/order', { auth: t.token }).then(function (r) {
       if (r.status === 200 && r.data) return { order: r.data };
+      tokenOver(r, t.token);
       return { reason: r.status === 401 || r.status === 404 ? 'token_expired' : (r.status === 429 ? 'rate_limited' : 'offline') };
     });
     return read.then(function (x) { return x.order && String(x.order.id) !== t.id ? { reason: 'other_order' } : x; });
@@ -211,7 +223,11 @@
 
   function guestCancel(token, o) {
     if (!token) return Promise.resolve({ kind: 'error', status: 401, code: 'unauthorized', reason: '', message: '' });
-    return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(cancelResult);
+    return apiFetch('/api/v1/site/guest/order/cancel', { method: 'POST', auth: token, body: cancelBody(o) }).then(function (r) {
+      var x = cancelResult(r);
+      if (tokenOver(r, token)) x.reason = 'token_expired';
+      return x;
+    });
   }
   function sendCancel(t, o) { return t.guest ? guestCancel(t.token, o) : C.member.cancelOrder(t.id, o); }
 
@@ -325,8 +341,8 @@
     //  | { kind:'error', status, code, details:[{pointer,message}], message, unknown, open, madeElsewhere }
     //    unknown = no clear answer: this request may have made the order. open = the attempt goes on (attempt()): the same order sent again
     //    with the same key makes no second one. madeElsewhere = another tab got the order of this key meanwhile.
-    // On 'created' the cart is cleared here: the order exists server-side
-    // whether or not the caller still cares about the response.
+    // On 'created' the lines of the order leave the cart here: the order exists
+    // server-side whether or not the caller still cares about the response.
     placeOrder: function (opts) {
       var f = opts.form;
       // v0.6.0: a signed-in customer's order always carries the account email (the design layer's form.email is ignored), so it lands in
@@ -343,14 +359,14 @@
       };
       var code = CONFIG.promoCodes === true && typeof opts.promoCode === 'string' ? opts.promoCode.trim() : '';
       if (code) body.promo_code = code;
-      var buyer = member;
+      var buyer = member, sent = orderLines();
       beginTry(opts.key);   // before the request leaves
       return apiFetch('/api/v1/site/guest/checkout', {
         method: 'POST', headers: { 'Idempotency-Key': opts.key }, body: body
       }).then(function (r) {
         if (r.status === 201 && r.data && r.data.order) {
           var o = r.data.order, token = r.data.order_access_token || '';
-          C.cart.clear();
+          takeOrdered(sent);
           if (!memberGone(buyer, member)) storeOrderAccess(token, o.id);   // signed out while the order was on its way
           var order = { id: o.id, subtotal: o.subtotal_amount, shipFee: o.shipping_fee, total: o.total_amount };
           if (code) {
@@ -370,13 +386,15 @@
     },
 
     // -> { kind:'form', form } | { kind:'url', url } | { kind:'failed', status, code, reason }  (status 0 = network)
-    //    reason 'order_cancelled' = it was cancelled meanwhile, 'order_not_payable' = it is paid already
+    //    reason 'order_cancelled' = it was cancelled meanwhile, 'order_not_payable' = it is paid already,
+    //    'token_expired' = the token is not accepted any more: the customer signs in, or registers, with the e-mail of the order
     startPayment: function (token) {
       return apiFetch('/api/v1/site/guest/order/payments', { method: 'POST', auth: token }).then(function (r) {
         var d = r.status === 201 && r.data;
         if (d && d.redirect_form) return { kind: 'form', form: d.redirect_form };
         if (d && d.redirect_url) return { kind: 'url', url: d.redirect_url };
         var x = cancelResult(r);
+        if (tokenOver(r, token)) x.reason = 'token_expired';
         return { kind: 'failed', status: x.status, code: x.code || '', reason: x.reason || '' };
       });
     },
@@ -388,7 +406,8 @@
     },
 
     // POST /guest/order/cancel with the stored order access token (customer-order-cancel); the token names the order.
-    // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; 401 = token missing or expired)
+    // -> { kind:'cancelled', order } | { kind:'error', status, code, reason, message }  (status 0 = network; 401 = no token stored, or
+    //    with reason 'token_expired' one that is not accepted any more)
     cancelOrder: function (o) { return guestCancel(getOrderToken(), o); },
 
     // The whole cancel step for a screen's 取消訂單 button: reads the order again, asks in the core's own dialog, sends once, and reads the
@@ -422,12 +441,14 @@
     },
 
     // token = the one this order was read with: pay the order on the screen with it, not with whatever is stored by then.
-    // -> { ok:true, order, token } | { ok:false, reason:'no_token' | 'api', error }
+    // -> { ok:true, order, token } | { ok:false, reason:'no_token' | 'token_expired' | 'api', error }
+    //    token_expired: it is dropped, so the next call answers no_token and getOrderToken() is empty
     loadOrderStatus: function () {
       var token = getOrderToken();
       if (!token) return Promise.resolve({ ok: false, reason: 'no_token', error: '' });
       return apiFetch('/api/v1/site/guest/order', { auth: token }).then(function (r) {
         if (r.status === 200 && r.data) return { ok: true, order: r.data, token: token };
+        if (tokenOver(r, token)) return { ok: false, reason: 'token_expired', error: TOKEN_OVER };
         return { ok: false, reason: 'api', error: C.describeApiError(r) };
       });
     }

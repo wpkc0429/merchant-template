@@ -132,14 +132,14 @@ both('lost connection: the order is read back, never cancelled a second time', a
 });
 
 both('429, 422 and an ended session', async (who) => {
-  for (const [r, want] of [[errBody(429, 'rate_limited'), /操作太頻繁，請稍後再試。/], [errBody(404, 'not_found'), who === 'guest' ? /這個連結已失效/ : /找不到這筆訂單/], [errBody(422, 'validation_failed'), /請|稍後/]]) {
+  for (const [r, want] of [[errBody(429, 'rate_limited'), /操作太頻繁，請稍後再試。/], [errBody(404, 'not_found'), who === 'guest' ? /這個訂單連結已經失效/ : /找不到這筆訂單/], [errBody(422, 'validation_failed'), /請|稍後/]]) {
     const t = await open(who, { order: order(), cancel: () => r });
     await t.ask(); await t.yes();
     assert.match(t.ui.text(), want); assert.equal(t.cancels().length, 1);
   }
   const g = await open('guest', { order: order(), cancel: () => errBody(401, 'unauthorized') });
   await g.ask(); await g.yes();
-  assert.match(g.ui.text(), /這個連結已失效，請登入會員或聯絡本站。/);
+  assert.match(g.ui.text(), /這個訂單連結已經失效。 請用下單時填寫的 email 登入或註冊會員/);
 });
 
 both('not offered: the reason is shown; an older platform without can_cancel looks as before', async (who) => {

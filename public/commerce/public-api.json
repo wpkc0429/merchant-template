@@ -9,7 +9,7 @@
   ],
   "ShopCommerce.cart": [
     "lines", "count", "subtotal", "isEmpty",
-    "add", "inc", "dec", "remove", "clear", "reconcile", "addFromOrder"
+    "add", "inc", "dec", "remove", "clear", "reconcile", "addFromOrder", "setNote", "onChange"
   ],
   "ShopCommerce.variants": [
     "axes", "resolve", "defaultSelection", "label", "priceRange"
