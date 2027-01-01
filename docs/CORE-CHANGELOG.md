@@ -14,9 +14,13 @@ Format rules (the sync script parses them):
   is needed. Additions to the two `public-api.json` files are also detected automatically.
 * A line starting with `Brochure design-layer action:` does the same for brochure sites (`--preset brochure`) and for them only.
 
-## Unreleased
+## v0.16.0 (2027-01-01)
 
-Verify the mailbox first (human-reviewed core change; no version bump, tag or release by this entry). A platform can be set to show a member's data only after the mailbox was verified: every member route except `/me` then answers `403 email_not_verified`, and the mailed link also wants the account's session or password. With that setting off nothing changes. No new function: `public/commerce/public-api.json` stays as it is.
+One release for the storefront changes merged after v0.15.0: the mailbox check, policy pages, refund progress, a checkout that never makes one order twice, the delivery fee, expired order links and one bag for all tabs. The admin is unchanged. Each part below has its own design-layer line.
+
+### Verify the mailbox first
+
+Human-reviewed core change. A platform can be set to show a member's data only after the mailbox was verified: every member route except `/me` then answers `403 email_not_verified`, and the mailed link also wants the account's session or password. With that setting off nothing changes. No new function: `public/commerce/public-api.json` stays as it is.
 
 * `member.js`: `status()` gets `needsVerification: true` after the first such answer (the key is absent otherwise); from then on the closed routes are answered in the browser without a request, with the new reason `email_not_verified`. `loadProfile()` asks `/me` only and opens everything again once it is verified, also when that happened on another device. `loadProfile({ again: true })`, for a customer who asks to look again, lets a closed route decide instead: that also notices a platform that stopped asking for the verification.
 * `member.confirmEmail` sends the session of the signed-in member along (with one fresh access token when the first is refused) and accepts `{ password }`. New reason `password_needed`: the link was not used up. With a password the session is left out and nothing is opened for the signed-in member unless `/me` says so: the link may belong to another account. A session that cannot be renewed at the moment is `offline` (try again), not `password_needed`. Before, a 403 was reported as an expired link and the link was thrown away.
@@ -45,7 +49,7 @@ Design-layer action: to show this, copy from the template's `public/app.js`: `re
 
 ### Checkout: an order without an answer never becomes two
 
-Human-reviewed core change (no version bump, tag or release by this entry): `public/commerce/checkout.js`, with two new functions, `checkout.attempt` and `checkout.onMadeElsewhere`, in `public/commerce/public-api.json`. When the answer to an order is lost (no connection, a timeout, 408, 5xx, `idempotency_key_in_progress`) the order may exist. Entering checkout again used to make a new `Idempotency-Key`, so sending the order again could make a second one. Now the attempt keeps its key until there is a clear answer, also over a reload, a closed tab and in a second tab: the same order sent again gives the first one back.
+Human-reviewed core change: `public/commerce/checkout.js`, with two new functions, `checkout.attempt` and `checkout.onMadeElsewhere`, in `public/commerce/public-api.json`. When the answer to an order is lost (no connection, a timeout, 408, 5xx, `idempotency_key_in_progress`) the order may exist. Entering checkout again used to make a new `Idempotency-Key`, so sending the order again could make a second one. Now the attempt keeps its key until there is a clear answer, also over a reload, a closed tab and in a second tab: the same order sent again gives the first one back.
 
 * A made order, or a refusal that looked at the key (422, 409), closes the attempt. So does `idempotency_key_reused`: the way out in its message, back to a product and into checkout again, works as before.
 * Without an answer the checkout no longer says that sending failed: it says that nobody knows yet, and that sending the same again makes no second order. "Not sent" is said only when the platform turned the order away.
@@ -63,7 +67,7 @@ Design-layer action: to get this, copy from the template's `public/app.js`: `UNS
 
 ### An expired order link, what changed in the bag, one bag for all tabs
 
-Human-reviewed core change (no version bump, tag or release by this entry): `public/commerce/cart.js` and `public/commerce/checkout.js`, with two new functions, `cart.onChange` and `cart.setNote`, for `public/commerce/public-api.json`. Everything else is an addition to what existing functions return.
+Human-reviewed core change: `public/commerce/cart.js` and `public/commerce/checkout.js`, with two new functions, `cart.onChange` and `cart.setNote`, for `public/commerce/public-api.json`. Everything else is an addition to what existing functions return.
 
 * The access token of a guest's order is good for 24 hours. After that `loadOrderStatus` said "server error, try again later" for ever. It now answers `reason: 'token_expired'` with a sentence that says what to do; `startPayment` and `cancelOrder` give the same `reason`. The dead token is dropped, so `getOrderToken()` is empty and nothing links to that order any more. Only the platform's own 401 counts, and the token of a newer order stays. The platform answers the same for an expired token and one it does not accept for another reason; both are over for good.
 * `cart.reconcile` also returns `changes`: line by line what was removed (`gone` or `sold_out`) and which quantity or price went from what to what. `removed` and `soldOut` are as before.
